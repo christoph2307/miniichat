@@ -17,36 +17,41 @@ private val Context.templatesDataStore: DataStore<Preferences> by preferencesDat
 
 /**
  * User-editable document templates. Built-in templates the user never touched always come from
- * [DocTemplates.defaults] (so improvements reach them); edited ones are stored; deleted built-ins
- * are remembered so they don't come back.
+ * [DocTemplates.defaults] in the selected language (so improvements reach them); edited ones are
+ * stored with their language; deleted built-ins are remembered so they don't come back.
  */
 class TemplateStore(private val context: Context) {
     private val key = stringPreferencesKey("templates_json")
     private val deletedKey = stringPreferencesKey("deleted_builtins")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    val templatesFlow: Flow<List<DocTemplate>> = context.templatesDataStore.data.map { prefs ->
-        val stored = prefs[key]?.let {
-            runCatching { json.decodeFromString(ListSerializer(DocTemplate.serializer()), it) }.getOrNull()
-        }.orEmpty()
-        val deleted = deleted(prefs)
-        val defaults = DocTemplates.defaults().filter { d -> d.id !in deleted && stored.none { it.id == d.id } }
-        defaults + stored
-    }
+    /**
+     * Templates for [language] ("de"/"en"): built-ins in that language, the user's edits of them,
+     * and the user's own templates (which have no language and show up in both).
+     */
+    fun templatesFlow(language: Flow<String>): Flow<List<DocTemplate>> =
+        kotlinx.coroutines.flow.combine(context.templatesDataStore.data, language) { prefs, lang ->
+            // one entry per id: the edit in this language wins over an older language-less one
+            val stored = decode(prefs).filter { it.language.isBlank() || it.language == lang }
+                .groupBy { it.id }.values.map { v -> v.firstOrNull { it.language == lang } ?: v.first() }
+            val deleted = deleted(prefs)
+            val defaults = DocTemplates.defaults(lang).filter { d -> d.id !in deleted && stored.none { it.id == d.id } }
+            defaults + stored
+        }
+
+    private fun decode(prefs: Preferences): List<DocTemplate> = prefs[key]?.let {
+        runCatching { json.decodeFromString(ListSerializer(DocTemplate.serializer()), it) }.getOrNull()
+    }.orEmpty()
 
     private fun deleted(prefs: Preferences): Set<String> = prefs[deletedKey]?.let {
         runCatching { json.decodeFromString(ListSerializer(String.serializer()), it) }.getOrNull()
     }.orEmpty().toSet()
 
-    suspend fun snapshot(): List<DocTemplate> = templatesFlow.first()
-
-    private suspend fun storedList(): List<DocTemplate> = context.templatesDataStore.data.first()[key]?.let {
-        runCatching { json.decodeFromString(ListSerializer(DocTemplate.serializer()), it) }.getOrNull()
-    }.orEmpty()
+    private suspend fun storedList(): List<DocTemplate> = decode(context.templatesDataStore.data.first())
 
     suspend fun upsert(t: DocTemplate) {
         val list = storedList().toMutableList()
-        val i = list.indexOfFirst { it.id == t.id }
+        val i = list.indexOfFirst { it.id == t.id && it.language == t.language }
         val v = t.copy(updatedAt = System.currentTimeMillis())
         if (i >= 0) list[i] = v else list.add(v)
         context.templatesDataStore.edit { it[key] = json.encodeToString(ListSerializer(DocTemplate.serializer()), list) }
@@ -62,9 +67,9 @@ class TemplateStore(private val context: Context) {
         }
     }
 
-    /** Restore a built-in template to its shipped version (also un-deletes it). */
-    suspend fun resetBuiltIn(id: String) {
-        val list = storedList().filterNot { it.id == id }
+    /** Restore a built-in template to its shipped version in [language] (also un-deletes it). */
+    suspend fun resetBuiltIn(id: String, language: String) {
+        val list = storedList().filterNot { it.id == id && (it.language == language || it.language.isBlank()) }
         context.templatesDataStore.edit { p ->
             p[key] = json.encodeToString(ListSerializer(DocTemplate.serializer()), list)
             p[deletedKey] = json.encodeToString(ListSerializer(String.serializer()), (deleted(p) - id).toList())

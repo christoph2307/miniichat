@@ -139,6 +139,7 @@ fun AppRoot(vm: ChatViewModel) {
 
     val activeConv = conversations.firstOrNull { it.id == activeId }
     val templates by vm.templates.collectAsState()
+    val templateLanguage by vm.templateLanguage.collectAsState()
     val vocabulary by vm.vocabulary.collectAsState()
     val allProviders by vm.allProviders.collectAsState()
     val streamPhase by vm.streamPhase.collectAsState()
@@ -270,7 +271,10 @@ fun AppRoot(vm: ChatViewModel) {
                     onBack = { screen = settingsReturn },
                     onUpsert = { vm.upsertTemplate(it) },
                     onDelete = { vm.deleteTemplate(it) },
-                    onReset = { vm.resetTemplate(it) }
+                    onReset = { vm.resetTemplate(it) },
+                    language = templateLanguage,
+                    languageSetting = settings.templateLanguage,
+                    onLanguageChange = { v -> vm.updateSettings { it.copy(templateLanguage = v) } }
                 )
             }
             Screen.Vocabulary -> {

@@ -56,7 +56,9 @@ data class AppSettings(
     /** On-device model file used for the organising step when [organizeEngine] is "local". */
     val organizeLocalModel: String = "",
     // --- On-device LLM ---
-    val localContextSize: Int = 4096,
+    val localContextSize: Int = 8192,
+    /** Language of the built-in document templates and the documents: auto (app language) | de | en */
+    val templateLanguage: String = "auto",
     val localThreads: Int = 0,
     val localMaxTokens: Int = 1536
 )
@@ -93,6 +95,7 @@ class SettingsRepository(private val context: Context) {
         val ORG_ENGINE = stringPreferencesKey("organize_engine")
         val ORG_LOCAL = stringPreferencesKey("organize_local_model")
         val L_CTX = intPreferencesKey("local_ctx")
+        val T_LANG = stringPreferencesKey("template_language")
         val L_THREADS = intPreferencesKey("local_threads")
         val L_MAXTOK = intPreferencesKey("local_max_tokens")
     }
@@ -129,7 +132,8 @@ class SettingsRepository(private val context: Context) {
         organizeMode = p[Keys.ORG_MODE] ?: "auto",
         organizeEngine = p[Keys.ORG_ENGINE] ?: "main",
         organizeLocalModel = p[Keys.ORG_LOCAL] ?: "",
-        localContextSize = p[Keys.L_CTX] ?: 4096,
+        localContextSize = p[Keys.L_CTX] ?: 8192,
+        templateLanguage = p[Keys.T_LANG] ?: "auto",
         localThreads = p[Keys.L_THREADS] ?: 0,
         localMaxTokens = p[Keys.L_MAXTOK] ?: 1536
     )
@@ -167,6 +171,7 @@ class SettingsRepository(private val context: Context) {
             p[Keys.ORG_ENGINE] = next.organizeEngine
             p[Keys.ORG_LOCAL] = next.organizeLocalModel
             p[Keys.L_CTX] = next.localContextSize
+            p[Keys.T_LANG] = next.templateLanguage
             p[Keys.L_THREADS] = next.localThreads
             p[Keys.L_MAXTOK] = next.localMaxTokens
         }

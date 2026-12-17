@@ -21,13 +21,28 @@ data class DocTemplate(
     /** Extra rules for this kind of document. */
     val instructions: String = "",
     val builtIn: Boolean = false,
+    /** "de" / "en": the document is written in this language. Blank = language of the input. */
+    val language: String = "",
     val updatedAt: Long = System.currentTimeMillis()
 )
 
 object DocTemplates {
     const val NONE = ""
 
-    fun defaults(): List<DocTemplate> = listOf(
+    val LANGUAGES = listOf("de", "en")
+
+    /** "auto" → app language ("de"/"en"), else the system language; German or English. */
+    fun resolveLanguage(setting: String, appLanguage: String): String {
+        if (setting in LANGUAGES) return setting
+        if (appLanguage in LANGUAGES) return appLanguage
+        return if (java.util.Locale.getDefault().language == "de") "de" else "en"
+    }
+
+    /** Built-in templates in [language] ("de" or "en"). */
+    fun defaults(language: String = "en"): List<DocTemplate> =
+        if (language == "de") germanDefaults() else englishDefaults()
+
+    private fun englishDefaults(): List<DocTemplate> = listOf(
         DocTemplate(
             id = "project_status",
             name = "Project status",
@@ -36,6 +51,7 @@ object DocTemplates {
             folder = "Projects",
             tags = listOf("project", "status"),
             builtIn = true,
+            language = "en",
             structure = """
                 # <Project name> — Status <date>
 
@@ -75,6 +91,7 @@ object DocTemplates {
             folder = "Meetings",
             tags = listOf("meeting", "preparation"),
             builtIn = true,
+            language = "en",
             structure = """
                 # Preparation: <meeting title>
 
@@ -115,6 +132,7 @@ object DocTemplates {
             folder = "Meetings",
             tags = listOf("meeting", "minutes"),
             builtIn = true,
+            language = "en",
             structure = """
                 # Minutes: <meeting title> — <date>
 
@@ -154,6 +172,7 @@ object DocTemplates {
             folder = "Experiments",
             tags = listOf("experiment"),
             builtIn = true,
+            language = "en",
             structure = """
                 # <Experiment title> — <date>
 
@@ -186,17 +205,190 @@ object DocTemplates {
         )
     )
 
+    private fun germanDefaults(): List<DocTemplate> = listOf(
+        DocTemplate(
+            id = "project_status",
+            name = "Projektstatus",
+            icon = "📊",
+            description = "Stand des Projekts: Fortschritt, Risiken, nächste Schritte",
+            folder = "Projekte",
+            tags = listOf("projekt", "status"),
+            builtIn = true,
+            language = "de",
+            structure = """
+                # <Projektname> — Status <Datum>
+
+                ## Zusammenfassung
+                <2–4 Sätze: Gesamtstand, wichtigste Änderung seit dem letzten Update>
+
+                **Status:** 🟢 im Plan | 🟡 gefährdet | 🔴 blockiert — <Begründung in einer Zeile>
+
+                ## Ziele & Umfang
+
+                ## Fortschritt seit dem letzten Update
+                - …
+
+                ## Meilensteine
+                | Meilenstein | Fällig | Status |
+                |---|---|---|
+
+                ## Risiken & Probleme
+                | Risiko / Problem | Auswirkung | Maßnahme | Verantwortlich |
+                |---|---|---|---|
+
+                ## Entscheidungen
+
+                ## Nächste Schritte
+                - [ ] <Aufgabe> — <Verantwortlich>, <Termin>
+
+                ## Offene Fragen
+            """.trimIndent(),
+            instructions = "Wähle genau eine Statusampel und begründe sie. Jede konkrete Aufgabe kommt als Aufgabe unter " +
+                "Nächste Schritte, mit Verantwortlichem und Termin, wenn sie genannt wurden. Die Zusammenfassung muss " +
+                "für eine Führungskraft verständlich sein."
+        ),
+        DocTemplate(
+            id = "meeting_prep",
+            name = "Meeting-Vorbereitung",
+            icon = "🗓️",
+            description = "Agenda, Ziele, Fragen und Unterlagen vor einem Meeting",
+            folder = "Meetings",
+            tags = listOf("meeting", "vorbereitung"),
+            builtIn = true,
+            language = "de",
+            structure = """
+                # Vorbereitung: <Meeting-Titel>
+
+                | | |
+                |---|---|
+                | Datum / Uhrzeit | |
+                | Ort / Link | |
+                | Teilnehmende | |
+
+                ## Ziel des Meetings
+                <was nach dem Meeting feststehen muss>
+
+                ## Agenda
+                | # | Thema | Zeit | Leitung |
+                |---|---|---|---|
+
+                ## Hintergrund & Kontext
+
+                ## Punkte / Fragen
+                ### <Agendapunkt>
+                - …
+
+                ## Nötige Entscheidungen
+
+                ## Vorzubereiten / mitzubringen
+                - [ ] …
+
+                ## Heikle Themen & Risiken
+            """.trimIndent(),
+            instructions = "Ordne jeden Punkt dem Agendapunkt zu, zu dem er gehört. Formuliere Fragen als Fragen. " +
+                "Schlage Zeitfenster nur vor, wenn eine Gesamtdauer genannt wurde."
+        ),
+        DocTemplate(
+            id = "meeting_minutes",
+            name = "Meeting-Protokoll",
+            icon = "📝",
+            description = "Wer, was besprochen wurde, Entscheidungen und Aufgaben",
+            folder = "Meetings",
+            tags = listOf("meeting", "protokoll"),
+            builtIn = true,
+            language = "de",
+            structure = """
+                # Protokoll: <Meeting-Titel> — <Datum>
+
+                | | |
+                |---|---|
+                | Datum / Uhrzeit | |
+                | Teilnehmende | |
+                | Abwesend | |
+                | Protokoll | |
+
+                ## Agenda
+
+                ## Besprechung
+                ### <Thema>
+                <Zusammenfassung des Gesagten; wer es gesagt hat, wenn es wichtig ist>
+
+                ## Entscheidungen
+                - …
+
+                ## Aufgaben
+                | Aufgabe | Verantwortlich | Termin |
+                |---|---|---|
+
+                ## Offene Punkte
+
+                ## Nächstes Meeting
+            """.trimIndent(),
+            instructions = "Diktierte Protokolle sind oft ungeordnet: fasse alles zu einem Thema unter diesem Thema zusammen. " +
+                "Eine Entscheidung ist nur, was wirklich beschlossen wurde; Vorschläge gehören zu Besprechung oder " +
+                "Offene Punkte. Jede Aufgabe braucht Aufgabe, Verantwortlichen und Termin (fehlt etwas: [?])."
+        ),
+        DocTemplate(
+            id = "experiment_summary",
+            name = "Versuchszusammenfassung",
+            icon = "🧪",
+            description = "Ziel, Aufbau, Durchführung, Ergebnisse und Fazit eines Versuchs",
+            folder = "Versuche",
+            tags = listOf("versuch"),
+            builtIn = true,
+            language = "de",
+            structure = """
+                # <Versuchstitel> — <Datum>
+
+                ## Ziel / Hypothese
+
+                ## Material & Aufbau
+                - …
+
+                ## Durchführung
+                1. …
+
+                ## Beobachtungen
+
+                ## Ergebnisse
+                | Probe / Bedingung | Messgröße | Wert | Einheit |
+                |---|---|---|---|
+
+                ## Auswertung
+
+                ## Abweichungen & Probleme
+
+                ## Fazit
+
+                ## Nächste Schritte
+                - [ ] …
+            """.trimIndent(),
+            instructions = "Beschreibe die Durchführung in der Reihenfolge, in der sie stattfand, nicht in der Reihenfolge " +
+                "des Diktats. Übernimm Zahlen und Einheiten exakt; erfinde nie Werte. Markiere unsichere Begriffe mit [?]. " +
+                "Beschreibe Fotos sachlich (Aufbauten, Gele, Diagramme, Gerätebildschirme)."
+        )
+    )
+
     /**
      * Instruction block appended to the system prompt. Kept compact so small on-device
      * models can follow it too.
      */
-    fun prompt(t: DocTemplate): String = buildString {
+    fun prompt(t: DocTemplate, compact: Boolean = false): String = buildString {
+        val lang = when (t.language) { "de" -> "German (Deutsch)"; "en" -> "English"; else -> null }
         append("\n\n---\nOUTPUT TEMPLATE: ").append(t.name).append('\n')
-        append("Write the result as ONE Markdown document that follows this template: same sections, same order. ")
-        append("Fill each section only with information from the user's input (text, dictation, photos). ")
-        append("If a section has no information write \"—\"; mark uncertain items with [?]; never invent facts, names, dates or numbers. ")
-        append("Write in the language of the user's input and translate the headings into that language. ")
-        append("Replace the <placeholders>; drop table rows that would stay empty.\n")
+        if (compact) {
+            // short version for small on-device models
+            append("Fill this Markdown template with the user's input. Keep its sections and order. ")
+            append("Use only facts from the input; write \"—\" for empty sections and [?] for unclear items. ")
+            append(if (lang != null) "Write in $lang.\n" else "Write in the language of the input.\n")
+        } else {
+            append("Write the result as ONE Markdown document that follows this template: same sections, same order. ")
+            append("Fill each section only with information from the user's input (text, dictation, photos). ")
+            append("If a section has no information write \"—\"; mark uncertain items with [?]; never invent facts, names, dates or numbers. ")
+            if (lang != null) append("Write the whole document in $lang and keep the template's headings, even if the input is in another language. ")
+            else append("Write in the language of the user's input and translate the headings into that language. ")
+            append("Replace the <placeholders>; drop table rows that would stay empty.\n")
+        }
         if (t.instructions.isNotBlank()) append(t.instructions.trim()).append('\n')
         if (t.folder.isNotBlank() || t.tags.isNotEmpty()) {
             append("Wiki frontmatter defaults: ")

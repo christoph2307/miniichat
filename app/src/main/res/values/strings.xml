@@ -320,4 +320,6 @@
     <string name="start_step2">Dictate with 🎤, type, or add photos with +</string>
     <string name="start_step3">Send, check the result, then “Save to wiki” or “Revise…”</string>
     <string name="insert_term">Insert term</string>
+    <string name="template_language">Template language</string>
+    <string name="template_language_auto">Automatic</string>
 </resources>
