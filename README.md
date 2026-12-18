@@ -50,6 +50,11 @@
   (Qwen 2.5 0.5–3B, Gemma 3 1B/4B, Llama 3.2 3B, Qwen3 4B) or import one, then choose *On-device* in the model picker.
   Download URLs point to Hugging Face and were not verified from the build environment.
 
+**Speech recognition accuracy (1.9.2):** *Voice detection* (Silero VAD, 0.9 MB, downloaded once from
+`ggml-org/whisper-vad`) sends only speech to Whisper, so pauses and noise don't become invented text.
+*Accurate mode* uses beam search (5 beams), about 1.5–2× slower. With language "auto" the language detected in the
+first part of a recording is kept for the rest. All in Settings → Speech recognition.
+
 ### Typical workflow
 
 1. Settings → Providers: add your LLM (a vision-capable model if you send photos).

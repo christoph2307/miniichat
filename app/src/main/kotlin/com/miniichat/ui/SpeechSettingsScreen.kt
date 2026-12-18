@@ -278,6 +278,37 @@ fun SpeechSettingsScreen(
                         checked = settings.whisperFastShort
                     ) { v -> onChange { it.copy(whisperFastShort = v) } }
                     ToggleRow(
+                        title = stringResource(R.string.speech_beam),
+                        subtitle = stringResource(R.string.speech_beam_hint),
+                        checked = settings.whisperBeamSearch
+                    ) { v -> onChange { it.copy(whisperBeamSearch = v) } }
+                    run {
+                        com.miniichat.whisper.VadModel.init(androidx.compose.ui.platform.LocalContext.current)
+                        val vadDownloads by com.miniichat.whisper.VadModel.manager.downloads.collectAsState()
+                        val vadInstalled by com.miniichat.whisper.VadModel.manager.installed.collectAsState()
+                        val dl = vadDownloads[com.miniichat.whisper.VadModel.FILE]
+                        val ready = com.miniichat.whisper.VadModel.FILE in vadInstalled
+                        androidx.compose.runtime.LaunchedEffect(settings.whisperVad) {
+                            if (settings.whisperVad) com.miniichat.whisper.VadModel.ensure()
+                        }
+                        ToggleRow(
+                            title = stringResource(R.string.speech_vad),
+                            subtitle = (stringResource(R.string.speech_vad_hint) + "\n" + when {
+                                !settings.whisperVad -> ""
+                                ready -> stringResource(R.string.speech_vad_ready)
+                                dl?.error != null -> stringResource(R.string.speech_vad_failed, dl.error)
+                                dl != null -> stringResource(R.string.speech_vad_downloading)
+                                else -> ""
+                            }).trimEnd(),
+                            checked = settings.whisperVad
+                        ) { v -> onChange { it.copy(whisperVad = v) } }
+                        if (settings.whisperVad && dl?.error != null) {
+                            androidx.compose.material3.TextButton(onClick = { com.miniichat.whisper.VadModel.ensure() }) {
+                                Text(stringResource(R.string.retry))
+                            }
+                        }
+                    }
+                    ToggleRow(
                         title = stringResource(R.string.speech_translate),
                         subtitle = stringResource(R.string.speech_translate_hint),
                         checked = settings.whisperTranslate

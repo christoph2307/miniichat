@@ -228,4 +228,12 @@
     <string name="template_language">Vorlagensprache</string>
     <string name="template_language_auto">Automatisch</string>
     <string name="stop">Stopp</string>
+    <string name="speech_beam">Genauer Modus (Beam Search)</string>
+    <string name="speech_beam_hint">Vergleicht 5 Textvarianten statt die erste zu nehmen: weniger falsch erkannte Wörter, etwa 1,5–2× langsamer.</string>
+    <string name="speech_vad">Spracherkennung vorab (VAD)</string>
+    <string name="speech_vad_hint">Schickt nur Sprache an Whisper. Stille und Geräusche werden nicht mehr zu erfundenem Text. Braucht ein 0,9-MB-Modell, das einmal geladen wird.</string>
+    <string name="speech_vad_ready">Modell bereit.</string>
+    <string name="speech_vad_downloading">Modell wird geladen…</string>
+    <string name="speech_vad_failed">Download fehlgeschlagen: %1$s</string>
+    <string name="retry">Erneut versuchen</string>
 </resources>

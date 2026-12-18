@@ -14,7 +14,11 @@ data class TranscribeOptions(
     val translate: Boolean = false,
     val initialPrompt: String = "",
     /** Shorter encoder window for short audio (≈3–5× faster for clips under ~18 s). */
-    val fastShortAudio: Boolean = true
+    val fastShortAudio: Boolean = true,
+    /** 1 = greedy, > 1 = beam search */
+    val beamSize: Int = 1,
+    /** Silero VAD model file, or null */
+    val vadModel: String? = null
 )
 
 /**
@@ -94,6 +98,9 @@ class Transcriber {
             val threads = if (opts.threads > 0) opts.threads else defaultThreads()
             val sb = StringBuilder()
             var start = 0L
+            // "auto": detect the language on the first chunk with speech and keep it for the rest,
+            // so one recording doesn't switch languages between 5-minute chunks
+            var language = opts.language.ifBlank { "auto" }
             while (start < totalSamples) {
                 ensureActive()
                 var chunk = WavIO.readFloats(wav, info, start, CHUNK_SAMPLES)
@@ -134,7 +141,14 @@ class Transcriber {
                 }
                 lastAudioCtx = effective
                 val text = WhisperLib.guardGpu(WhisperLib.gpuBuildLoaded) {
-                    WhisperLib.transcribe(ctxPtr, chunk, opts.language, threads, opts.translate, prompt, listener, audioCtx)
+                    WhisperLib.transcribe(ctxPtr, chunk, language, threads, opts.translate, prompt, listener, audioCtx,
+                        opts.beamSize, opts.vadModel)
+                }
+                if (language == "auto" && text.isNotBlank() && totalSamples > start + chunkLen) {
+                    WhisperLib.detectedLanguage(ctxPtr).takeIf { it.isNotBlank() }?.let {
+                        WhisperLib.log("[app] language detected: $it (kept for the rest of the recording)")
+                        language = it
+                    }
                 }
                 ensureActive()
                 if (text.isNotBlank()) {

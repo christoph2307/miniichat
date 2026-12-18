@@ -40,6 +40,8 @@ data class AppSettings(
     val wikiSaveTranscript: Boolean = false,  // keep the raw transcript as a collapsed callout
     val wikiSaveAudio: Boolean = true,        // copy recordings into the note (## Recordings, playable)
     val whisperFastShort: Boolean = true,     // shorter encoder window for short recordings
+    val whisperBeamSearch: Boolean = true,    // beam search (5 beams): more accurate, slower
+    val whisperVad: Boolean = true,           // Silero voice activity detection: skip silence / noise
     // --- Request parameters ---
     /** Send the global temperature at all. Off = model default (some models reject the field). */
     val sendTemperature: Boolean = false,
@@ -88,6 +90,8 @@ class SettingsRepository(private val context: Context) {
         val WIKI_TRANSCRIPT = booleanPreferencesKey("wiki_save_transcript")
         val WIKI_AUDIO = booleanPreferencesKey("wiki_save_audio")
         val W_FAST_SHORT = booleanPreferencesKey("whisper_fast_short")
+        val W_BEAM = booleanPreferencesKey("whisper_beam_search")
+        val W_VAD = booleanPreferencesKey("whisper_vad")
         val SEND_TEMP = booleanPreferencesKey("send_temperature")
         val TEMPLATE = stringPreferencesKey("active_template_id")
         val TX_CLEANUP = booleanPreferencesKey("transcript_cleanup")
@@ -126,6 +130,8 @@ class SettingsRepository(private val context: Context) {
         wikiSaveTranscript = p[Keys.WIKI_TRANSCRIPT] ?: false,
         wikiSaveAudio = p[Keys.WIKI_AUDIO] ?: true,
         whisperFastShort = p[Keys.W_FAST_SHORT] ?: true,
+        whisperBeamSearch = p[Keys.W_BEAM] ?: true,
+        whisperVad = p[Keys.W_VAD] ?: true,
         sendTemperature = p[Keys.SEND_TEMP] ?: false,
         activeTemplateId = p[Keys.TEMPLATE] ?: "",
         transcriptCleanup = p[Keys.TX_CLEANUP] ?: true,
@@ -164,6 +170,8 @@ class SettingsRepository(private val context: Context) {
             p[Keys.WIKI_TRANSCRIPT] = next.wikiSaveTranscript
             p[Keys.WIKI_AUDIO] = next.wikiSaveAudio
             p[Keys.W_FAST_SHORT] = next.whisperFastShort
+            p[Keys.W_BEAM] = next.whisperBeamSearch
+            p[Keys.W_VAD] = next.whisperVad
             p[Keys.SEND_TEMP] = next.sendTemperature
             p[Keys.TEMPLATE] = next.activeTemplateId
             p[Keys.TX_CLEANUP] = next.transcriptCleanup
