@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -402,22 +403,36 @@ fun InputBar(
                 canSend -> MaterialTheme.colorScheme.onPrimary
                 else -> MaterialTheme.colorScheme.onSurfaceVariant
             }
-            Box(
+            if (isStreaming) {
+                // labelled stop button: easy to hit while the answer streams
+                Row(
+                    modifier = Modifier
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.error)
+                        .clickable { onStop() }
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Stop, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onError, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.stop), color = MaterialTheme.colorScheme.onError,
+                        style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                }
+            } else Box(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(sendBg)
-                    .clickable(enabled = isStreaming || canSend) {
-                        if (isStreaming) onStop()
-                        else if (canSend) {
-                            focus.clearFocus(); onSend()
-                        }
+                    .clickable(enabled = canSend) {
+                        focus.clearFocus(); onSend()
                     },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = if (isStreaming) Icons.Default.Stop else Icons.Default.ArrowUpward,
-                    contentDescription = if (isStreaming) "stop" else "send",
+                    imageVector = Icons.Default.ArrowUpward,
+                    contentDescription = "send",
                     tint = sendFg,
                     modifier = Modifier.size(18.dp)
                 )

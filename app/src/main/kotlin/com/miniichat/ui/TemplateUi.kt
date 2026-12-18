@@ -123,11 +123,14 @@ fun TemplatesScreen(
     onBack: () -> Unit,
     onUpsert: (DocTemplate) -> Unit,
     onDelete: (String) -> Unit,
-    onReset: (String) -> Unit
+    onReset: (String) -> Unit,
+    language: String = "en",
+    languageSetting: String = "auto",
+    onLanguageChange: (String) -> Unit = {}
 ) {
     var editing by remember { mutableStateOf<DocTemplate?>(null) }
     var confirmDelete by remember { mutableStateOf<DocTemplate?>(null) }
-    val defaults = remember { DocTemplates.defaults().associateBy { it.id } }
+    val defaults = remember(language) { DocTemplates.defaults(language).associateBy { it.id } }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
         .padding(WindowInsets.statusBars.asPaddingValues())) {
@@ -138,6 +141,19 @@ fun TemplatesScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
+                Text(stringResource(R.string.template_language), style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("auto" to stringResource(R.string.template_language_auto),
+                        "de" to "Deutsch", "en" to "English").forEach { (v, label) ->
+                        androidx.compose.material3.FilterChip(
+                            selected = languageSetting == v,
+                            onClick = { onLanguageChange(v) },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
                 Text(stringResource(R.string.templates_hint), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

@@ -225,4 +225,7 @@
     <string name="start_step2">Mit 🎤 diktieren, tippen oder mit + Fotos hinzufügen</string>
     <string name="start_step3">Senden, Ergebnis prüfen, dann „Ins Wiki übernehmen“ oder „Überarbeiten…“</string>
     <string name="insert_term">Begriff einfügen</string>
+    <string name="template_language">Vorlagensprache</string>
+    <string name="template_language_auto">Automatisch</string>
+    <string name="stop">Stopp</string>
 </resources>

@@ -95,8 +95,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── document templates, vocabulary, on-device models ──
     val templateStore = com.miniichat.data.TemplateStore(app)
-    val templates: StateFlow<List<com.miniichat.data.DocTemplate>> = templateStore.templatesFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, com.miniichat.data.DocTemplates.defaults())
+    /** Resolved template language: "de" or "en". */
+    val templateLanguage: StateFlow<String> = settings
+        .map { com.miniichat.data.DocTemplates.resolveLanguage(it.templateLanguage, it.language) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly,
+            com.miniichat.data.DocTemplates.resolveLanguage("auto", "system"))
+    val templates: StateFlow<List<com.miniichat.data.DocTemplate>> = templateStore.templatesFlow(templateLanguage)
+        .stateIn(viewModelScope, SharingStarted.Eagerly,
+            com.miniichat.data.DocTemplates.defaults(templateLanguage.value))
 
     val vocabStore = com.miniichat.data.VocabStore.get(app)
     val vocabulary: StateFlow<List<com.miniichat.dictation.VocabEntry>> = vocabStore.entries
@@ -661,7 +667,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (settings.value.activeTemplateId == id) settingsRepo.update { it.copy(activeTemplateId = "") }
         }
     }
-    fun resetTemplate(id: String) { viewModelScope.launch { templateStore.resetBuiltIn(id) } }
+    fun resetTemplate(id: String) { viewModelScope.launch { templateStore.resetBuiltIn(id, templateLanguage.value) } }
 
     // ───────────────────────── vocabulary ─────────────────────────
 
@@ -873,7 +879,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // Temperature: assistant override, else the global value only if "Send temperature" is on,
         // and never for models that don't accept it.
         val requestedTemp = assistant?.temperature ?: current.temperature.takeIf { current.sendTemperature }
-        val temperature = com.miniichat.api.ModelCaps.effectiveTemperature(model, requestedTemp, provider.noTemperatureModels)
+        val temperature = if (isLocal) requestedTemp?.coerceAtMost(0.5f) ?: com.miniichat.llm.LocalLlm.DEFAULT_TEMPERATURE
+            else com.miniichat.api.ModelCaps.effectiveTemperature(model, requestedTemp, provider.noTemperatureModels)
 
         val systemPromptRaw = assistant?.systemPrompt?.takeIf { it.isNotBlank() }
             ?: current.systemPrompt
@@ -888,11 +895,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val updatingNote = activeConv?.updatesNoteId?.let { wikiStore.get(it) }
         val template = templateFor(activeConv)
         val vocab = vocabulary.value
-        val glossary = com.miniichat.dictation.Vocabulary.llmGlossary(vocab)
-        val systemBase = (if (current.wikiContextInChat)
+        // Small on-device models: short context and weak at long instructions → no wiki index,
+        // compact template rules, at most 40 glossary terms.
+        val glossary = com.miniichat.dictation.Vocabulary.llmGlossary(if (isLocal) vocab.take(40) else vocab)
+        val systemBase = (if (current.wikiContextInChat && !isLocal)
             systemPrompt + WikiLinker.chatContext(wikiIndex.value, wikiFolders.value)
         else systemPrompt) +
-            (template?.let { com.miniichat.data.DocTemplates.prompt(it) } ?: "") +
+            (template?.let { com.miniichat.data.DocTemplates.prompt(it, compact = isLocal) } ?: "") +
             glossary +
             (updatingNote?.let { com.miniichat.wiki.WikiMerge.updatePrompt(it) } ?: "")
 

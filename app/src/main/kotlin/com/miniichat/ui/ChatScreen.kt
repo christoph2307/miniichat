@@ -179,10 +179,6 @@ fun ChatScreen(
                 templates = templates,
                 selectedTemplateId = template?.id ?: "",
                 onChooseTemplate = onChooseTemplate,
-                onOpenSettings = onOpenSettings,
-                onOpenSpeechSettings = onOpenSpeechSettings,
-                showSettingsHint = activeProvider == null,
-                showSpeechHint = !hasSpeechModel,
                 modifier = Modifier.weight(1f)
             )
         } else {
@@ -285,7 +281,6 @@ fun ChatScreen(
             onRecordingFinished = onRecordingFinished,
             onImportAudio = onImportAudio,
             onTranscribe = onTranscribe,
-            placeholder = template?.let { stringResource(R.string.hint_input_template, it.name) },
             vocabulary = vocabTerms
         )
     }
@@ -297,9 +292,6 @@ private fun PendingPromptBar(onResend: () -> Unit, onEdit: () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(stringResource(R.string.pending_no_answer), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DecisionChip(Icons.Default.Refresh, stringResource(R.string.pending_send_again),
                 MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, onResend)
@@ -847,8 +839,7 @@ private fun TopAction(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
 }
 
 /**
- * Start screen of a new chat: pick what to create, then how to give input. Setup problems
- * (no provider, no speech model) are shown first, with a direct link.
+ * Start screen of a new chat: only the template choice, no explanatory text.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -856,22 +847,14 @@ private fun EmptyState(
     templates: List<com.miniichat.data.DocTemplate>,
     selectedTemplateId: String,
     onChooseTemplate: (String) -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenSpeechSettings: () -> Unit,
-    showSettingsHint: Boolean,
-    showSpeechHint: Boolean,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier.fillMaxWidth()
             .verticalScroll(androidx.compose.foundation.rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.Bottom
     ) {
-        if (showSettingsHint) SetupHint(stringResource(R.string.error_no_provider), Icons.Default.Settings, onOpenSettings)
-        if (showSpeechHint) SetupHint(stringResource(R.string.setup_speech_model), Icons.Default.Mic, onOpenSpeechSettings)
-
-        Text(stringResource(R.string.start_step1), style = MaterialTheme.typography.titleMedium)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -897,43 +880,6 @@ private fun EmptyState(
                 }
             }
         }
-        templates.firstOrNull { it.id == selectedTemplateId }?.let {
-            Text(it.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Spacer(Modifier.height(6.dp))
-        StepLine("2", stringResource(R.string.start_step2), Icons.Default.Mic)
-        StepLine("3", stringResource(R.string.start_step3), Icons.Default.Check)
-    }
-}
-
-@Composable
-private fun StepLine(n: String, text: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(24.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center) {
-            Text(n, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.width(10.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-    }
-}
-
-@Composable
-private fun SetupHint(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.errorContainer)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(text, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f))
-        Icon(Icons.Default.ExpandMore, null, tint = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.size(16.dp).rotate(-90f))
     }
 }
 
@@ -962,6 +908,7 @@ private fun SaveToWikiButton(onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DecisionBar(
     saved: Boolean,
@@ -971,10 +918,10 @@ private fun DecisionBar(
     onOpenNote: () -> Unit,
     onRegenerate: () -> Unit
 ) {
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (saved) {
             DecisionChip(Icons.Default.Check, stringResource(R.string.decision_in_wiki),
@@ -1012,6 +959,6 @@ private fun DecisionChip(
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = fg)
         Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = fg)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1, softWrap = false)
     }
 }

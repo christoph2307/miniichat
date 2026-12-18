@@ -24,6 +24,8 @@ import java.io.File
  */
 object LocalLlm {
     const val PROVIDER_ID = "local-device"
+    /** Small models drift and invent at the usual 0.7; documents need focused, factual output. */
+    const val DEFAULT_TEMPERATURE = 0.2f
 
     private lateinit var app: Context
     private val mutex = Mutex()
@@ -126,7 +128,7 @@ object LocalLlm {
                 val started = System.currentTimeMillis()
                 var count = 0
                 _status.value = "Generating with ${LocalModels.label(modelFile)}…"
-                val rc = LlamaLib.nativeGenerate(h, prompt, maxTokens, temperature ?: 0.7f, 0.95f,
+                val rc = LlamaLib.nativeGenerate(h, prompt, maxTokens, temperature ?: DEFAULT_TEMPERATURE, 0.9f,
                     (System.nanoTime() and 0x7fffffff).toInt(), object : TokenListener {
                         override fun onToken(bytes: ByteArray): Boolean {
                             count++

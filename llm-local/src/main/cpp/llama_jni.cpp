@@ -202,13 +202,15 @@ Java_com_miniichat_llm_LlamaLib_nativeGenerate(JNIEnv * env, jobject, jlong ptr,
     if (ret != 0) { LOGE("prompt eval failed: %d", ret); return -4; }
 
     llama_sampler * smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
-    llama_sampler_chain_add(smpl, llama_sampler_init_penalties(llama_vocab_n_tokens(h->vocab), 64, 1.08f, 0.0f, 0.0f));
+    // No repetition penalty: Markdown documents repeat "|", "#", "-" and headings on purpose, and
+    // penalising them garbles tables and structure in small models. Low temperature + min_p keep
+    // the output focused instead.
     if (temperature <= 0.0f) {
         llama_sampler_chain_add(smpl, llama_sampler_init_greedy());
     } else {
         llama_sampler_chain_add(smpl, llama_sampler_init_top_k(40));
-        llama_sampler_chain_add(smpl, llama_sampler_init_top_p(top_p > 0.0f ? top_p : 0.95f, 1));
-        llama_sampler_chain_add(smpl, llama_sampler_init_min_p(0.05f, 1));
+        llama_sampler_chain_add(smpl, llama_sampler_init_top_p(top_p > 0.0f ? top_p : 0.9f, 1));
+        llama_sampler_chain_add(smpl, llama_sampler_init_min_p(0.1f, 1));
         llama_sampler_chain_add(smpl, llama_sampler_init_temp(temperature));
         llama_sampler_chain_add(smpl, llama_sampler_init_dist(static_cast<uint32_t>(seed)));
     }
