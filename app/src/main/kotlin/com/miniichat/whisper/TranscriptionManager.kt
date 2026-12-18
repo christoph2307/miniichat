@@ -72,6 +72,7 @@ object TranscriptionManager {
         settings = SettingsRepository(app)
         DraftRepository.init(app)
         WhisperLib.configure(app)
+        VadModel.init(app)
         // resume jobs that were pending when the process died
         val saved = runCatching {
             app.getSharedPreferences("transcription_queue", Context.MODE_PRIVATE).getString("jobs", null)
@@ -189,7 +190,9 @@ object TranscriptionManager {
                 translate = s.whisperTranslate,
                 initialPrompt = com.miniichat.dictation.Vocabulary.whisperPrompt(
                     s.whisperPrompt, com.miniichat.data.VocabStore.get(app).entries.value),
-                fastShortAudio = s.whisperFastShort
+                fastShortAudio = s.whisperFastShort,
+                beamSize = if (s.whisperBeamSearch) BEAM_SIZE else 1,
+                vadModel = vadModelFor(s)
             ),
             onProgress = { p -> _state.value = _state.value?.copy(progress = p, phase = "transcribing", queued = queuedCount() - 1) },
             onPartial = { t -> _state.value = _state.value?.copy(partial = t, phase = "transcribing", queued = queuedCount() - 1) }
@@ -230,9 +233,23 @@ object TranscriptionManager {
         return transcriber.transcribeWav(
             modelFile = model, wav = wav,
             opts = TranscribeOptions(language = language.ifBlank { "auto" }, threads = s.whisperThreads,
-                translate = false, initialPrompt = "", fastShortAudio = s.whisperFastShort),
+                translate = false, initialPrompt = "", fastShortAudio = s.whisperFastShort,
+                beamSize = if (s.whisperBeamSearch) BEAM_SIZE else 1),
             onProgress = {}, onPartial = {}
         ).trim()
+    }
+
+    private const val BEAM_SIZE = 5
+
+    /** VAD model path when voice detection is on; starts the one-time download if it is missing. */
+    private fun vadModelFor(s: com.miniichat.data.AppSettings): String? {
+        if (!s.whisperVad) return null
+        val f = VadModel.file()
+        if (f == null) {
+            VadModel.ensure()
+            WhisperLib.log("[app] voice detection on, model not downloaded yet: transcribing without it")
+        }
+        return f?.absolutePath
     }
 
     private fun modelFile(name: String): File? =

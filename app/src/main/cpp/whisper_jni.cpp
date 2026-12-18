@@ -244,7 +244,8 @@ JNIEXPORT jstring JNICALL
 Java_com_miniichat_whisper_WhisperLib_transcribe(
         JNIEnv *env, jobject,
         jlong ptr, jfloatArray samples, jstring language, jint threads,
-        jboolean translate, jstring initialPrompt, jobject listener, jint audioCtx) {
+        jboolean translate, jstring initialPrompt, jobject listener, jint audioCtx,
+        jint beamSize, jstring vadModel) {
     auto *ctx = reinterpret_cast<whisper_context *>(ptr);
     if (!ctx) return toJString(env, "");
 
@@ -253,7 +254,19 @@ Java_com_miniichat_whisper_WhisperLib_transcribe(
     const char *lang = env->GetStringUTFChars(language, nullptr);
     const char *prompt = initialPrompt ? env->GetStringUTFChars(initialPrompt, nullptr) : nullptr;
 
-    whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+    const char *vad = vadModel ? env->GetStringUTFChars(vadModel, nullptr) : nullptr;
+
+    // beam search (beam_size > 1): fewer misheard words, slower decoding
+    whisper_full_params params = whisper_full_default_params(
+            beamSize > 1 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
+    if (beamSize > 1) params.beam_search.beam_size = beamSize;
+    // voice activity detection (Silero): only speech goes to whisper, so silence and noise
+    // can't turn into invented text
+    if (vad && strlen(vad) > 0) {
+        params.vad = true;
+        params.vad_model_path = vad;
+        params.vad_params = whisper_vad_default_params();
+    }
     params.print_realtime   = false;
     params.print_progress   = false;
     params.print_timestamps = false;
@@ -295,9 +308,15 @@ Java_com_miniichat_whisper_WhisperLib_transcribe(
     whisper_reset_timings(ctx);
     {
         std::lock_guard<std::mutex> lock(g_log_mutex);
-        if (g_log_file) { fprintf(g_log_file, "[jni] whisper_full: %d samples (%.1f s), threads=%d, lang=%s, audio_ctx=%d\n", (int) n, n / 16000.0, params.n_threads, params.language, params.audio_ctx); }
+        if (g_log_file) { fprintf(g_log_file, "[jni] whisper_full: %d samples (%.1f s), threads=%d, lang=%s, audio_ctx=%d, beam=%d, vad=%d\n", (int) n, n / 16000.0, params.n_threads, params.language, params.audio_ctx, (int) beamSize, params.vad ? 1 : 0); }
     }
     int rc = whisper_full(ctx, params, data, n);
+    if (rc != 0 && params.vad && !g_abort.load()) {
+        // broken / missing VAD model must not cost the transcript: run again on the full audio
+        LOGW("whisper_full with VAD failed (%d), retrying without VAD", rc);
+        params.vad = false;
+        rc = whisper_full(ctx, params, data, n);
+    }
     whisper_print_timings(ctx);  // encode / decode / fallbacks → engine log
 
     env->ReleaseFloatArrayElements(samples, data, JNI_ABORT);
@@ -315,6 +334,7 @@ Java_com_miniichat_whisper_WhisperLib_transcribe(
 
     env->ReleaseStringUTFChars(language, lang);
     if (prompt) env->ReleaseStringUTFChars(initialPrompt, prompt);
+    if (vad) env->ReleaseStringUTFChars(vadModel, vad);
 
     return toJString(env, out.c_str());
 }

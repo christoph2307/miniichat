@@ -198,7 +198,11 @@ object WhisperLib {
         translate: Boolean,
         initialPrompt: String?,
         listener: WhisperListener?,
-        audioCtx: Int
+        audioCtx: Int,
+        /** > 1: beam search with this many beams; 1 = greedy */
+        beamSize: Int,
+        /** Path of a Silero VAD model, or null for no voice activity detection */
+        vadModel: String?
     ): String
     external fun systemInfo(): String
     /** ms to encode one 30-s window with [threads] (whisper.cpp bench method), -1 on error. */

@@ -322,4 +322,12 @@
     <string name="insert_term">Insert term</string>
     <string name="template_language">Template language</string>
     <string name="template_language_auto">Automatic</string>
+    <string name="speech_beam">Accurate mode (beam search)</string>
+    <string name="speech_beam_hint">Compares 5 candidate texts instead of taking the first: fewer misheard words, about 1.5–2× slower.</string>
+    <string name="speech_vad">Voice detection</string>
+    <string name="speech_vad_hint">Sends only speech to Whisper. Silence and noise no longer turn into invented text. Needs a 0.9 MB model, downloaded once.</string>
+    <string name="speech_vad_ready">Model ready.</string>
+    <string name="speech_vad_downloading">Downloading model…</string>
+    <string name="speech_vad_failed">Download failed: %1$s</string>
+    <string name="retry">Retry</string>
 </resources>
