@@ -55,6 +55,12 @@
 *Accurate mode* uses beam search (5 beams), about 1.5–2× slower. With language "auto" the language detected in the
 first part of a recording is kept for the rest. All in Settings → Speech recognition.
 
+**In-app update (1.10.0):** every push to `dictaphone-whisper` publishes the GitHub release `v<versionName>`
+with the signed release APKs (CI step *Publish app release for in-app update*). The app checks this repository's
+releases at most once a day (Settings → About, can be switched off), downloads the APK for the phone's CPU and opens
+the Android installer. Releases are public, so no token is needed; Actions artifacts can't be used because they
+need a GitHub login. Bump `versionCode` for a new update to be offered.
+
 ### Typical workflow
 
 1. Settings → Providers: add your LLM (a vision-capable model if you send photos).

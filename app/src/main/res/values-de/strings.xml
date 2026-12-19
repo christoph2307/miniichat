@@ -236,4 +236,20 @@
     <string name="speech_vad_downloading">Modell wird geladen…</string>
     <string name="speech_vad_failed">Download fehlgeschlagen: %1$s</string>
     <string name="retry">Erneut versuchen</string>
+    <string name="update_auto">Beim Start nach Updates suchen</string>
+    <string name="update_auto_hint">Sucht höchstens einmal am Tag auf GitHub nach einer neueren Version dieser App.</string>
+    <string name="update_check">Nach Updates suchen</string>
+    <string name="update_checking">GitHub wird geprüft…</string>
+    <string name="update_up_to_date">Du hast die neueste Version.</string>
+    <string name="update_failed">Update fehlgeschlagen: %1$s</string>
+    <string name="update_title">Update verfügbar</string>
+    <string name="update_available">Version %1$s ist verfügbar (installiert: %2$s)</string>
+    <string name="update_install">Laden und installieren (%1$s)</string>
+    <string name="update_install_now">Installieren</string>
+    <string name="update_downloading">%1$s wird geladen… %2$s</string>
+    <string name="update_ready">Version %1$s ist geladen.</string>
+    <string name="update_permission_hint">Wenn Android fragt: dieser App das Installieren erlauben, dann erneut auf Installieren tippen. Chats und Einstellungen bleiben erhalten.</string>
+    <string name="update_skip">Version überspringen</string>
+    <string name="update_later">Später</string>
+    <string name="update_debug_note">Dies ist eine Debug-Version: das Update installiert die normale App daneben.</string>
 </resources>
