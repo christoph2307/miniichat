@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -72,7 +73,8 @@ fun GlassDrawer(
     onRename: (String, String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenWiki: () -> Unit = {},
-    onArchive: (String, Boolean) -> Unit = { _, _ -> }
+    onArchive: (String, Boolean) -> Unit = { _, _ -> },
+    onOpenProjects: () -> Unit = {}
 ) {
     var renameTarget by remember { mutableStateOf<Conversation?>(null) }
     var showArchived by remember { mutableStateOf(false) }
@@ -222,6 +224,24 @@ fun GlassDrawer(
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenProjects)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.TaskAlt, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    stringResource(R.string.projects),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

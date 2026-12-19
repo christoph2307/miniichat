@@ -49,6 +49,8 @@ import com.miniichat.export.ExportRegistry
 import com.miniichat.export.ExportResult
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 
 /** State of the "AI links" librarian dialog. */
 data class AiLinkState(
@@ -156,6 +158,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 when (e) {
                     is com.miniichat.whisper.TranscriptionManager.Event.Toast -> _toast.value = e.text
                     is com.miniichat.whisper.TranscriptionManager.Event.Error -> _error.value = e.text
+                    is com.miniichat.whisper.TranscriptionManager.Event.Transcribed -> onTranscribed(e.draftKey, e.more)
                 }
             }
         }
@@ -278,8 +281,238 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     val exportRun: StateFlow<ExportRun?> = _exportRun.asStateFlow()
     fun clearExportRun() { _exportRun.value = null }
 
+    /** Completes once the wiki notes are loaded (the project hub sync waits for it). */
+    private val wikiLoaded = kotlinx.coroutines.CompletableDeferred<Unit>()
+
     init {
-        viewModelScope.launch { wikiStore.load() }
+        viewModelScope.launch { wikiStore.load(); wikiLoaded.complete(Unit) }
+    }
+
+    // ─────────────────────────────── Projects ───────────────────────────────
+
+    val projectStore = com.miniichat.projects.ProjectStore.get(File(app.filesDir, "wiki"))
+    val projects: StateFlow<List<com.miniichat.projects.Project>> = projectStore.projects
+    val projectItems: StateFlow<List<com.miniichat.projects.ProjectItem>> = projectStore.items
+
+    /** One-shot navigation request: open this project ("" = the Today view). */
+    private val _openProject = MutableStateFlow<String?>(null)
+    val openProject: StateFlow<String?> = _openProject.asStateFlow()
+    fun requestOpenProject(id: String) { _openProject.value = id }
+    fun consumeOpenProject() { _openProject.value = null }
+
+    init {
+        viewModelScope.launch {
+            wikiLoaded.await()
+            projectStore.load()
+            // keep the generated hub pages in step with items, project notes and the date
+
+            combine(projectStore.projects, projectStore.items, wikiStore.notes) { p, i, n -> Triple(p, i, n) }
+                .debounce(400)
+                .collect { (p, i, n) -> syncHubs(p, i, n) }
+        }
+        viewModelScope.launch {
+            // the one scheduled alarm follows every change of items or reminder settings
+
+            combine(projectStore.items, projectStore.projects, settings.map { it.remindersEnabled to it.digestTime }) { _, _, s -> s }
+                .debounce(800)
+                .collect { com.miniichat.projects.Reminders.reschedule(getApplication<Application>()) }
+        }
+    }
+
+    private fun isHub(n: WikiNote) = n.extra[com.miniichat.projects.ProjectHub.GENERATED_KEY] == "true" &&
+        n.extra[com.miniichat.projects.ProjectHub.TYPE_KEY] == com.miniichat.projects.ProjectHub.TYPE_PROJECT
+
+    /** Knowledge notes of a project: tagged with `project: <id>` or inside its folder. */
+    fun projectNotes(p: com.miniichat.projects.Project, notes: List<WikiNote> = wikiStore.notes.value): List<WikiNote> =
+        notes.filter { n -> n.id != p.id && !isHub(n) &&
+            (n.extra[com.miniichat.projects.ProjectHub.PROJECT_KEY] == p.id || n.folder == p.folder || n.folder.startsWith(p.folder + "/")) }
+
+    private suspend fun syncHubs(
+        projects: List<com.miniichat.projects.Project>,
+        items: List<com.miniichat.projects.ProjectItem>,
+        notes: List<WikiNote>
+    ) {
+        val today = java.time.LocalDate.now()
+        val locale = java.util.Locale.getDefault()
+        for (p in projects) {
+            val body = com.miniichat.projects.ProjectHub.render(
+                p, items.filter { it.projectId == p.id }, projectNotes(p, notes).map { it.title }, today, locale)
+            val existing = wikiStore.get(p.id)
+            val extra = mapOf(
+                com.miniichat.projects.ProjectHub.TYPE_KEY to com.miniichat.projects.ProjectHub.TYPE_PROJECT,
+                com.miniichat.projects.ProjectHub.GENERATED_KEY to "true",
+                com.miniichat.projects.ProjectHub.PROJECT_KEY to p.id
+            )
+            if (existing != null && existing.body == body && existing.folder == p.folder && existing.extra == extra) continue
+            wikiStore.save(WikiNote(
+                id = p.id,
+                title = existing?.title ?: wikiStore.uniqueTitle(p.title),
+                folder = p.folder,
+                tags = (existing?.tags.orEmpty() + "project").distinct(),
+                aliases = existing?.aliases.orEmpty(),
+                created = existing?.created ?: p.created,
+                source = "project:${p.id}",
+                extra = extra,
+                body = body
+            ))
+        }
+        // hub pages of deleted projects
+        val ids = projects.map { it.id }.toSet()
+        notes.filter { isHub(it) && it.id !in ids }.forEach { wikiStore.delete(it.id) }
+    }
+
+    fun createProject(title: String, startChat: Boolean = false) {
+        viewModelScope.launch {
+            val p = projectStore.saveProject(com.miniichat.projects.Project(
+                id = WikiStore.newId(), title = WikiNote.sanitizeTitle(title.ifBlank { "New project" })))
+            projectStore.appendLog(p.id, listOf("Project created: ${p.title}"))
+            if (startChat) startProjectChat(p.id) else _openProject.value = p.id
+        }
+    }
+
+    /** "New project by voice": a placeholder project whose first chat reply names it. */
+    fun newProjectByChat() = createProject("New project", startChat = true)
+
+    /** Open a fresh chat bound to the project. */
+    fun startProjectChat(projectId: String) {
+        val p = projectStore.project(projectId) ?: return
+        viewModelScope.launch {
+            val id = newId()
+            store.upsert(Conversation(id = id, title = "${p.icon} ${p.title}", projectId = p.id, templateId = ""))
+            _activeId.value = id
+        }
+    }
+
+    fun renameProject(projectId: String, newTitle: String) {
+        viewModelScope.launch {
+            val p = projectStore.project(projectId) ?: return@launch
+            val title = WikiNote.sanitizeTitle(newTitle)
+            if (title == p.title) return@launch
+            applyProjectUpdate(p, p.copy(title = title, updated = System.currentTimeMillis()))
+        }
+    }
+
+    /** Save a changed project; a new title also renames its hub page (links follow) and folder. */
+    private suspend fun applyProjectUpdate(old: com.miniichat.projects.Project, new: com.miniichat.projects.Project) {
+        projectStore.saveProject(new)
+        if (old.title != new.title) {
+            if (wikiStore.get(old.id) != null) wikiStore.rename(old.id, new.title)
+            wikiStore.renameFolder(old.folder, new.folder)
+            projectStore.appendLog(new.id, listOf("Renamed: ${old.title} → ${new.title}"))
+            store.snapshot().filter { it.projectId == new.id && it.title.startsWith("${old.icon} ${old.title}") }.forEach { c ->
+                store.update(c.id) { it.copy(title = it.title.replaceFirst("${old.icon} ${old.title}", "${new.icon} ${new.title}")) }
+            }
+        }
+    }
+
+    fun setProjectArchived(projectId: String, archived: Boolean) {
+        viewModelScope.launch {
+            val p = projectStore.project(projectId) ?: return@launch
+            projectStore.saveProject(p.copy(archived = archived, updated = System.currentTimeMillis()))
+        }
+    }
+
+    /** Delete project, items and hub page. Knowledge notes stay in the wiki (folder unchanged). */
+    fun deleteProject(projectId: String) {
+        viewModelScope.launch {
+            projectStore.deleteProject(projectId)
+            wikiStore.delete(projectId)
+            store.snapshot().filter { it.projectId == projectId }.forEach { c -> store.update(c.id) { it.copy(projectId = null) } }
+        }
+    }
+
+    fun toggleItem(item: com.miniichat.projects.ProjectItem) {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            if (item.isOpen) projectStore.saveItem(com.miniichat.projects.ProjectActions.complete(item, now), "✓ ${item.title}")
+            else projectStore.saveItem(item.copy(status = com.miniichat.projects.ItemStatus.OPEN, completedAt = null, updated = now),
+                "↺ ${item.title}")
+        }
+    }
+
+    fun saveItem(item: com.miniichat.projects.ProjectItem) {
+        viewModelScope.launch {
+            val isNew = projectStore.item(item.id) == null
+            projectStore.saveItem(item.copy(updated = System.currentTimeMillis()),
+                (if (isNew) "+ " else "✎ ") + com.miniichat.projects.ProjectActions.describe(item))
+        }
+    }
+
+    fun deleteItem(item: com.miniichat.projects.ProjectItem) {
+        viewModelScope.launch { projectStore.deleteItem(item, "✗ " + com.miniichat.projects.ProjectActions.describe(item)) }
+    }
+
+    /** Apply the actions block of a finished project-chat reply and record the changes on the message. */
+    private suspend fun applyProjectActions(convId: String, messageId: String, content: String, projectId: String) {
+        val parsed = com.miniichat.projects.ProjectActions.extract(content)
+        if (!parsed.hadBlock) return
+        val project = projectStore.project(projectId) ?: return
+        val result = com.miniichat.projects.ProjectActions.apply(
+            parsed.actions, project, projectStore.itemsOf(projectId),
+            now = System.currentTimeMillis(), today = java.time.LocalDate.now(),
+            source = "chat:$convId/$messageId")
+        val real = result.changes.filter { it.op != "skip" }
+        if (real.any { it.op != "project" })
+            projectStore.replaceItems(projectId, result.items, real.filter { it.op != "project" }.map { it.summary })
+        if (result.project != project) applyProjectUpdate(project, result.project)
+        store.update(convId) { c -> c.copy(messages = c.messages.map {
+            if (it.id == messageId) it.copy(projectChanges = result.changes, changesUndone = false, actionsError = parsed.error) else it
+        }) }
+    }
+
+    /** Undo (or redo) the item changes of one reply. */
+    fun setChangesUndone(messageId: String, undone: Boolean) {
+        viewModelScope.launch {
+            val convId = _activeId.value ?: return@launch
+            val conv = store.snapshot().firstOrNull { it.id == convId } ?: return@launch
+            val msg = conv.messages.firstOrNull { it.id == messageId } ?: return@launch
+            if (msg.changesUndone == undone || msg.projectChanges.isEmpty()) return@launch
+            revertChanges(conv.projectId ?: return@launch, msg.projectChanges, undo = undone)
+            store.update(convId) { c -> c.copy(messages = c.messages.map { if (it.id == messageId) it.copy(changesUndone = undone) else it }) }
+        }
+    }
+
+    private suspend fun revertChanges(projectId: String, changes: List<com.miniichat.projects.ItemChange>, undo: Boolean) {
+        val project = projectStore.project(projectId) ?: return
+        val items = projectStore.itemsOf(projectId)
+        val (p, list) = if (undo) com.miniichat.projects.ProjectActions.undo(changes, project, items)
+        else {
+            // redo: put the "after" states back
+            var pr = project
+            val map = LinkedHashMap<String, com.miniichat.projects.ProjectItem>().apply { items.forEach { put(it.id, it) } }
+            for (c in changes) when {
+                c.op == "project" -> c.projectAfter?.let { pr = it }
+                c.op == "skip" -> {}
+                c.after == null && c.before != null -> map.remove(c.before.id)
+                c.after != null -> map[c.after.id] = c.after
+            }
+            pr to map.values.toList()
+        }
+        projectStore.replaceItems(projectId, list, changes.filter { it.op != "skip" && it.op != "project" }
+            .map { (if (undo) "undo " else "redo ") + it.summary })
+        if (p != project) applyProjectUpdate(project, p)
+    }
+
+    /** Replies that disappear (regenerate, discard, delete) take their item changes with them. */
+    private suspend fun undoChangesOfRemoved(conv: Conversation, kept: List<Message>) {
+        val pid = conv.projectId ?: return
+        val keptIds = kept.map { it.id }.toSet()
+        conv.messages.filter { it.id !in keptIds && it.projectChanges.isNotEmpty() && !it.changesUndone }
+            .asReversed().forEach { revertChanges(pid, it.projectChanges, undo = true) }
+    }
+
+    /** Project chats send the transcript by themselves once all recordings of the draft are transcribed. */
+    private fun onTranscribed(draftKey: String, more: Boolean) {
+        if (more || !settings.value.projectAutoSend) return
+        if (draftKey != _activeId.value) return
+        val conv = conversations.value.firstOrNull { it.id == draftKey } ?: return
+        if (conv.projectId == null) return
+        viewModelScope.launch {
+            // wait for a running answer to finish, then send (the user can still edit while waiting)
+            isStreaming.first { !it }
+            kotlinx.coroutines.delay(300)
+            if (_activeId.value == draftKey && com.miniichat.whisper.TranscriptionManager.queuedCount() == 0) sendDraft()
+        }
     }
 
     /** Unwrap a reply that the model put inside a single ```markdown fence. */
@@ -324,7 +557,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val target = conv.updatesNoteId?.let { wikiStore.get(it) }
             val existing = target ?: wikiStore.findBySource(source)
 
-            val parsed = Frontmatter.toNote(unwrapFence(msg.content), existing?.id ?: WikiStore.newId(), conv.title.ifBlank { "Note" })
+            val project = conv.projectId?.let { projectStore.project(it) }
+            val text = if (project != null) com.miniichat.projects.ProjectActions.stripForDisplay(msg.content) else msg.content
+            val parsed = Frontmatter.toNote(unwrapFence(text), existing?.id ?: WikiStore.newId(), conv.title.ifBlank { "Note" })
             var body = if (target != null) com.miniichat.wiki.WikiMerge.mergeUpdate(target.body, parsed.body.trim())
                        else parsed.body.trim()
 
@@ -353,7 +588,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     existing != null -> wikiStore.uniqueTitle(parsed.title, existing.id)
                     else -> wikiStore.uniqueTitle(parsed.title)
                 },
-                folder = if (target != null) target.folder else parsed.folder.ifBlank { existing?.folder ?: s.wikiDefaultFolder },
+                folder = when {
+                    target != null -> target.folder
+                    project != null -> project.folder
+                    else -> parsed.folder.ifBlank { existing?.folder ?: s.wikiDefaultFolder }
+                },
+                extra = if (project != null) parsed.extra + (com.miniichat.projects.ProjectHub.PROJECT_KEY to project.id) else parsed.extra,
                 tags = ((existing?.tags ?: emptyList()) + parsed.tags).distinct(),
                 aliases = ((existing?.aliases ?: emptyList()) + parsed.aliases).distinct(),
                 created = existing?.created ?: System.currentTimeMillis(),
@@ -371,6 +611,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
             val saved = wikiStore.save(note)
             // from now on this chat continues the same page
+            if (project != null) {
+                // project chats keep going: no page-update mode, never archived
+                store.update(convId) { it.copy(wikiNoteId = saved.id) }
+                projectStore.appendLog(project.id, listOf("Note saved: [[${saved.title}]]"))
+                _toast.value = "Saved to ${project.title}: ${saved.title}"
+                return@launch
+            }
             store.update(convId) { it.copy(wikiNoteId = saved.id, updatesNoteId = saved.id, archived = it.archived || archive) }
             if (archive && _activeId.value == convId) _activeId.value = null
             _toast.value = (if (existing != null) "Updated wiki note: " else "Saved to wiki: ") + saved.title +
@@ -408,9 +655,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (userIdx < 0) return@launch
             val prompt = conv.messages[userIdx]
             if (feedback.isNullOrBlank()) {
+                undoChangesOfRemoved(conv, conv.messages.subList(0, idx))
                 store.upsert(conv.copy(messages = conv.messages.subList(0, idx), updatedAt = System.currentTimeMillis()))
                 _toast.value = "Answer discarded"
             } else {
+                undoChangesOfRemoved(conv, conv.messages.subList(0, userIdx))
                 store.upsert(conv.copy(messages = conv.messages.subList(0, userIdx), updatedAt = System.currentTimeMillis()))
                 sendMessage(prompt.content, prompt.attachments, feedback, previous = prompt)
             }
@@ -464,6 +713,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun saveNote(note: WikiNote, onSaved: (WikiNote) -> Unit = {}) {
         viewModelScope.launch {
             val old = wikiStore.get(note.id)
+            if (old != null && isHub(old)) {
+                // generated page: only the title (= project title) can change here
+                if (note.title != old.title) renameProject(old.id, note.title)
+                if (note.body != old.body) _toast.value = "This page is generated from the project's items. Change them in the project chat."
+                return@launch
+            }
             if (old != null && old.title != note.title) {
                 val n = wikiStore.rename(note.id, note.title)
                 if (n > 0) _toast.value = "Updated links in $n notes"
@@ -489,6 +744,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleTask(noteId: String, line: Int, checked: Boolean) {
         viewModelScope.launch {
             val n = wikiStore.get(noteId) ?: return@launch
+            if (isHub(n)) {
+                val itemId = n.body.split("\n").getOrNull(line)?.let { com.miniichat.projects.ProjectHub.itemIdOfLine(it) }
+                val item = itemId?.let { projectStore.item(it) } ?: return@launch
+                if (item.isOpen == checked) toggleItem(item)
+                return@launch
+            }
             val lines = n.body.split("\n").toMutableList()
             if (line !in lines.indices) return@launch
             lines[line] = lines[line].replaceFirst(Regex("\\[[ xX]]"), if (checked) "[x]" else "[ ]")
@@ -892,13 +1153,18 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         )
 
         val activeConv = conversations.value.firstOrNull { it.id == _activeId.value }
-        val updatingNote = activeConv?.updatesNoteId?.let { wikiStore.get(it) }
-        val template = templateFor(activeConv)
+        val project = activeConv?.projectId?.let { projectStore.project(it) }
+        val updatingNote = if (project != null) null else activeConv?.updatesNoteId?.let { wikiStore.get(it) }
+        val template = if (project != null && activeConv?.templateId.isNullOrBlank()) null else templateFor(activeConv)
         val vocab = vocabulary.value
         // Small on-device models: short context and weak at long instructions → no wiki index,
         // compact template rules, at most 40 glossary terms.
         val glossary = com.miniichat.dictation.Vocabulary.llmGlossary(if (isLocal) vocab.take(40) else vocab)
-        val systemBase = (if (current.wikiContextInChat && !isLocal)
+        val systemBase = (if (project != null)
+            systemPrompt + com.miniichat.projects.ProjectPrompt.build(
+                project, projectStore.itemsOf(project.id), projectNotes(project),
+                java.time.LocalDate.now(), java.time.LocalTime.now(), compact = isLocal)
+        else if (current.wikiContextInChat && !isLocal)
             systemPrompt + WikiLinker.chatContext(wikiIndex.value, wikiFolders.value)
         else systemPrompt) +
             (template?.let { com.miniichat.data.DocTemplates.prompt(it, compact = isLocal) } ?: "") +
@@ -927,7 +1193,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     templateId = current.activeTemplateId.ifBlank { null }))
                 .let { conv ->
                     conv.copy(
-                        title = if (conv.messages.isEmpty() && conv.updatesNoteId == null) baseTitle else conv.title,
+                        title = when {
+                            conv.messages.isNotEmpty() || conv.updatesNoteId != null -> conv.title
+                            project != null -> "${project.icon} ${project.title} · $baseTitle"
+                            else -> baseTitle
+                        },
                         messages = conv.messages + userMsg + assistantPlaceholder,
                         updatedAt = System.currentTimeMillis()
                     )
@@ -936,6 +1206,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
             _isStreaming.value = true
             val builder = StringBuilder()
+            var finished = false
 
             streamingJob = launch {
                 var lastFlush = 0L
@@ -1038,6 +1309,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                                 lastFlush = now
                             }
                         }
+                    finished = true
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     // Stop pressed: keep what was generated, never re-send anything
                     throw e
@@ -1050,6 +1322,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                         if (builder.isNotEmpty()) appendAssistant(activeId, assistantId, builder.toString())
                         else removeMessage(activeId, assistantId)   // stopped before any output
+                        // project chat: a complete answer applies its actions block (a stopped one does not)
+                        if (finished && project != null && builder.isNotEmpty()) runCatching {
+                            applyProjectActions(activeId, assistantId, builder.toString(), project.id)
+                        }.onFailure { _error.value = "Could not save the project changes: ${it.message}" }
                     }
                     _streamingOverlay.value = null
                     _streamPhase.value = null
@@ -1153,6 +1429,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val lastUser = msgs[lastUserIdx]
             // drop the user message too: sendMessage() appends it again (avoids duplicated prompts)
             val trimmed = msgs.subList(0, lastUserIdx)
+            undoChangesOfRemoved(conv, trimmed)
             store.upsert(conv.copy(messages = trimmed, updatedAt = System.currentTimeMillis()))
             sendMessage(lastUser.content, lastUser.attachments, previous = lastUser)
         }
@@ -1169,6 +1446,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val target = msgs[idx]
             if (target.role != "user") return@launch
             val trimmed = msgs.subList(0, idx)
+            undoChangesOfRemoved(conv, trimmed)
             store.upsert(conv.copy(messages = trimmed, updatedAt = System.currentTimeMillis()))
             sendMessage(target.content, target.attachments, previous = target)
         }
@@ -1180,6 +1458,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val convId = _activeId.value ?: return@launch
             val conv = store.snapshot().firstOrNull { it.id == convId } ?: return@launch
             val newMsgs = conv.messages.filterNot { it.id == messageId }
+            undoChangesOfRemoved(conv, newMsgs)
             store.upsert(conv.copy(messages = newMsgs, updatedAt = System.currentTimeMillis()))
         }
     }

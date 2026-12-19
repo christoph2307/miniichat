@@ -31,7 +31,7 @@ import com.miniichat.data.ProviderConfig
 import kotlinx.coroutines.launch
 
 private enum class Screen { Chat, Settings, Providers, ProviderEdit, Assistants, Speech, Wiki, Note, Export, ExportTargets,
-    Templates, Vocabulary, LocalModels }
+    Templates, Vocabulary, LocalModels, Projects, Project }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,6 +92,19 @@ fun AppRoot(vm: ChatViewModel) {
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Wiki) { screen = Screen.Chat }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Note) { closeNote() }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Export) { screen = exportReturn }
+
+    // ── projects navigation state ──
+    var projectTab by rememberSaveable { mutableStateOf(0) }
+    var projectId by rememberSaveable { mutableStateOf<String?>(null) }
+    var projectReturn by rememberSaveable { mutableStateOf(Screen.Projects) }
+    var editingItem by remember { mutableStateOf<com.miniichat.projects.ProjectItem?>(null) }
+    var editingIsNew by remember { mutableStateOf(false) }
+    fun openProject(id: String, from: Screen) {
+        if (screen != Screen.Project) projectReturn = if (from == Screen.Project) Screen.Projects else from
+        projectId = id; screen = Screen.Project
+    }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Projects) { screen = Screen.Chat }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Project) { screen = projectReturn }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.ExportTargets) { screen = exportTargetsReturn }
 
     val conversations by vm.conversations.collectAsState()
@@ -111,6 +124,15 @@ fun AppRoot(vm: ChatViewModel) {
     val wikiFolders by vm.wikiFolders.collectAsState()
     val aiLink by vm.aiLink.collectAsState()
     val exportRun by vm.exportRun.collectAsState()
+    val projects by vm.projects.collectAsState()
+    val projectItems by vm.projectItems.collectAsState()
+    val openProjectRequest by vm.openProject.collectAsState()
+    LaunchedEffect(openProjectRequest) {
+        openProjectRequest?.let { id ->
+            vm.consumeOpenProject()
+            if (id.isBlank()) { projectTab = 0; screen = Screen.Projects } else openProject(id, Screen.Projects)
+        }
+    }
     val openNoteRequest by vm.openNote.collectAsState()
     LaunchedEffect(openNoteRequest) {
         openNoteRequest?.let { id ->
@@ -189,7 +211,11 @@ fun AppRoot(vm: ChatViewModel) {
                                 screen = Screen.Wiki
                                 scope.launch { drawerState.close() }
                             },
-                            onArchive = { id, a -> vm.archiveConversation(id, a) }
+                            onArchive = { id, a -> vm.archiveConversation(id, a) },
+                            onOpenProjects = {
+                                screen = Screen.Projects
+                                scope.launch { drawerState.close() }
+                            }
                         )
                     }
                 ) {
@@ -242,7 +268,11 @@ fun AppRoot(vm: ChatViewModel) {
                         onResendPrompt = { vm.resendLastPrompt() },
                         onEditPrompt = { vm.editLastPrompt() },
                         onOpenSpeechSettings = { screen = Screen.Speech },
-                        vocabTerms = vocabulary.map { it.term }
+                        vocabTerms = vocabulary.map { it.term },
+                        projectLabel = activeConv?.projectId?.let { pid -> projects.firstOrNull { it.id == pid } }
+                            ?.let { "${it.icon} ${it.title}" },
+                        onOpenProject = { activeConv?.projectId?.let { openProject(it, Screen.Chat) } },
+                        onSetChangesUndone = { id, u -> vm.setChangesUndone(id, u) }
                     )
                 }
             }
@@ -353,7 +383,61 @@ fun AppRoot(vm: ChatViewModel) {
                         onDelete = { vm.deleteNote(note.id); closeNote() },
                         onExport = { exportPreselect = listOf(note.id); exportReturn = Screen.Note; screen = Screen.Export },
                         onAppLink = { openAppLink(it) },
-                        onContinueInChat = { vm.continueNoteInChat(note.id); screen = Screen.Chat }
+                        onContinueInChat = {
+                            if (projects.any { it.id == note.id }) vm.startProjectChat(note.id) else vm.continueNoteInChat(note.id)
+                            screen = Screen.Chat
+                        }
+                    )
+                }
+            }
+            Screen.Projects -> {
+                ProjectsScreen(
+                    projects = projects,
+                    items = projectItems,
+                    tab = projectTab,
+                    onTab = { projectTab = it },
+                    onBack = { screen = Screen.Chat },
+                    onOpenProject = { openProject(it, Screen.Projects) },
+                    onToggle = { vm.toggleItem(it) },
+                    onEditItem = { editingItem = it; editingIsNew = false },
+                    onNewByChat = { vm.newProjectByChat(); screen = Screen.Chat },
+                    onCreate = { vm.createProject(it) }
+                )
+            }
+            Screen.Project -> {
+                val p = projectId?.let { id -> projects.firstOrNull { it.id == id } }
+                if (p == null) {
+                    LaunchedEffect(projectId, projects) {
+                        kotlinx.coroutines.delay(400)
+                        if (projectId?.let { vm.projectStore.project(it) } == null) screen = Screen.Projects
+                    }
+                } else {
+                    val notes = remember(wikiIndex, p) { vm.projectNotes(p, wikiIndex.notes) }
+                    ProjectDetailScreen(
+                        project = p,
+                        items = projectItems.filter { it.projectId == p.id },
+                        notes = notes,
+                        chats = conversations.filter { it.projectId == p.id },
+                        onBack = { screen = projectReturn },
+                        onTalk = { vm.startProjectChat(p.id); screen = Screen.Chat },
+                        onToggle = { vm.toggleItem(it) },
+                        onEditItem = { editingItem = it; editingIsNew = false },
+                        onNewItem = {
+                            editingItem = com.miniichat.projects.ProjectItem(
+                                id = com.miniichat.projects.ProjectItem.newId(com.miniichat.projects.ItemKind.TASK),
+                                projectId = p.id, kind = com.miniichat.projects.ItemKind.TASK, title = "")
+                            editingIsNew = true
+                        },
+                        onOpenNote = { openNote(it, Screen.Project) },
+                        onOpenChat = { vm.openConversation(it); screen = Screen.Chat },
+                        onOpenPage = { openNote(p.id, Screen.Project) },
+                        onRename = { vm.renameProject(p.id, it) },
+                        onArchive = { vm.setProjectArchived(p.id, it) },
+                        onDelete = { vm.deleteProject(p.id); screen = Screen.Projects },
+                        onExport = {
+                            exportPreselect = listOf(p.id) + notes.map { it.id }
+                            exportReturn = Screen.Project; screen = Screen.Export
+                        }
                     )
                 }
             }
@@ -433,6 +517,21 @@ fun AppRoot(vm: ChatViewModel) {
     val updateCtx = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.runtime.LaunchedEffect(Unit) { com.miniichat.update.AppUpdater.check(updateCtx, manual = false) }
     if (screen == Screen.Chat) UpdateDialog()
+
+    editingItem?.let { item ->
+        ItemEditDialog(
+            item = item,
+            isNew = editingIsNew,
+            onDismiss = { editingItem = null },
+            onSave = { edited ->
+                // a kind change needs a matching id prefix (T-/A-/D-) for new items
+                val fixed = if (editingIsNew && edited.kind != item.kind)
+                    edited.copy(id = com.miniichat.projects.ProjectItem.newId(edited.kind)) else edited
+                vm.saveItem(fixed); editingItem = null
+            },
+            onDelete = { vm.deleteItem(item); editingItem = null }
+        )
+    }
 
     if (showTemplatePicker) {
         TemplatePickerSheet(

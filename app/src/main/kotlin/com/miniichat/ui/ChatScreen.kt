@@ -128,8 +128,13 @@ fun ChatScreen(
     onResendPrompt: () -> Unit = {},
     onEditPrompt: () -> Unit = {},
     onOpenSpeechSettings: () -> Unit = {},
-    vocabTerms: List<String> = emptyList()
+    vocabTerms: List<String> = emptyList(),
+    /** Set for chats that belong to a project ("🚚 Moving house"). */
+    projectLabel: String? = null,
+    onOpenProject: () -> Unit = {},
+    onSetChangesUndone: (String, Boolean) -> Unit = { _, _ -> }
 ) {
+    val isProjectChat = projectLabel != null
     // Text lives in the ViewModel draft (persisted); a local mirror keeps typing smooth.
     var input by remember(draftKey) { mutableStateOf(draft.text) }
     LaunchedEffect(draft.text) { if (draft.text != input) input = draft.text }
@@ -166,15 +171,17 @@ fun ChatScreen(
                 com.miniichat.llm.LocalModels.label(settings.activeModel)
                 else settings.activeModel.ifBlank { stringResource(R.string.select_model) },
             providerLabel = activeProvider?.name,
-            templateLabel = template?.let { "${it.icon} ${it.name}" } ?: "💬 ${stringResource(R.string.template_none)}",
-            onPickTemplate = onPickTemplate,
+            templateLabel = projectLabel ?: template?.let { "${it.icon} ${it.name}" } ?: "💬 ${stringResource(R.string.template_none)}",
+            onPickTemplate = if (isProjectChat) onOpenProject else onPickTemplate,
             onMenu = onMenu,
             onPickModel = onPickModel,
             onNew = onNew,
             onOpenWiki = onOpenWiki
         )
 
-        if (messages.isEmpty()) {
+        if (messages.isEmpty() && isProjectChat) {
+            ProjectEmptyState(modifier = Modifier.weight(1f))
+        } else if (messages.isEmpty()) {
             EmptyState(
                 templates = templates,
                 selectedTemplateId = template?.id ?: "",
@@ -220,7 +227,10 @@ fun ChatScreen(
                             editingDraft = ""
                         },
                         onDelete = { onDeleteMessage(msg.id) },
-                        onRegenerateFrom = { onRegenerateFrom(msg.id) }
+                        onRegenerateFrom = { onRegenerateFrom(msg.id) },
+                        isProjectChat = isProjectChat,
+                        onSetChangesUndone = { u -> onSetChangesUndone(msg.id, u) },
+                        onOpenProject = onOpenProject
                     )
                 }
             }
@@ -237,8 +247,12 @@ fun ChatScreen(
 
         // ── decision bar: save the generated Markdown into the wiki, or discard it ──
         val last = messages.lastOrNull()
+        // project chats: the decision bar only for replies that are documents (minutes, plans …)
+        val lastIsDocument = last != null && (!isProjectChat ||
+            com.miniichat.projects.ProjectActions.stripForDisplay(last.content).let { t ->
+                t.startsWith("---") || t.startsWith("# ") || t.contains("\n## ") || t.length > 1200 })
         AnimatedVisibility(
-            visible = last != null && last.role == "assistant" && !isStreaming && last.content.isNotEmpty(),
+            visible = last != null && last.role == "assistant" && !isStreaming && last.content.isNotEmpty() && lastIsDocument,
             enter = fadeIn(), exit = fadeOut()
         ) {
             if (last != null) DecisionBar(
@@ -429,7 +443,10 @@ private fun MessageItem(
     onCommitEdit: () -> Unit = {},
     onCancelEdit: () -> Unit = {},
     onDelete: () -> Unit = {},
-    onRegenerateFrom: () -> Unit = {}
+    onRegenerateFrom: () -> Unit = {},
+    isProjectChat: Boolean = false,
+    onSetChangesUndone: (Boolean) -> Unit = {},
+    onOpenProject: () -> Unit = {}
 ) {
     val isUser = message.role == "user"
     if (isUser) {
@@ -456,7 +473,10 @@ private fun MessageItem(
             streamPhase = streamPhase,
             onDelete = onDelete,
             markdownActions = markdownActions,
-            onSaveToWiki = onSaveToWiki
+            onSaveToWiki = onSaveToWiki,
+            isProjectChat = isProjectChat,
+            onSetChangesUndone = onSetChangesUndone,
+            onOpenProject = onOpenProject
         )
     }
 }
@@ -657,10 +677,15 @@ private fun AssistantRow(
     streamPhase: String? = null,
     onDelete: () -> Unit,
     markdownActions: MarkdownActions = MarkdownActions(),
-    onSaveToWiki: () -> Unit = {}
+    onSaveToWiki: () -> Unit = {},
+    isProjectChat: Boolean = false,
+    onSetChangesUndone: (Boolean) -> Unit = {},
+    onOpenProject: () -> Unit = {}
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    // project chats: the actions block is shown as a card, not as JSON
+    val shown = if (isProjectChat) com.miniichat.projects.ProjectActions.stripForDisplay(message.content) else message.content
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -698,7 +723,7 @@ private fun AssistantRow(
                 ) {
                     SelectionContainer {
                         MarkdownText(
-                            text = message.content,
+                            text = shown,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.fillMaxWidth(),
                             actions = markdownActions
@@ -734,10 +759,14 @@ private fun AssistantRow(
                 }
             }
         }
+        if (isProjectChat && (message.projectChanges.isNotEmpty() || message.actionsError != null)) {
+            Spacer(Modifier.height(10.dp))
+            ProjectChangesCard(message, onSetChangesUndone, onOpenProject)
+        }
         if (message.content.isNotEmpty() && (!isLastAssistant || !isStreaming)) {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CopyButton(content = message.content)
+                CopyButton(content = shown)
                 Spacer(Modifier.width(4.dp))
                 SaveToWikiButton(onSaveToWiki)
             }
@@ -960,5 +989,64 @@ private fun DecisionChip(
         Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = fg)
         Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1, softWrap = false)
+    }
+}
+
+/** What a project-chat reply saved: one line per change, with undo / redo. */
+@Composable
+private fun ProjectChangesCard(message: Message, onSetUndone: (Boolean) -> Unit, onOpenProject: () -> Unit) {
+    val changes = message.projectChanges
+    val undone = message.changesUndone
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (undone) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.secondaryContainer)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        val fg = if (undone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSecondaryContainer
+        Text(
+            stringResource(if (undone) R.string.project_changes_undone else R.string.project_changes_saved),
+            style = MaterialTheme.typography.labelLarge, color = fg
+        )
+        Spacer(Modifier.height(4.dp))
+        changes.forEach { c ->
+            Text(
+                c.summary,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    textDecoration = if (undone && c.op != "skip") androidx.compose.ui.text.style.TextDecoration.LineThrough else null),
+                color = if (c.op == "skip") fg.copy(alpha = 0.7f) else fg
+            )
+            c.warning?.takeIf { it != "duplicate" }?.let {
+                Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+        }
+        message.actionsError?.let {
+            Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+        if (changes.any { it.op != "skip" }) {
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DecisionChip(Icons.Default.Refresh, stringResource(if (undone) R.string.project_redo else R.string.project_undo),
+                    Color.Transparent, fg, { onSetUndone(!undone) }, outlined = true)
+                DecisionChip(Icons.Default.Check, stringResource(R.string.project_open),
+                    Color.Transparent, fg, onOpenProject, outlined = true)
+            }
+        }
+    }
+}
+
+/** Start of a project chat: a short, calm hint instead of the template list. */
+@Composable
+private fun ProjectEmptyState(modifier: Modifier = Modifier) {
+    Box(modifier = modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(44.dp),
+                tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.project_chat_hint), style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
     }
 }

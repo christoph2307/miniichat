@@ -506,7 +506,8 @@ private fun parseBlocks(input: String): List<Block> {
             val task = li.groupValues[3].takeIf { it.isNotEmpty() }?.let { it.equals("x", true) }
             result.add(
                 Block.ListItem(
-                    indent = indent.coerceAtMost(6), text = li.groupValues[4],
+                    // Obsidian block ids (`… ^A-k3f9a2`) are hidden in reading view, as in Obsidian
+                    indent = indent.coerceAtMost(6), text = li.groupValues[4].replace(BLOCK_ID_SUFFIX, ""),
                     number = marker.dropLast(1).toIntOrNull()?.takeIf { marker.last() in ".)" },
                     task = task, line = i + lineOffset
                 )
@@ -534,6 +535,7 @@ private class InlineCtx(
     val actions: MarkdownActions
 )
 
+private val BLOCK_ID_SUFFIX = Regex("\\s+\\^[A-Za-z0-9-]+\\s*$")
 private val TAG_RE = Regex("^#([\\p{L}\\p{N}_\\-/]*[\\p{L}_\\-/][\\p{L}\\p{N}_\\-/]*)")
 private val URL_RE = Regex("^https?://[^\\s<>()]+[^\\s<>().,;:!?\"'\\]]")
 
