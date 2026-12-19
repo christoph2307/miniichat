@@ -44,6 +44,8 @@ object TranscriptionManager {
     sealed class Event {
         data class Toast(val text: String) : Event()
         data class Error(val text: String) : Event()
+        /** A transcript was written into the draft [draftKey]; [more] = further recordings of it still queued. */
+        data class Transcribed(val draftKey: String, val more: Boolean) : Event()
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -220,6 +222,8 @@ object TranscriptionManager {
             )
         }
         DraftRepository.flush()
+        val more = synchronized(queue) { queue.drop(1).any { it.draftKey == job.draftKey } }
+        _events.tryEmit(Event.Transcribed(job.draftKey, more))
     }
 
     /**

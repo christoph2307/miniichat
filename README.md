@@ -55,6 +55,12 @@
 *Accurate mode* uses beam search (5 beams), about 1.5–2× slower. With language "auto" the language detected in the
 first part of a recording is kept for the rest. All in Settings → Speech recognition.
 
+**Projects (1.11.0):** drawer → *Projects*. Per project: appointments, tasks and to-do lists, created by talking
+in a project chat (dictation is sent automatically once transcribed). Each reply shows a card of what was saved, with
+*Undo*. The *Today* view lists what is due across all projects. Reminder notifications before appointments and on due dates,
+plus a daily overview, with *Done* and *Snooze* buttons. One generated Markdown page per project in the wiki (Obsidian Tasks syntax),
+and the project's notes are passed to the model as context. Items are stored one file each (git-friendly). See [docs/PROJECTS.md](docs/PROJECTS.md).
+
 **In-app update (1.10.0):** every push to `dictaphone-whisper` publishes the GitHub release `v<versionName>`
 with the signed release APKs (CI step *Publish app release for in-app update*). The app checks this repository's
 releases at most once a day (Settings → About, can be switched off), downloads the APK for the phone's CPU and opens

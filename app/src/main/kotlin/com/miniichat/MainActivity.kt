@@ -44,9 +44,23 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    /** A reminder notification was tapped: open its project ("" = the Today view). */
+    private fun handleIntent(intent: android.content.Intent?) {
+        intent?.getStringExtra(com.miniichat.projects.Reminders.EXTRA_OPEN_PROJECT)?.let {
+            vm.requestOpenProject(it)
+            intent.removeExtra(com.miniichat.projects.Reminders.EXTRA_OPEN_PROJECT)
+        }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) handleIntent(intent)
         setContent {
             val s by vm.settings.collectAsState()
             // Mirror language to SharedPreferences so attachBaseContext can pick it up next launch

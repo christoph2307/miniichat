@@ -288,6 +288,32 @@ fun SettingsScreen(
                 }
             }
 
+            // Projects & reminders
+            SectionHeader(stringResource(R.string.section_projects))
+            SectionCard {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    WikiToggle(stringResource(R.string.set_project_autosend), stringResource(R.string.set_project_autosend_hint),
+                        settings.projectAutoSend) { v -> onChange { it.copy(projectAutoSend = v) } }
+                    WikiToggle(stringResource(R.string.set_reminders), stringResource(R.string.set_reminders_hint),
+                        settings.remindersEnabled) { v -> onChange { it.copy(remindersEnabled = v) } }
+                    Spacer(Modifier.height(10.dp))
+                    var digest by rememberSaveable { mutableStateOf(settings.digestTime) }
+                    val digestOk = digest.isBlank() || com.miniichat.projects.Dates.normTime(digest) != null
+                    androidx.compose.material3.OutlinedTextField(
+                        value = digest,
+                        onValueChange = { v ->
+                            digest = v
+                            val t = if (v.isBlank()) "" else com.miniichat.projects.Dates.normTime(v)
+                            if (t != null) onChange { it.copy(digestTime = t) }
+                        },
+                        label = { Text(stringResource(R.string.set_digest_time)) },
+                        supportingText = { Text(stringResource(R.string.set_digest_hint)) },
+                        isError = !digestOk,
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
             // Appearance
             SectionHeader(stringResource(R.string.setting_appearance))
             SectionCard {

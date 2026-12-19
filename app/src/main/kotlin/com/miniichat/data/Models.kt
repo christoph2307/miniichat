@@ -27,7 +27,13 @@ data class Message(
     /** Result of the "organise dictation" pre-pass (user messages only), reused on regenerate. */
     val organized: String? = null,
     /** Hash of the input [organized] was made from; a different input invalidates it. */
-    val organizedKey: String? = null
+    val organizedKey: String? = null,
+    /** Project chats: item changes this reply applied (shown as a card, can be undone). */
+    val projectChanges: List<com.miniichat.projects.ItemChange> = emptyList(),
+    /** The [projectChanges] were undone by the user. */
+    val changesUndone: Boolean = false,
+    /** The reply had an actions block that could not be read. */
+    val actionsError: String? = null
 )
 
 @Serializable
@@ -44,5 +50,7 @@ data class Conversation(
     /** This chat extends an existing page: replies are full updated pages, Accept updates that note. */
     val updatesNoteId: String? = null,
     /** Document template the replies of this chat follow (null/"" = free answer). */
-    val templateId: String? = null
+    val templateId: String? = null,
+    /** This chat belongs to a project: it gets the project context and its replies change items. */
+    val projectId: String? = null
 )
