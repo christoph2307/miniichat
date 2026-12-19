@@ -154,6 +154,14 @@ fun ChatScreen(
     var editingMessageId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingDraft by rememberSaveable { mutableStateOf("") }
 
+    // the decision bar (accept / revise / reject) only for document-like replies;
+    // in project chats ordinary answers stay plain
+    val lastMessage = messages.lastOrNull()
+    val decisionVisible = lastMessage != null && lastMessage.role == "assistant" && !isStreaming &&
+        lastMessage.content.isNotEmpty() && (!isProjectChat ||
+        com.miniichat.projects.ProjectActions.stripForDisplay(lastMessage.content).let { t ->
+            t.startsWith("---") || t.startsWith("# ") || t.contains("\n## ") || t.length > 1200 })
+
     LaunchedEffect(messages.size, isStreaming) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
@@ -203,8 +211,6 @@ fun ChatScreen(
                         transcribingUri = transcription?.attachmentUri,
                         markdownActions = markdownActions,
                         onSaveToWiki = { onSaveToWiki(msg.id) },
-                        senderLabel = if (msg.role == "user") "You"
-                        else settings.activeModel.ifBlank { activeProvider?.name ?: "Assistant" },
                         isLastAssistant = msg.id == messages.lastOrNull()?.id && msg.role == "assistant",
                         isStreaming = isStreaming,
                         streamPhase = streamPhase,
@@ -230,7 +236,9 @@ fun ChatScreen(
                         onRegenerateFrom = { onRegenerateFrom(msg.id) },
                         isProjectChat = isProjectChat,
                         onSetChangesUndone = { u -> onSetChangesUndone(msg.id, u) },
-                        onOpenProject = onOpenProject
+                        onOpenProject = onOpenProject,
+                        // copy / save only under the newest reply, and not twice when the decision bar shows
+                        showActions = msg.id == lastMessage?.id && !decisionVisible
                     )
                 }
             }
@@ -246,13 +254,9 @@ fun ChatScreen(
         }
 
         // ── decision bar: save the generated Markdown into the wiki, or discard it ──
-        val last = messages.lastOrNull()
-        // project chats: the decision bar only for replies that are documents (minutes, plans …)
-        val lastIsDocument = last != null && (!isProjectChat ||
-            com.miniichat.projects.ProjectActions.stripForDisplay(last.content).let { t ->
-                t.startsWith("---") || t.startsWith("# ") || t.contains("\n## ") || t.length > 1200 })
+        val last = lastMessage
         AnimatedVisibility(
-            visible = last != null && last.role == "assistant" && !isStreaming && last.content.isNotEmpty() && lastIsDocument,
+            visible = decisionVisible,
             enter = fadeIn(), exit = fadeOut()
         ) {
             if (last != null) DecisionBar(
@@ -333,94 +337,55 @@ private fun ChatTopBar(
             .background(MaterialTheme.colorScheme.background)
             .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
     ) {
-        // Row 1: nav icons + title
+        // One row: menu · title with "template · model" underneath · wiki · new chat
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onMenu) {
                 Icon(Icons.Default.Menu, contentDescription = "menu",
                     tint = MaterialTheme.colorScheme.onSurface)
             }
-            Text(
-                title,
-                modifier = Modifier.weight(1f).padding(start = 4.dp, end = 4.dp),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-            TopAction(Icons.AutoMirrored.Filled.MenuBook, stringResource(R.string.wiki), onOpenWiki)
-            TopAction(Icons.Default.Add, stringResource(R.string.new_chat_short), onNew)
-        }
-        // Row 2: what is created (template) · which model writes it
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .clickable(onClick = onPickTemplate)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(templateLabel, color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.width(4.dp))
-                Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable(onClick = onPickModel)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        modelLabel,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 150.dp),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium)
-                    )
-                    if (!providerLabel.isNullOrBlank()) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            providerLabel,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp)
-                        )
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        Icons.Default.ExpandMore,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    SubtitleLink(templateLabel, onPickTemplate, Modifier.weight(1f, fill = false))
+                    Text(" · ", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SubtitleLink(modelLabel, onPickModel, Modifier.weight(1f, fill = false))
                 }
+            }
+            IconButton(onClick = onOpenWiki) {
+                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = stringResource(R.string.wiki),
+                    tint = MaterialTheme.colorScheme.onSurface)
+            }
+            IconButton(onClick = onNew) {
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.new_chat_short),
+                    tint = MaterialTheme.colorScheme.onSurface)
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+    }
+}
+
+/** Small tappable text in the top bar subtitle (template, model). */
+@Composable
+private fun SubtitleLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -432,7 +397,6 @@ private fun MessageItem(
     transcribingUri: String? = null,
     markdownActions: MarkdownActions = MarkdownActions(),
     onSaveToWiki: () -> Unit = {},
-    senderLabel: String,
     isLastAssistant: Boolean,
     isStreaming: Boolean,
     streamPhase: String? = null,
@@ -446,7 +410,8 @@ private fun MessageItem(
     onRegenerateFrom: () -> Unit = {},
     isProjectChat: Boolean = false,
     onSetChangesUndone: (Boolean) -> Unit = {},
-    onOpenProject: () -> Unit = {}
+    onOpenProject: () -> Unit = {},
+    showActions: Boolean = false
 ) {
     val isUser = message.role == "user"
     if (isUser) {
@@ -467,7 +432,6 @@ private fun MessageItem(
     } else {
         AssistantRow(
             message = message,
-            senderLabel = senderLabel,
             isLastAssistant = isLastAssistant,
             isStreaming = isStreaming,
             streamPhase = streamPhase,
@@ -476,7 +440,8 @@ private fun MessageItem(
             onSaveToWiki = onSaveToWiki,
             isProjectChat = isProjectChat,
             onSetChangesUndone = onSetChangesUndone,
-            onOpenProject = onOpenProject
+            onOpenProject = onOpenProject,
+            showActions = showActions
         )
     }
 }
@@ -671,7 +636,6 @@ private fun UserBubble(
 @Composable
 private fun AssistantRow(
     message: Message,
-    senderLabel: String,
     isLastAssistant: Boolean,
     isStreaming: Boolean,
     streamPhase: String? = null,
@@ -680,7 +644,8 @@ private fun AssistantRow(
     onSaveToWiki: () -> Unit = {},
     isProjectChat: Boolean = false,
     onSetChangesUndone: (Boolean) -> Unit = {},
-    onOpenProject: () -> Unit = {}
+    onOpenProject: () -> Unit = {},
+    showActions: Boolean = false
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
@@ -688,19 +653,6 @@ private fun AssistantRow(
     val shown = if (isProjectChat) com.miniichat.projects.ProjectActions.stripForDisplay(message.content) else message.content
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AvatarChip(isUser = false)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                senderLabel,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-        Spacer(Modifier.height(8.dp))
         if (message.content.isEmpty() && isLastAssistant && isStreaming) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TypingDots()
@@ -738,8 +690,16 @@ private fun AssistantRow(
                         text = { Text(stringResource(R.string.copy)) },
                         leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
                         onClick = {
-                            clipboard.setText(AnnotatedString(message.content))
+                            clipboard.setText(AnnotatedString(shown))
                             menuOpen = false
+                        }
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(stringResource(R.string.save_to_wiki)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, null) },
+                        onClick = {
+                            menuOpen = false
+                            onSaveToWiki()
                         }
                     )
                     androidx.compose.material3.DropdownMenuItem(
@@ -763,36 +723,14 @@ private fun AssistantRow(
             Spacer(Modifier.height(10.dp))
             ProjectChangesCard(message, onSetChangesUndone, onOpenProject)
         }
-        if (message.content.isNotEmpty() && (!isLastAssistant || !isStreaming)) {
-            Spacer(Modifier.height(8.dp))
+        if (showActions && message.content.isNotEmpty() && (!isLastAssistant || !isStreaming)) {
+            Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CopyButton(content = shown)
                 Spacer(Modifier.width(4.dp))
                 SaveToWikiButton(onSaveToWiki)
             }
         }
-    }
-}
-
-@Composable
-private fun AvatarChip(isUser: Boolean) {
-    val bg = if (isUser) MaterialTheme.colorScheme.primary
-    else MaterialTheme.colorScheme.surfaceVariant
-    val fg = if (isUser) MaterialTheme.colorScheme.onPrimary
-    else MaterialTheme.colorScheme.onSurface
-    Box(
-        modifier = Modifier
-            .size(22.dp)
-            .clip(RoundedCornerShape(7.dp))
-            .background(bg),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            if (isUser) "U" else "M",
-            color = fg,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp
-        )
     }
 }
 
@@ -852,18 +790,6 @@ private fun TypingDots() {
                     )
             )
         }
-    }
-}
-
-@Composable
-private fun TopAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

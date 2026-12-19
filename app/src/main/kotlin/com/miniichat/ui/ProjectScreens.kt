@@ -184,7 +184,11 @@ fun ProjectsScreen(
     val today = remember { LocalDate.now() }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        ScreenTopBar(stringResource(R.string.projects), onBack)
+        ScreenTopBar(stringResource(R.string.projects), onBack) {
+            IconButton(onClick = { askTitle = true }) {
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.project_new))
+            }
+        }
         TabRow(selectedTabIndex = tab) {
             Tab(selected = tab == 0, onClick = { onTab(0) }, text = { Text(stringResource(R.string.projects_today)) })
             Tab(selected = tab == 1, onClick = { onTab(1) }, text = { Text(stringResource(R.string.projects_list)) })
@@ -208,10 +212,8 @@ fun ProjectsScreen(
                 }
             }
         }
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp).padding(WindowInsets.navigationBars.asPaddingValues()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp).padding(WindowInsets.navigationBars.asPaddingValues())) {
             BigButton(stringResource(R.string.project_new_voice), Icons.Default.Mic, onClick = onNewByChat)
-            if (tab == 1) BigButton(stringResource(R.string.project_new), Icons.Default.Add, primary = false) { askTitle = true }
         }
     }
     if (askTitle) TextPromptDialog(

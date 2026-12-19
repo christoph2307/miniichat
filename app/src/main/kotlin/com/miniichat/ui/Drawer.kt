@@ -3,6 +3,7 @@ package com.miniichat.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -119,10 +120,24 @@ fun GlassDrawer(
                     modifier = Modifier.weight(1f),
                     color = MaterialTheme.colorScheme.onSurface
                 )
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 IconButton(onClick = onNew) {
                     Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.new_chat))
                 }
             }
+
+            // Projects and Wiki: always one tap away, side by side
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DrawerShortcut(Icons.Default.TaskAlt, stringResource(R.string.projects), onOpenProjects, Modifier.weight(1f))
+                DrawerShortcut(Icons.AutoMirrored.Filled.MenuBook, stringResource(R.string.wiki), onOpenWiki, Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(4.dp))
 
             // Search box
             Box(
@@ -223,61 +238,6 @@ fun GlassDrawer(
                     )
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenProjects)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Default.TaskAlt, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    stringResource(R.string.projects),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenWiki)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.MenuBook, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    stringResource(R.string.wiki),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenSettings)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Default.Settings, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    stringResource(R.string.settings),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
             Spacer(Modifier.padding(WindowInsets.navigationBars.asPaddingValues()))
         }
     }
@@ -318,6 +278,7 @@ fun GlassDrawer(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ChatRow(
     conv: Conversation,
@@ -329,50 +290,63 @@ private fun ChatRow(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val bg = if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
-    Row(
-        modifier = Modifier
-            .padding(horizontal = 8.dp, vertical = 1.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    // long-press opens rename / archive / delete; no extra icon on every row
+    Box {
         Text(
             conv.title.ifBlank { "Untitled" },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .padding(horizontal = 8.dp, vertical = 1.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(bg)
+                .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
+                .padding(horizontal = 12.dp, vertical = 11.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface
         )
-        Box {
-            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(28.dp)) {
-                Icon(
-                    Icons.Default.MoreVert, contentDescription = "more",
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.rename)) },
-                    leadingIcon = { Icon(Icons.Default.Edit, null) },
-                    onClick = { menuOpen = false; onRename() }
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(if (conv.archived) R.string.unarchive else R.string.archive)) },
-                    leadingIcon = { Icon(if (conv.archived) Icons.Default.Unarchive else Icons.Default.Archive, null) },
-                    onClick = { menuOpen = false; onArchive() }
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.delete)) },
-                    leadingIcon = { Icon(Icons.Default.Delete, null) },
-                    onClick = { menuOpen = false; onDelete() }
-                )
-            }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.rename)) },
+                leadingIcon = { Icon(Icons.Default.Edit, null) },
+                onClick = { menuOpen = false; onRename() }
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(if (conv.archived) R.string.unarchive else R.string.archive)) },
+                leadingIcon = { Icon(if (conv.archived) Icons.Default.Unarchive else Icons.Default.Archive, null) },
+                onClick = { menuOpen = false; onArchive() }
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.delete)) },
+                leadingIcon = { Icon(Icons.Default.Delete, null) },
+                onClick = { menuOpen = false; onDelete() }
+            )
         }
+    }
+}
+
+@Composable
+private fun DrawerShortcut(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

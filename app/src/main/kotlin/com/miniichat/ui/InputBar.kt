@@ -373,26 +373,9 @@ fun InputBar(
                 )
             }
             Spacer(Modifier.width(6.dp))
-            // dictaphone
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.secondaryContainer)
-                    .clickable(enabled = !isStreaming) { focus.clearFocus(); startRecording() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Default.Mic,
-                    contentDescription = stringResource(R.string.record_voice),
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(Modifier.width(6.dp))
-            // send / stop
-            val canSend = (value.trim().isNotEmpty() || attachments.isNotEmpty())
-                && !isStreaming && enabled
+            // one round button: microphone while the field is empty, send as soon as there is something
+            val hasContent = value.trim().isNotEmpty() || attachments.isNotEmpty()
+            val canSend = hasContent && !isStreaming && enabled
             val sendBg = when {
                 isStreaming -> MaterialTheme.colorScheme.onSurface
                 canSend -> MaterialTheme.colorScheme.primary
@@ -420,9 +403,23 @@ fun InputBar(
                     Text(stringResource(R.string.stop), color = MaterialTheme.colorScheme.onError,
                         style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                 }
+            } else if (!hasContent) Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .clickable { focus.clearFocus(); startRecording() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.Mic,
+                    contentDescription = stringResource(R.string.record_voice),
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
             } else Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(sendBg)
                     .clickable(enabled = canSend) {
@@ -434,7 +431,7 @@ fun InputBar(
                     imageVector = Icons.Default.ArrowUpward,
                     contentDescription = "send",
                     tint = sendFg,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
