@@ -330,4 +330,20 @@
     <string name="speech_vad_downloading">Downloading model…</string>
     <string name="speech_vad_failed">Download failed: %1$s</string>
     <string name="retry">Retry</string>
+    <string name="update_auto">Check for updates at start</string>
+    <string name="update_auto_hint">Looks for a newer release of this app on GitHub, at most once a day.</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking GitHub…</string>
+    <string name="update_up_to_date">You have the latest version.</string>
+    <string name="update_failed">Update failed: %1$s</string>
+    <string name="update_title">Update available</string>
+    <string name="update_available">Version %1$s is available (installed: %2$s)</string>
+    <string name="update_install">Download and install (%1$s)</string>
+    <string name="update_install_now">Install</string>
+    <string name="update_downloading">Downloading %1$s… %2$s</string>
+    <string name="update_ready">Version %1$s is downloaded.</string>
+    <string name="update_permission_hint">If Android asks, allow this app to install apps, then tap Install again. Your chats and settings stay.</string>
+    <string name="update_skip">Skip this version</string>
+    <string name="update_later">Later</string>
+    <string name="update_debug_note">This is a debug build: the update installs the normal app next to it.</string>
 </resources>

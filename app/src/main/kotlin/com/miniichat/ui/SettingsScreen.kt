@@ -351,6 +351,8 @@ fun SettingsScreen(
                     Text("Version $version",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(12.dp))
+                    UpdateSection()
                 }
             }
 

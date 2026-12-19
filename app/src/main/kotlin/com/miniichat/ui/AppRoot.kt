@@ -429,6 +429,11 @@ fun AppRoot(vm: ChatViewModel) {
         SnackbarHost(hostState = snackbar, modifier = Modifier.fillMaxSize())
     }
 
+    // in-app update: check GitHub releases at most every 20 h, offer the update on the chat screen
+    val updateCtx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(Unit) { com.miniichat.update.AppUpdater.check(updateCtx, manual = false) }
+    if (screen == Screen.Chat) UpdateDialog()
+
     if (showTemplatePicker) {
         TemplatePickerSheet(
             templates = templates,
