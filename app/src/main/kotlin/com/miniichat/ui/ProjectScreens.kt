@@ -109,22 +109,6 @@ private fun ScreenTopBar(title: String, onBack: () -> Unit, actions: @Composable
     }
 }
 
-/** Big, friendly primary button (one tap to talk). */
-@Composable
-private fun BigButton(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, primary: Boolean = true, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-            .background(if (primary) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center
-    ) {
-        val fg = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(text, color = fg, style = MaterialTheme.typography.titleMedium)
-    }
-}
-
 @Composable
 private fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
@@ -133,21 +117,22 @@ private fun SectionTitle(text: String) {
 
 /** One task / appointment / to-do: large checkbox, title, when. */
 @Composable
-private fun ItemRow(item: ProjectItem, project: Project? = null, onToggle: () -> Unit, onClick: () -> Unit) {
+internal fun ItemRow(item: ProjectItem, project: Project? = null, onToggle: () -> Unit, onClick: () -> Unit, compact: Boolean = false) {
     val locale = Locale.getDefault()
+    val box = if (compact) 40.dp else 48.dp
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(vertical = if (compact) 0.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (item.kind == ItemKind.APPOINTMENT) {
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Text("📅", fontSize = 22.sp) }
+            Box(Modifier.size(box), contentAlignment = Alignment.Center) { Text("📅", fontSize = if (compact) 18.sp else 22.sp) }
         } else {
-            Checkbox(checked = !item.isOpen, onCheckedChange = { onToggle() }, modifier = Modifier.size(48.dp))
+            Checkbox(checked = !item.isOpen, onCheckedChange = { onToggle() }, modifier = Modifier.size(box))
         }
         Column(Modifier.weight(1f).padding(start = 4.dp)) {
             Text(
-                item.title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp,
+                item.title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = if (compact) 15.sp else 17.sp,
                     textDecoration = if (item.isOpen) null else TextDecoration.LineThrough),
                 color = if (item.isOpen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -155,7 +140,7 @@ private fun ItemRow(item: ProjectItem, project: Project? = null, onToggle: () ->
                 (item.date ?: item.time)?.let { ProjectActions.formatDate(item.localDate, item.time, locale) + (item.endTime?.let { "–$it" } ?: "") },
                 item.location.takeIf { it.isNotBlank() }?.let { "📍 $it" },
                 item.repeat.takeIf { it != Repeat.NONE }?.let { "🔁" },
-                project?.let { "${it.icon} ${it.title}" }
+                project?.let { if (compact) it.icon else "${it.icon} ${it.title}" }
             ).joinToString(" · ")
             if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -163,61 +148,56 @@ private fun ItemRow(item: ProjectItem, project: Project? = null, onToggle: () ->
     }
 }
 
-// ───────────────────────────── list + Today ─────────────────────────────
+// ───────────────────────────── Today ─────────────────────────────
 
+/**
+ * Everything due across all projects. The bar at the bottom looks like the chat input:
+ * tapping it (or the mic) opens the Inbox chat, where whatever is said gets saved.
+ */
 @Composable
-fun ProjectsScreen(
+fun TodayScreen(
     projects: List<Project>,
     items: List<ProjectItem>,
-    tab: Int,
-    onTab: (Int) -> Unit,
     onBack: () -> Unit,
-    onOpenProject: (String) -> Unit,
     onToggle: (ProjectItem) -> Unit,
     onEditItem: (ProjectItem) -> Unit,
-    onNewByChat: () -> Unit,
-    onCreate: (String) -> Unit
+    onAdd: (record: Boolean) -> Unit
 ) {
     RequestNotificationPermission()
-    var askTitle by remember { mutableStateOf(false) }
-    var showArchived by rememberSaveable { mutableStateOf(false) }
     val today = remember { LocalDate.now() }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        ScreenTopBar(stringResource(R.string.projects), onBack)
-        TabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { onTab(0) }, text = { Text(stringResource(R.string.projects_today)) })
-            Tab(selected = tab == 1, onClick = { onTab(1) }, text = { Text(stringResource(R.string.projects_list)) })
-        }
+        ScreenTopBar(stringResource(R.string.projects_today), onBack)
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)
+        ) { todayContent(projects, items, today, onToggle, onEditItem) }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+        Row(
+            Modifier.fillMaxWidth().padding(WindowInsets.navigationBars.asPaddingValues())
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (tab == 0) todayContent(projects, items, today, onToggle, onEditItem)
-            else {
-                val shown = projects.filter { it.archived == showArchived }
-                if (shown.isEmpty()) item {
-                    Text(stringResource(R.string.projects_empty), style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp))
-                }
-                items(shown, key = { it.id }) { p -> ProjectCard(p, items.filter { it.projectId == p.id }) { onOpenProject(p.id) } }
-                if (projects.any { it.archived } || showArchived) item {
-                    TextButton(onClick = { showArchived = !showArchived }) {
-                        Text(stringResource(if (showArchived) R.string.project_show_active else R.string.project_show_archived))
-                    }
-                }
+            Box(
+                Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant).clickable { onAdd(false) }
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(stringResource(R.string.today_add_hint), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyLarge)
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier.size(40.dp).clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary)
+                    .clickable { onAdd(true) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Mic, contentDescription = stringResource(R.string.record_voice),
+                    tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
             }
         }
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp).padding(WindowInsets.navigationBars.asPaddingValues()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            BigButton(stringResource(R.string.project_new_voice), Icons.Default.Mic, onClick = onNewByChat)
-            if (tab == 1) BigButton(stringResource(R.string.project_new), Icons.Default.Add, primary = false) { askTitle = true }
-        }
     }
-    if (askTitle) TextPromptDialog(
-        title = stringResource(R.string.project_new), label = stringResource(R.string.project_title_hint),
-        initial = "", onDismiss = { askTitle = false }
-    ) { t -> askTitle = false; if (t.isNotBlank()) onCreate(t) }
 }
 
 private fun LazyListScope.todayContent(
@@ -243,143 +223,6 @@ private fun LazyListScope.todayContent(
     section(R.string.project_still_open, day.stillOpen)
     section(R.string.project_upcoming, day.upcoming)
     section(R.string.project_someday, day.someday)
-}
-
-@Composable
-private fun ProjectCard(p: Project, items: List<ProjectItem>, onClick: () -> Unit) {
-    val open = items.filter { it.isOpen }
-    val next = open.filter { it.localDate != null }.minByOrNull { it.sortKey }
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(16.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick).padding(16.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(p.icon, fontSize = 24.sp)
-            Spacer(Modifier.width(10.dp))
-            Text(p.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            stringResource(R.string.project_open_count, open.size) +
-                (next?.let { " · " + stringResource(R.string.project_next) + " " + ProjectActions.describe(it) } ?: ""),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2, overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-// ───────────────────────────── one project ─────────────────────────────
-
-@Composable
-fun ProjectDetailScreen(
-    project: Project,
-    items: List<ProjectItem>,
-    notes: List<WikiNote>,
-    chats: List<Conversation>,
-    onBack: () -> Unit,
-    onTalk: () -> Unit,
-    onToggle: (ProjectItem) -> Unit,
-    onEditItem: (ProjectItem) -> Unit,
-    onNewItem: () -> Unit,
-    onOpenNote: (String) -> Unit,
-    onOpenChat: (String) -> Unit,
-    onOpenPage: () -> Unit,
-    onRename: (String) -> Unit,
-    onArchive: (Boolean) -> Unit,
-    onDelete: () -> Unit,
-    onExport: () -> Unit
-) {
-    var menu by remember { mutableStateOf(false) }
-    var rename by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    var showDone by rememberSaveable(project.id) { mutableStateOf(false) }
-    val open = items.filter { it.isOpen }.sortedBy { it.sortKey }
-    val done = items.filter { !it.isOpen }.sortedByDescending { it.completedAt ?: it.updated }
-
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        ScreenTopBar("${project.icon} ${project.title}", onBack) {
-            IconButton(onClick = onOpenPage) { Icon(Icons.Outlined.Description, contentDescription = stringResource(R.string.project_page)) }
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "more") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.rename)) }, onClick = { menu = false; rename = true })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.item_add)) }, onClick = { menu = false; onNewItem() })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.project_export)) }, onClick = { menu = false; onExport() })
-                    DropdownMenuItem(text = { Text(stringResource(if (project.archived) R.string.unarchive else R.string.archive)) },
-                        onClick = { menu = false; onArchive(!project.archived) })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) },
-                        onClick = { menu = false; confirmDelete = true })
-                }
-            }
-        }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)) {
-            if (project.description.isNotBlank()) item {
-                Text(project.description, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (items.isEmpty()) item {
-                Text(stringResource(R.string.project_empty), style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 16.dp))
-            }
-            fun section(titleRes: Int, list: List<ProjectItem>, key: String) {
-                if (list.isEmpty()) return
-                item(key = "h-$key") { SectionTitle(stringResource(titleRes)) }
-                items(list, key = { "$key-" + it.id }) { i -> ItemRow(i, null, { onToggle(i) }, { onEditItem(i) }) }
-            }
-            section(R.string.project_appointments, open.filter { it.kind == ItemKind.APPOINTMENT }, "a")
-            section(R.string.project_tasks, open.filter { it.kind == ItemKind.TASK }, "t")
-            val lists = open.filter { it.kind == ItemKind.TODO }.groupBy { it.list }
-            for ((name, list) in lists.toSortedMap(String.CASE_INSENSITIVE_ORDER)) {
-                item(key = "hl-$name") { SectionTitle("☑ " + name.ifBlank { stringResource(R.string.project_todos) }) }
-                items(list.sortedBy { it.created }, key = { "l-" + it.id }) { i -> ItemRow(i, null, { onToggle(i) }, { onEditItem(i) }) }
-            }
-            if (done.isNotEmpty()) {
-                item(key = "h-done") {
-                    TextButton(onClick = { showDone = !showDone }, modifier = Modifier.padding(top = 12.dp)) {
-                        Text(stringResource(R.string.project_done_count, done.size) + if (showDone) " ▴" else " ▾")
-                    }
-                }
-                if (showDone) items(done.take(50), key = { "d-" + it.id }) { i -> ItemRow(i, null, { onToggle(i) }, { onEditItem(i) }) }
-            }
-            if (notes.isNotEmpty()) {
-                item(key = "h-notes") { SectionTitle(stringResource(R.string.project_notes)) }
-                items(notes.sortedByDescending { it.updated }, key = { "n-" + it.id }) { n ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpenNote(n.id) }.padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Description, null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(10.dp))
-                        Text(n.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            if (chats.isNotEmpty()) {
-                item(key = "h-chats") { SectionTitle(stringResource(R.string.project_chats)) }
-                items(chats.sortedByDescending { it.updatedAt }.take(20), key = { "c-" + it.id }) { c ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { onOpenChat(c.id) }.padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.ChatBubbleOutline, null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(10.dp))
-                        Text(c.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp).padding(WindowInsets.navigationBars.asPaddingValues())) {
-            BigButton(stringResource(R.string.project_talk), Icons.Default.Mic, onClick = onTalk)
-        }
-    }
-
-    if (rename) TextPromptDialog(stringResource(R.string.rename), stringResource(R.string.project_title_hint), project.title,
-        onDismiss = { rename = false }) { t -> rename = false; if (t.isNotBlank()) onRename(t) }
-    if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; onDelete() }) {
-            Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } },
-        title = { Text(stringResource(R.string.delete)) },
-        text = { Text(stringResource(R.string.project_delete_confirm, project.title)) }
-    )
 }
 
 // ───────────────────────────── item editor ─────────────────────────────

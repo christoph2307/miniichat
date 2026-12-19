@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Mic
@@ -132,7 +133,15 @@ fun ChatScreen(
     /** Set for chats that belong to a project ("🚚 Moving house"). */
     projectLabel: String? = null,
     onOpenProject: () -> Unit = {},
-    onSetChangesUndone: (String, Boolean) -> Unit = { _, _ -> }
+    onSetChangesUndone: (String, Boolean) -> Unit = { _, _ -> },
+    /** Start screen of an empty project chat. */
+    projectOverview: ProjectOverview? = null,
+    projectCallbacks: ProjectCallbacks = ProjectCallbacks(),
+    /** Start screen of a new chat: today's entries and the projects to choose from. */
+    todayEntries: List<com.miniichat.projects.Agenda.Entry> = emptyList(),
+    chipProjects: List<com.miniichat.projects.Project> = emptyList(),
+    recordRequest: Boolean = false,
+    onRecordRequestHandled: () -> Unit = {}
 ) {
     val isProjectChat = projectLabel != null
     // Text lives in the ViewModel draft (persisted); a local mirror keeps typing smooth.
@@ -154,6 +163,14 @@ fun ChatScreen(
     var editingMessageId by rememberSaveable { mutableStateOf<String?>(null) }
     var editingDraft by rememberSaveable { mutableStateOf("") }
 
+    // the decision bar (accept / revise / reject) only for document-like replies;
+    // in project chats ordinary answers stay plain
+    val lastMessage = messages.lastOrNull()
+    val decisionVisible = lastMessage != null && lastMessage.role == "assistant" && !isStreaming &&
+        lastMessage.content.isNotEmpty() && (!isProjectChat ||
+        com.miniichat.projects.ProjectActions.stripForDisplay(lastMessage.content).let { t ->
+            t.startsWith("---") || t.startsWith("# ") || t.contains("\n## ") || t.length > 1200 })
+
     LaunchedEffect(messages.size, isStreaming) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
@@ -171,22 +188,32 @@ fun ChatScreen(
                 com.miniichat.llm.LocalModels.label(settings.activeModel)
                 else settings.activeModel.ifBlank { stringResource(R.string.select_model) },
             providerLabel = activeProvider?.name,
-            templateLabel = projectLabel ?: template?.let { "${it.icon} ${it.name}" } ?: "💬 ${stringResource(R.string.template_none)}",
+            templateLabel = when {
+                isProjectChat && messages.isEmpty() && projectOverview != null ->
+                    stringResource(R.string.project_open_count, projectOverview.items.count { it.isOpen })
+                isProjectChat -> projectLabel!!
+                else -> template?.let { "${it.icon} ${it.name}" } ?: "💬 ${stringResource(R.string.template_none)}"
+            },
             onPickTemplate = if (isProjectChat) onOpenProject else onPickTemplate,
             onMenu = onMenu,
             onPickModel = onPickModel,
             onNew = onNew,
-            onOpenWiki = onOpenWiki
+            onOpenWiki = onOpenWiki,
+            projectMenu = if (isProjectChat) projectCallbacks else null
         )
 
         if (messages.isEmpty() && isProjectChat) {
-            ProjectEmptyState(modifier = Modifier.weight(1f))
+            if (projectOverview != null) ProjectOverviewContent(projectOverview, projectCallbacks, modifier = Modifier.weight(1f))
+            else ProjectEmptyState(modifier = Modifier.weight(1f))
         } else if (messages.isEmpty()) {
             EmptyState(
                 templates = templates,
                 selectedTemplateId = template?.id ?: "",
                 onChooseTemplate = onChooseTemplate,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                todayEntries = todayEntries,
+                projects = chipProjects,
+                cb = projectCallbacks
             )
         } else {
             LazyColumn(
@@ -203,8 +230,6 @@ fun ChatScreen(
                         transcribingUri = transcription?.attachmentUri,
                         markdownActions = markdownActions,
                         onSaveToWiki = { onSaveToWiki(msg.id) },
-                        senderLabel = if (msg.role == "user") "You"
-                        else settings.activeModel.ifBlank { activeProvider?.name ?: "Assistant" },
                         isLastAssistant = msg.id == messages.lastOrNull()?.id && msg.role == "assistant",
                         isStreaming = isStreaming,
                         streamPhase = streamPhase,
@@ -230,7 +255,10 @@ fun ChatScreen(
                         onRegenerateFrom = { onRegenerateFrom(msg.id) },
                         isProjectChat = isProjectChat,
                         onSetChangesUndone = { u -> onSetChangesUndone(msg.id, u) },
-                        onOpenProject = onOpenProject
+                        onOpenProject = onOpenProject,
+                        projectName = projectLabel,
+                        // copy / save only under the newest reply, and not twice when the decision bar shows
+                        showActions = msg.id == lastMessage?.id && !decisionVisible
                     )
                 }
             }
@@ -246,13 +274,9 @@ fun ChatScreen(
         }
 
         // ── decision bar: save the generated Markdown into the wiki, or discard it ──
-        val last = messages.lastOrNull()
-        // project chats: the decision bar only for replies that are documents (minutes, plans …)
-        val lastIsDocument = last != null && (!isProjectChat ||
-            com.miniichat.projects.ProjectActions.stripForDisplay(last.content).let { t ->
-                t.startsWith("---") || t.startsWith("# ") || t.contains("\n## ") || t.length > 1200 })
+        val last = lastMessage
         AnimatedVisibility(
-            visible = last != null && last.role == "assistant" && !isStreaming && last.content.isNotEmpty() && lastIsDocument,
+            visible = decisionVisible,
             enter = fadeIn(), exit = fadeOut()
         ) {
             if (last != null) DecisionBar(
@@ -295,7 +319,11 @@ fun ChatScreen(
             onRecordingFinished = onRecordingFinished,
             onImportAudio = onImportAudio,
             onTranscribe = onTranscribe,
-            vocabulary = vocabTerms
+            vocabulary = vocabTerms,
+            placeholder = if (isProjectChat && messages.isEmpty())
+                stringResource(R.string.project_input_hint, projectOverview?.project?.title ?: "") else null,
+            startRecordingRequest = recordRequest,
+            onStartRecordingHandled = onRecordRequestHandled
         )
     }
 }
@@ -325,102 +353,90 @@ private fun ChatTopBar(
     onMenu: () -> Unit,
     onPickModel: () -> Unit,
     onNew: () -> Unit,
-    onOpenWiki: () -> Unit = {}
+    onOpenWiki: () -> Unit = {},
+    /** Project chats: a ⋮ menu with the project actions replaces the wiki icon. */
+    projectMenu: ProjectCallbacks? = null
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
             .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
     ) {
-        // Row 1: nav icons + title
+        // One row: menu · title with "template · model" underneath · wiki · new chat
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onMenu) {
                 Icon(Icons.Default.Menu, contentDescription = "menu",
                     tint = MaterialTheme.colorScheme.onSurface)
             }
-            Text(
-                title,
-                modifier = Modifier.weight(1f).padding(start = 4.dp, end = 4.dp),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-            TopAction(Icons.AutoMirrored.Filled.MenuBook, stringResource(R.string.wiki), onOpenWiki)
-            TopAction(Icons.Default.Add, stringResource(R.string.new_chat_short), onNew)
-        }
-        // Row 2: what is created (template) · which model writes it
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.primaryContainer)
-                    .clickable(onClick = onPickTemplate)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(templateLabel, color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.width(4.dp))
-                Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable(onClick = onPickModel)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
+            Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
+                    SubtitleLink(templateLabel, onPickTemplate, Modifier.weight(1f, fill = false))
+                    Text(" · ", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SubtitleLink(modelLabel, onPickModel, Modifier.weight(1f, fill = false))
+                }
+            }
+            if (projectMenu == null) IconButton(onClick = onOpenWiki) {
+                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = stringResource(R.string.wiki),
+                    tint = MaterialTheme.colorScheme.onSurface)
+            } else Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "more", tint = MaterialTheme.colorScheme.onSurface)
+                }
+                androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    val entries = listOf(
+                        stringResource(R.string.project_page) to projectMenu.onOpenPage,
+                        stringResource(R.string.item_add) to projectMenu.onAddItem,
+                        stringResource(R.string.wiki) to onOpenWiki,
+                        stringResource(R.string.rename) to projectMenu.onRename,
+                        stringResource(R.string.project_export) to projectMenu.onExport,
+                        stringResource(R.string.archive) to projectMenu.onArchive,
+                        stringResource(R.string.delete) to projectMenu.onDelete
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        modelLabel,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 150.dp),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium)
-                    )
-                    if (!providerLabel.isNullOrBlank()) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            providerLabel,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp)
+                    entries.forEachIndexed { i, (label, action) ->
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = {
+                                Text(label, color = if (i == entries.lastIndex) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.onSurface)
+                            },
+                            onClick = { menuOpen = false; action() }
                         )
                     }
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        Icons.Default.ExpandMore,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
+            }
+            IconButton(onClick = onNew) {
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.new_chat_short),
+                    tint = MaterialTheme.colorScheme.onSurface)
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+    }
+}
+
+/** Small tappable text in the top bar subtitle (template, model). */
+@Composable
+private fun SubtitleLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(14.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -432,7 +448,6 @@ private fun MessageItem(
     transcribingUri: String? = null,
     markdownActions: MarkdownActions = MarkdownActions(),
     onSaveToWiki: () -> Unit = {},
-    senderLabel: String,
     isLastAssistant: Boolean,
     isStreaming: Boolean,
     streamPhase: String? = null,
@@ -446,7 +461,9 @@ private fun MessageItem(
     onRegenerateFrom: () -> Unit = {},
     isProjectChat: Boolean = false,
     onSetChangesUndone: (Boolean) -> Unit = {},
-    onOpenProject: () -> Unit = {}
+    onOpenProject: () -> Unit = {},
+    showActions: Boolean = false,
+    projectName: String? = null
 ) {
     val isUser = message.role == "user"
     if (isUser) {
@@ -467,7 +484,6 @@ private fun MessageItem(
     } else {
         AssistantRow(
             message = message,
-            senderLabel = senderLabel,
             isLastAssistant = isLastAssistant,
             isStreaming = isStreaming,
             streamPhase = streamPhase,
@@ -476,7 +492,9 @@ private fun MessageItem(
             onSaveToWiki = onSaveToWiki,
             isProjectChat = isProjectChat,
             onSetChangesUndone = onSetChangesUndone,
-            onOpenProject = onOpenProject
+            onOpenProject = onOpenProject,
+            showActions = showActions,
+            projectName = projectName
         )
     }
 }
@@ -671,7 +689,6 @@ private fun UserBubble(
 @Composable
 private fun AssistantRow(
     message: Message,
-    senderLabel: String,
     isLastAssistant: Boolean,
     isStreaming: Boolean,
     streamPhase: String? = null,
@@ -680,7 +697,9 @@ private fun AssistantRow(
     onSaveToWiki: () -> Unit = {},
     isProjectChat: Boolean = false,
     onSetChangesUndone: (Boolean) -> Unit = {},
-    onOpenProject: () -> Unit = {}
+    onOpenProject: () -> Unit = {},
+    showActions: Boolean = false,
+    projectName: String? = null
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
@@ -688,19 +707,6 @@ private fun AssistantRow(
     val shown = if (isProjectChat) com.miniichat.projects.ProjectActions.stripForDisplay(message.content) else message.content
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AvatarChip(isUser = false)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                senderLabel,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-        Spacer(Modifier.height(8.dp))
         if (message.content.isEmpty() && isLastAssistant && isStreaming) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TypingDots()
@@ -738,8 +744,16 @@ private fun AssistantRow(
                         text = { Text(stringResource(R.string.copy)) },
                         leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
                         onClick = {
-                            clipboard.setText(AnnotatedString(message.content))
+                            clipboard.setText(AnnotatedString(shown))
                             menuOpen = false
+                        }
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(stringResource(R.string.save_to_wiki)) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, null) },
+                        onClick = {
+                            menuOpen = false
+                            onSaveToWiki()
                         }
                     )
                     androidx.compose.material3.DropdownMenuItem(
@@ -761,38 +775,16 @@ private fun AssistantRow(
         }
         if (isProjectChat && (message.projectChanges.isNotEmpty() || message.actionsError != null)) {
             Spacer(Modifier.height(10.dp))
-            ProjectChangesCard(message, onSetChangesUndone, onOpenProject)
+            ProjectChangesBox(message, projectName, onSetChangesUndone)
         }
-        if (message.content.isNotEmpty() && (!isLastAssistant || !isStreaming)) {
-            Spacer(Modifier.height(8.dp))
+        if (showActions && message.content.isNotEmpty() && (!isLastAssistant || !isStreaming)) {
+            Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CopyButton(content = shown)
                 Spacer(Modifier.width(4.dp))
                 SaveToWikiButton(onSaveToWiki)
             }
         }
-    }
-}
-
-@Composable
-private fun AvatarChip(isUser: Boolean) {
-    val bg = if (isUser) MaterialTheme.colorScheme.primary
-    else MaterialTheme.colorScheme.surfaceVariant
-    val fg = if (isUser) MaterialTheme.colorScheme.onPrimary
-    else MaterialTheme.colorScheme.onSurface
-    Box(
-        modifier = Modifier
-            .size(22.dp)
-            .clip(RoundedCornerShape(7.dp))
-            .background(bg),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            if (isUser) "U" else "M",
-            color = fg,
-            fontWeight = FontWeight.Bold,
-            fontSize = 12.sp
-        )
     }
 }
 
@@ -855,18 +847,6 @@ private fun TypingDots() {
     }
 }
 
-@Composable
-private fun TopAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 /**
  * Start screen of a new chat: only the template choice, no explanatory text.
  */
@@ -876,7 +856,10 @@ private fun EmptyState(
     templates: List<com.miniichat.data.DocTemplate>,
     selectedTemplateId: String,
     onChooseTemplate: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    todayEntries: List<com.miniichat.projects.Agenda.Entry> = emptyList(),
+    projects: List<com.miniichat.projects.Project> = emptyList(),
+    cb: ProjectCallbacks = ProjectCallbacks()
 ) {
     Column(
         modifier = modifier.fillMaxWidth()
@@ -884,11 +867,17 @@ private fun EmptyState(
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.Bottom
     ) {
+        if (todayEntries.isNotEmpty()) {
+            TodayBox(todayEntries, cb)
+            Spacer(Modifier.height(14.dp))
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // templates, then the projects (choosing one turns this chat into a project chat)
             val options = templates.map { Triple(it.id, it.icon, it.name) } +
+                projects.map { Triple("project:" + it.id, it.icon, it.title) } +
                 Triple("", "💬", stringResource(R.string.template_none))
             options.forEach { (id, icon, name) ->
                 val selected = id == selectedTemplateId
@@ -898,7 +887,9 @@ private fun EmptyState(
                         .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
                         .border(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                             RoundedCornerShape(14.dp))
-                        .clickable { onChooseTemplate(id) }
+                        .clickable {
+                            if (id.startsWith("project:")) cb.onChooseProject(id.removePrefix("project:")) else onChooseTemplate(id)
+                        }
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -989,50 +980,6 @@ private fun DecisionChip(
         Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = fg)
         Spacer(Modifier.width(6.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1, softWrap = false)
-    }
-}
-
-/** What a project-chat reply saved: one line per change, with undo / redo. */
-@Composable
-private fun ProjectChangesCard(message: Message, onSetUndone: (Boolean) -> Unit, onOpenProject: () -> Unit) {
-    val changes = message.projectChanges
-    val undone = message.changesUndone
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (undone) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.secondaryContainer)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
-    ) {
-        val fg = if (undone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSecondaryContainer
-        Text(
-            stringResource(if (undone) R.string.project_changes_undone else R.string.project_changes_saved),
-            style = MaterialTheme.typography.labelLarge, color = fg
-        )
-        Spacer(Modifier.height(4.dp))
-        changes.forEach { c ->
-            Text(
-                c.summary,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    textDecoration = if (undone && c.op != "skip") androidx.compose.ui.text.style.TextDecoration.LineThrough else null),
-                color = if (c.op == "skip") fg.copy(alpha = 0.7f) else fg
-            )
-            c.warning?.takeIf { it != "duplicate" }?.let {
-                Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-        }
-        message.actionsError?.let {
-            Text("⚠ $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
-        if (changes.any { it.op != "skip" }) {
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DecisionChip(Icons.Default.Refresh, stringResource(if (undone) R.string.project_redo else R.string.project_undo),
-                    Color.Transparent, fg, { onSetUndone(!undone) }, outlined = true)
-                DecisionChip(Icons.Default.Check, stringResource(R.string.project_open),
-                    Color.Transparent, fg, onOpenProject, outlined = true)
-            }
-        }
     }
 }
 

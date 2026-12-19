@@ -6,18 +6,27 @@ tasks and to-do lists. It reminds you, and keeps one up-to-date page per project
 
 ## Using it
 
-1. Drawer → **Projects** → **New project by voice** (or open a project → **Talk to this project**).
-2. Tap 🎤 and say, for example: *"We're moving on 12 January. Book the van for the 10th at 9,
+Projects live in the side menu, under **Projects**, like folders of chats.
+
+1. Side menu → **Projects** → **+** → *New project by voice* (or type a name).
+2. Tap a project: it opens like a new chat. Instead of the template chips, the start screen shows the next
+   item, the open items, recent chats and notes. Say or type something in the input bar to start a project chat.
+   The chats of the open project are listed under it in the side menu.
+3. Tap 🎤 and say, for example: *"We're moving on 12 January. Book the van for the 10th at 9,
    call the landlord this week, and the packing list is boxes, tape, labels."*
-3. When the recording is transcribed it is **sent automatically** (Settings → Projects & reminders).
-4. The reply confirms what was saved, and a card lists every change:
-   `+ 📅 Book van · Sat 10 Jan 09:00`. **Undo** reverts the whole reply. Regenerating, discarding
-   or deleting a reply undoes its changes as well.
+   When the recording is transcribed it is **sent automatically** (Settings → Projects & reminders).
+4. Under the reply, a small green box lists every change (`📅 Book van · Sat 10 Jan 09:00`), followed by
+   "Saved in …" and **Undo**. Regenerating, discarding or deleting a reply undoes its changes as well.
 5. Later: *"Move the van to 10:30"*, *"Tape is done"*, *"What do I have this week?"*
 
-The **Today** tab shows appointments for today, what is due, what is still open from earlier,
-the next 7 days, and tasks without a date. Tick items with the large checkboxes. A tap opens a
-small editor for corrections.
+In a project chat the subtitle shows the project (tap it to get back to the start screen). The ⋮ menu has
+the project page, *Add entry*, rename, export, archive and delete. A new normal chat shows a small **Today** box
+(up to three items) above the template chips, and the projects are offered as chips next to the templates.
+
+Side menu → **Today** shows appointments for today, what is due, what is still open from earlier,
+the next 7 days, and tasks without a date, across all projects. Tick items with the large checkboxes. A tap opens a
+small editor for corrections. The bar at the bottom opens the **Inbox** project chat (the mic starts recording
+right away). Whatever is said there is saved in *Inbox*. It is not yet sorted into other projects.
 
 ### Reminders
 
@@ -134,7 +143,8 @@ archived and continues.
 | `projects/ProjectPrompt.kt` | project context for the system prompt |
 | `projects/Agenda.kt` | Today grouping, repeats, reminder planning, daily overview |
 | `projects/Reminders.kt` | AlarmManager, notifications, Done/Snooze, boot receiver |
-| `ui/ProjectScreens.kt` | Today / Projects / project detail / item editor |
+| `ui/ProjectScreens.kt` | Today screen, item rows, item editor |
+| `ui/ProjectHome.kt` | project start screen in the chat, Today box, change box |
 
 The pure-Kotlin parts have JVM unit tests in `app/src/test/kotlin/com/miniichat/projects/`.
 
