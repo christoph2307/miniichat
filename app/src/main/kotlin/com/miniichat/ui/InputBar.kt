@@ -92,7 +92,10 @@ fun InputBar(
     /** Placeholder text (depends on the selected document template). */
     placeholder: String? = null,
     /** User vocabulary terms that can be inserted from the + menu. */
-    vocabulary: List<String> = emptyList()
+    vocabulary: List<String> = emptyList(),
+    /** One-shot: open the dictaphone right away (mic tapped on the Today screen). */
+    startRecordingRequest: Boolean = false,
+    onStartRecordingHandled: () -> Unit = {}
 ) {
     val focus = LocalFocusManager.current
     var termPickerOpen by remember { mutableStateOf(false) }
@@ -133,6 +136,10 @@ fun InputBar(
             showRecorder = true
             requestPerms.launch(perms.filter { it != Manifest.permission.RECORD_AUDIO }.toTypedArray())
         } else requestPerms.launch(perms.toTypedArray())
+    }
+
+    androidx.compose.runtime.LaunchedEffect(startRecordingRequest) {
+        if (startRecordingRequest) { onStartRecordingHandled(); startRecording() }
     }
 
     // keep showing the dictaphone if a recording is still running (e.g. after visiting Settings)

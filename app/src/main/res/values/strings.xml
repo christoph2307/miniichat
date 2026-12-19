@@ -408,4 +408,13 @@
     <string name="set_reminders_hint">Notifications before appointments (1 day, 1 hour, 15 min) and on the due date of tasks</string>
     <string name="set_digest_time">Daily overview at</string>
     <string name="set_digest_hint">HH:MM, leave empty to turn off</string>
+    <string name="drawer_projects_empty">No projects yet: tap + to start one.</string>
+    <string name="drawer_chats">Chats</string>
+    <string name="project_next_label">NEXT</string>
+    <string name="project_open_label">Open</string>
+    <string name="project_recent_chats">Recent chats</string>
+    <string name="today_open_all">Open</string>
+    <string name="project_changes_saved_in">Saved in %1$s</string>
+    <string name="project_input_hint">Tell %1$s…</string>
+    <string name="today_add_hint">Add something…</string>
 </resources>

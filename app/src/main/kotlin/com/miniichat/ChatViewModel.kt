@@ -366,7 +366,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val p = projectStore.saveProject(com.miniichat.projects.Project(
                 id = WikiStore.newId(), title = WikiNote.sanitizeTitle(title.ifBlank { "New project" })))
             projectStore.appendLog(p.id, listOf("Project created: ${p.title}"))
-            if (startChat) startProjectChat(p.id) else _openProject.value = p.id
+            if (startChat) openProjectHome(p.id) else _openProject.value = p.id
         }
     }
 
@@ -382,6 +382,45 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             _activeId.value = id
         }
     }
+
+    /**
+     * Open a project the way a new chat opens: reuse its empty chat if there is one (its start screen
+     * shows the project overview), otherwise create one. Whatever was typed in a fresh chat moves along.
+     */
+    fun openProjectHome(projectId: String, record: Boolean = false) {
+        val p = projectStore.project(projectId) ?: return
+        viewModelScope.launch {
+            val fromKey = draftKey()
+            val carry = com.miniichat.data.DraftRepository.get(fromKey)
+            val fromIsFresh = _activeId.value == null || store.snapshot().none { it.id == _activeId.value }
+            val existing = store.snapshot().firstOrNull { it.projectId == p.id && it.messages.isEmpty() }
+            val id = existing?.id ?: newId().also {
+                store.upsert(Conversation(id = it, title = "${p.icon} ${p.title}", projectId = p.id, templateId = ""))
+            }
+            if (fromIsFresh && !carry.isEmpty && fromKey != draftKey(id)) {
+                com.miniichat.data.DraftRepository.remove(fromKey)
+                updateDraft(draftKey(id)) { d -> d.copy(text = (d.text + " " + carry.text).trim(), attachments = d.attachments + carry.attachments) }
+            }
+            _activeId.value = id
+            if (record) _recordRequest.value = true
+        }
+    }
+
+    /** Things said on the Today screen go into this project (created on first use). */
+    fun openInbox(record: Boolean = false) {
+        viewModelScope.launch {
+            if (projectStore.project(com.miniichat.projects.INBOX_ID) == null) {
+                projectStore.saveProject(com.miniichat.projects.Project(id = com.miniichat.projects.INBOX_ID, title = "Inbox", icon = "📥"))
+                projectStore.appendLog(com.miniichat.projects.INBOX_ID, listOf("Project created: Inbox"))
+            }
+            openProjectHome(com.miniichat.projects.INBOX_ID, record)
+        }
+    }
+
+    /** One-shot: the chat screen opens the dictaphone right away (mic tapped on the Today screen). */
+    private val _recordRequest = MutableStateFlow(false)
+    val recordRequest: StateFlow<Boolean> = _recordRequest.asStateFlow()
+    fun consumeRecordRequest() { _recordRequest.value = false }
 
     fun renameProject(projectId: String, newTitle: String) {
         viewModelScope.launch {
@@ -417,7 +456,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             projectStore.deleteProject(projectId)
             wikiStore.delete(projectId)
-            store.snapshot().filter { it.projectId == projectId }.forEach { c -> store.update(c.id) { it.copy(projectId = null) } }
+            store.snapshot().filter { it.projectId == projectId }.forEach { c ->
+                if (c.messages.isEmpty()) store.delete(c.id) else store.update(c.id) { it.copy(projectId = null) }
+            }
         }
     }
 

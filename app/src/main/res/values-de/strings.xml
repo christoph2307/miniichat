@@ -314,4 +314,13 @@
     <string name="set_reminders_hint">Benachrichtigung vor Terminen (1 Tag, 1 Stunde, 15 Min.) und am Fälligkeitstag von Aufgaben</string>
     <string name="set_digest_time">Tagesüberblick um</string>
     <string name="set_digest_hint">HH:MM, leer lassen zum Ausschalten</string>
+    <string name="drawer_projects_empty">Noch keine Projekte: tippe auf +, um eins anzulegen.</string>
+    <string name="drawer_chats">Chats</string>
+    <string name="project_next_label">ALS NÄCHSTES</string>
+    <string name="project_open_label">Offen</string>
+    <string name="project_recent_chats">Letzte Chats</string>
+    <string name="today_open_all">Öffnen</string>
+    <string name="project_changes_saved_in">Gespeichert in %1$s</string>
+    <string name="project_input_hint">Sag %1$s etwas…</string>
+    <string name="today_add_hint">Etwas hinzufügen…</string>
 </resources>

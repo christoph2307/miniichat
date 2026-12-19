@@ -4,6 +4,9 @@ import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import java.time.LocalTime
 
+/** Id of the project that collects what is said on the Today screen. */
+const val INBOX_ID = "inbox"
+
 /**
  * A project: a virtual wiki folder `Projects/<title>` plus a generated hub note (id = [id])
  * and a set of structured items. Stored as `projects/<id>/project.md` (see [ProjectFiles]).

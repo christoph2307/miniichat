@@ -31,7 +31,7 @@ import com.miniichat.data.ProviderConfig
 import kotlinx.coroutines.launch
 
 private enum class Screen { Chat, Settings, Providers, ProviderEdit, Assistants, Speech, Wiki, Note, Export, ExportTargets,
-    Templates, Vocabulary, LocalModels, Projects, Project }
+    Templates, Vocabulary, LocalModels, Today }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,17 +94,17 @@ fun AppRoot(vm: ChatViewModel) {
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Export) { screen = exportReturn }
 
     // ── projects navigation state ──
-    var projectTab by rememberSaveable { mutableStateOf(0) }
-    var projectId by rememberSaveable { mutableStateOf<String?>(null) }
-    var projectReturn by rememberSaveable { mutableStateOf(Screen.Projects) }
     var editingItem by remember { mutableStateOf<com.miniichat.projects.ProjectItem?>(null) }
     var editingIsNew by remember { mutableStateOf(false) }
-    fun openProject(id: String, from: Screen) {
-        if (screen != Screen.Project) projectReturn = if (from == Screen.Project) Screen.Projects else from
-        projectId = id; screen = Screen.Project
+    var renamingProject by remember { mutableStateOf<com.miniichat.projects.Project?>(null) }
+    var deletingProject by remember { mutableStateOf<com.miniichat.projects.Project?>(null) }
+    // a project opens like a chat: its empty chat shows the overview
+    fun openProject(id: String) {
+        vm.openProjectHome(id)
+        screen = Screen.Chat
+        scope.launch { drawerState.close() }
     }
-    androidx.activity.compose.BackHandler(enabled = screen == Screen.Projects) { screen = Screen.Chat }
-    androidx.activity.compose.BackHandler(enabled = screen == Screen.Project) { screen = projectReturn }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Today) { screen = Screen.Chat }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.ExportTargets) { screen = exportTargetsReturn }
 
     val conversations by vm.conversations.collectAsState()
@@ -130,7 +130,7 @@ fun AppRoot(vm: ChatViewModel) {
     LaunchedEffect(openProjectRequest) {
         openProjectRequest?.let { id ->
             vm.consumeOpenProject()
-            if (id.isBlank()) { projectTab = 0; screen = Screen.Projects } else openProject(id, Screen.Projects)
+            if (id.isBlank()) screen = Screen.Today else openProject(id)
         }
     }
     val openNoteRequest by vm.openNote.collectAsState()
@@ -160,6 +160,11 @@ fun AppRoot(vm: ChatViewModel) {
     }
 
     val activeConv = conversations.firstOrNull { it.id == activeId }
+    val activeProject = activeConv?.projectId?.let { pid -> projects.firstOrNull { it.id == pid } }
+    val activeProjectNotes = remember(wikiIndex, activeProject) {
+        activeProject?.let { vm.projectNotes(it, wikiIndex.notes) } ?: emptyList()
+    }
+    val recordRequest by vm.recordRequest.collectAsState()
     val templates by vm.templates.collectAsState()
     val templateLanguage by vm.templateLanguage.collectAsState()
     val vocabulary by vm.vocabulary.collectAsState()
@@ -212,8 +217,20 @@ fun AppRoot(vm: ChatViewModel) {
                                 scope.launch { drawerState.close() }
                             },
                             onArchive = { id, a -> vm.archiveConversation(id, a) },
-                            onOpenProjects = {
-                                screen = Screen.Projects
+                            projects = projects,
+                            projectItems = projectItems,
+                            activeProjectId = activeConv?.projectId,
+                            onOpenToday = {
+                                screen = Screen.Today
+                                scope.launch { drawerState.close() }
+                            },
+                            onOpenProject = { openProject(it) },
+                            onNewProjectByVoice = {
+                                vm.newProjectByChat()
+                                scope.launch { drawerState.close() }
+                            },
+                            onNewProject = { t ->
+                                vm.createProject(t)
                                 scope.launch { drawerState.close() }
                             }
                         )
@@ -271,8 +288,46 @@ fun AppRoot(vm: ChatViewModel) {
                         vocabTerms = vocabulary.map { it.term },
                         projectLabel = activeConv?.projectId?.let { pid -> projects.firstOrNull { it.id == pid } }
                             ?.let { "${it.icon} ${it.title}" },
-                        onOpenProject = { activeConv?.projectId?.let { openProject(it, Screen.Chat) } },
-                        onSetChangesUndone = { id, u -> vm.setChangesUndone(id, u) }
+                        onOpenProject = { activeConv?.projectId?.let { openProject(it) } },
+                        onSetChangesUndone = { id, u -> vm.setChangesUndone(id, u) },
+                        projectOverview = activeProject?.takeIf { activeConv?.messages.isNullOrEmpty() }?.let { p ->
+                            ProjectOverview(
+                                project = p,
+                                items = projectItems.filter { it.projectId == p.id },
+                                notes = activeProjectNotes,
+                                chats = conversations.filter { it.projectId == p.id }
+                            )
+                        },
+                        projectCallbacks = ProjectCallbacks(
+                            onToggle = { vm.toggleItem(it) },
+                            onEditItem = { editingItem = it; editingIsNew = false },
+                            onOpenNote = { openNote(it, Screen.Chat) },
+                            onOpenChat = { vm.openConversation(it) },
+                            onOpenToday = { screen = Screen.Today },
+                            onChooseProject = { openProject(it) },
+                            onOpenPage = { activeProject?.let { openNote(it.id, Screen.Chat) } },
+                            onAddItem = {
+                                activeProject?.let { p ->
+                                    editingItem = com.miniichat.projects.ProjectItem(
+                                        id = com.miniichat.projects.ProjectItem.newId(com.miniichat.projects.ItemKind.TASK),
+                                        projectId = p.id, kind = com.miniichat.projects.ItemKind.TASK, title = "")
+                                    editingIsNew = true
+                                }
+                            },
+                            onRename = { renamingProject = activeProject },
+                            onExport = {
+                                activeProject?.let { p ->
+                                    exportPreselect = listOf(p.id) + activeProjectNotes.map { it.id }
+                                    exportReturn = Screen.Chat; screen = Screen.Export
+                                }
+                            },
+                            onArchive = { activeProject?.let { vm.setProjectArchived(it.id, !it.archived) } },
+                            onDelete = { deletingProject = activeProject }
+                        ),
+                        todayEntries = remember(projectItems, projects) { todayEntries(projectItems, projects) },
+                        chipProjects = remember(projects) { projects.filter { !it.archived } },
+                        recordRequest = recordRequest,
+                        onRecordRequestHandled = { vm.consumeRecordRequest() }
                     )
                 }
             }
@@ -384,62 +439,21 @@ fun AppRoot(vm: ChatViewModel) {
                         onExport = { exportPreselect = listOf(note.id); exportReturn = Screen.Note; screen = Screen.Export },
                         onAppLink = { openAppLink(it) },
                         onContinueInChat = {
-                            if (projects.any { it.id == note.id }) vm.startProjectChat(note.id) else vm.continueNoteInChat(note.id)
+                            if (projects.any { it.id == note.id }) vm.openProjectHome(note.id) else vm.continueNoteInChat(note.id)
                             screen = Screen.Chat
                         }
                     )
                 }
             }
-            Screen.Projects -> {
-                ProjectsScreen(
+            Screen.Today -> {
+                TodayScreen(
                     projects = projects,
                     items = projectItems,
-                    tab = projectTab,
-                    onTab = { projectTab = it },
                     onBack = { screen = Screen.Chat },
-                    onOpenProject = { openProject(it, Screen.Projects) },
                     onToggle = { vm.toggleItem(it) },
                     onEditItem = { editingItem = it; editingIsNew = false },
-                    onNewByChat = { vm.newProjectByChat(); screen = Screen.Chat },
-                    onCreate = { vm.createProject(it) }
+                    onAdd = { record -> vm.openInbox(record); screen = Screen.Chat }
                 )
-            }
-            Screen.Project -> {
-                val p = projectId?.let { id -> projects.firstOrNull { it.id == id } }
-                if (p == null) {
-                    LaunchedEffect(projectId, projects) {
-                        kotlinx.coroutines.delay(400)
-                        if (projectId?.let { vm.projectStore.project(it) } == null) screen = Screen.Projects
-                    }
-                } else {
-                    val notes = remember(wikiIndex, p) { vm.projectNotes(p, wikiIndex.notes) }
-                    ProjectDetailScreen(
-                        project = p,
-                        items = projectItems.filter { it.projectId == p.id },
-                        notes = notes,
-                        chats = conversations.filter { it.projectId == p.id },
-                        onBack = { screen = projectReturn },
-                        onTalk = { vm.startProjectChat(p.id); screen = Screen.Chat },
-                        onToggle = { vm.toggleItem(it) },
-                        onEditItem = { editingItem = it; editingIsNew = false },
-                        onNewItem = {
-                            editingItem = com.miniichat.projects.ProjectItem(
-                                id = com.miniichat.projects.ProjectItem.newId(com.miniichat.projects.ItemKind.TASK),
-                                projectId = p.id, kind = com.miniichat.projects.ItemKind.TASK, title = "")
-                            editingIsNew = true
-                        },
-                        onOpenNote = { openNote(it, Screen.Project) },
-                        onOpenChat = { vm.openConversation(it); screen = Screen.Chat },
-                        onOpenPage = { openNote(p.id, Screen.Project) },
-                        onRename = { vm.renameProject(p.id, it) },
-                        onArchive = { vm.setProjectArchived(p.id, it) },
-                        onDelete = { vm.deleteProject(p.id); screen = Screen.Projects },
-                        onExport = {
-                            exportPreselect = listOf(p.id) + notes.map { it.id }
-                            exportReturn = Screen.Project; screen = Screen.Export
-                        }
-                    )
-                }
             }
             Screen.Export -> {
                 ExportScreen(
@@ -530,6 +544,24 @@ fun AppRoot(vm: ChatViewModel) {
                 vm.saveItem(fixed); editingItem = null
             },
             onDelete = { vm.deleteItem(item); editingItem = null }
+        )
+    }
+
+    renamingProject?.let { p ->
+        TextPromptDialog(stringResource(R.string.rename), stringResource(R.string.project_title_hint), p.title,
+            onDismiss = { renamingProject = null }) { t -> renamingProject = null; if (t.isNotBlank()) vm.renameProject(p.id, t) }
+    }
+    deletingProject?.let { p ->
+        AlertDialog(
+            onDismissRequest = { deletingProject = null },
+            confirmButton = {
+                TextButton(onClick = { deletingProject = null; vm.deleteProject(p.id); vm.newConversation() }) {
+                    Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deletingProject = null }) { Text(stringResource(R.string.cancel)) } },
+            title = { Text(stringResource(R.string.delete)) },
+            text = { Text(stringResource(R.string.project_delete_confirm, p.title)) }
         )
     }
 

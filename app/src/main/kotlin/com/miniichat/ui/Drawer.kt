@@ -33,6 +33,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -75,19 +78,37 @@ fun GlassDrawer(
     onOpenSettings: () -> Unit,
     onOpenWiki: () -> Unit = {},
     onArchive: (String, Boolean) -> Unit = { _, _ -> },
-    onOpenProjects: () -> Unit = {}
+    projects: List<com.miniichat.projects.Project> = emptyList(),
+    projectItems: List<com.miniichat.projects.ProjectItem> = emptyList(),
+    /** Project of the open chat: its chats are listed under it. */
+    activeProjectId: String? = null,
+    onOpenToday: () -> Unit = {},
+    onOpenProject: (String) -> Unit = {},
+    onNewProjectByVoice: () -> Unit = {},
+    onNewProject: (String) -> Unit = {}
 ) {
     var renameTarget by remember { mutableStateOf<Conversation?>(null) }
     var showArchived by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<Conversation?>(null) }
     var query by remember { mutableStateOf("") }
 
+    var projectMenu by remember { mutableStateOf(false) }
+    var askProjectTitle by remember { mutableStateOf(false) }
     val archived = remember(conversations) { conversations.filter { it.archived } }
-    val filtered = remember(conversations, query, showArchived) {
-        val base = if (showArchived) archived else conversations.filter { !it.archived }
-        if (query.isBlank()) base
+    // project chats live under their project; a search still finds them all
+    val listedProjectIds = remember(projects) { projects.filter { !it.archived }.map { it.id }.toSet() }
+    val filtered = remember(conversations, query, showArchived, listedProjectIds) {
+        val base = (if (showArchived) archived else conversations.filter { !it.archived })
+            .filter { it.projectId == null || it.messages.isNotEmpty() }   // a project's empty start chat is not a chat yet
+        if (query.isBlank()) base.filter { showArchived || it.projectId == null || it.projectId !in listedProjectIds }
         else base.filter { it.title.contains(query, ignoreCase = true) }
     }
+    val today = remember { java.time.LocalDate.now() }
+    val shownProjects = remember(projects) { projects.filter { !it.archived } }
+    val todayCount = remember(projectItems, projects) {
+        com.miniichat.projects.Agenda.day(projectItems, projects, today).let { it.appointments.size + it.due.size + it.stillOpen.size }
+    }
+    val showProjects = query.isBlank() && !showArchived
     val grouped = remember(filtered) { groupConversationsByDate(filtered) }
 
     ModalDrawerSheet(
@@ -134,7 +155,8 @@ fun GlassDrawer(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                DrawerShortcut(Icons.Default.TaskAlt, stringResource(R.string.projects), onOpenProjects, Modifier.weight(1f))
+                DrawerShortcut(Icons.Default.Today, stringResource(R.string.projects_today), onOpenToday, Modifier.weight(1f),
+                    badge = todayCount.takeIf { it > 0 }?.toString())
                 DrawerShortcut(Icons.AutoMirrored.Filled.MenuBook, stringResource(R.string.wiki), onOpenWiki, Modifier.weight(1f))
             }
             Spacer(Modifier.height(4.dp))
@@ -179,7 +201,7 @@ fun GlassDrawer(
 
             Spacer(Modifier.height(8.dp))
 
-            if (filtered.isEmpty()) {
+            if (filtered.isEmpty() && !(showProjects && shownProjects.isNotEmpty())) {
                 Box(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentAlignment = Alignment.Center
@@ -200,6 +222,80 @@ fun GlassDrawer(
                 }
             } else {
                 LazyColumn(modifier = Modifier.weight(1f)) {
+                    if (showProjects) {
+                        item(key = "h-projects") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(stringResource(R.string.projects), modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Box {
+                                    IconButton(onClick = { projectMenu = true }, modifier = Modifier.size(32.dp)) {
+                                        Icon(Icons.Default.Add, contentDescription = stringResource(R.string.project_new),
+                                            modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    DropdownMenu(expanded = projectMenu, onDismissRequest = { projectMenu = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.project_new_voice)) },
+                                            leadingIcon = { Icon(Icons.Default.Mic, null) },
+                                            onClick = { projectMenu = false; onNewProjectByVoice() }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.project_new)) },
+                                            leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                            onClick = { projectMenu = false; askProjectTitle = true }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (shownProjects.isEmpty()) item(key = "p-empty") {
+                            Text(stringResource(R.string.drawer_projects_empty),
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        shownProjects.forEach { p ->
+                            val open = projectItems.filter { it.projectId == p.id && it.isOpen }
+                            val dueToday = open.any { it.localDate != null && !it.localDate!!.isAfter(today) }
+                            item(key = "p-${p.id}") {
+                                ProjectRow(
+                                    project = p,
+                                    badge = if (dueToday) stringResource(R.string.date_today) else open.size.takeIf { it > 0 }?.toString(),
+                                    highlight = dueToday,
+                                    selected = p.id == activeProjectId,
+                                    onClick = { onOpenProject(p.id) }
+                                )
+                            }
+                            if (p.id == activeProjectId) {
+                                val chats = conversations
+                                    .filter { it.projectId == p.id && !it.archived && it.messages.isNotEmpty() }
+                                    .sortedByDescending { it.updatedAt }.take(5)
+                                items(chats, key = { "pc-" + it.id }) { c ->
+                                    val prefix = "${p.icon} ${p.title}"
+                                    val label = c.title.removePrefix(prefix).removePrefix(" · ").ifBlank { c.title }
+                                    Text(
+                                        label,
+                                        modifier = Modifier
+                                            .padding(start = 40.dp, end = 8.dp, top = 1.dp, bottom = 1.dp)
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (c.id == activeId) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+                                            .clickable { onSelect(c.id) }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (c.id == activeId) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                        if (grouped.isNotEmpty()) item(key = "h-chats") {
+                            Text(stringResource(R.string.drawer_chats),
+                                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     grouped.forEach { (labelKey, items) ->
                         item(key = "h-$labelKey") {
                             Text(
@@ -241,6 +337,11 @@ fun GlassDrawer(
             Spacer(Modifier.padding(WindowInsets.navigationBars.asPaddingValues()))
         }
     }
+
+    if (askProjectTitle) TextPromptDialog(
+        title = stringResource(R.string.project_new), label = stringResource(R.string.project_title_hint),
+        initial = "", onDismiss = { askProjectTitle = false }
+    ) { t -> askProjectTitle = false; if (t.isNotBlank()) onNewProject(t) }
 
     renameTarget?.let { conv ->
         var newTitle by remember(conv.id) { mutableStateOf(conv.title) }
@@ -331,7 +432,8 @@ private fun DrawerShortcut(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    badge: String? = null
 ) {
     Row(
         modifier = modifier
@@ -347,6 +449,45 @@ private fun DrawerShortcut(
         Spacer(Modifier.width(8.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (badge != null) {
+            Spacer(Modifier.width(6.dp))
+            Text(badge, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primary)
+                    .padding(horizontal = 7.dp, vertical = 1.dp))
+        }
+    }
+}
+
+/** A project in the side menu: emoji, name, open count (or "today" when something is due). */
+@Composable
+private fun ProjectRow(
+    project: com.miniichat.projects.Project,
+    badge: String?,
+    highlight: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 8.dp, vertical = 1.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(project.icon, fontSize = 17.sp, modifier = Modifier.width(26.dp))
+        Text(project.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        if (badge != null) Text(
+            badge,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (highlight) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.clip(RoundedCornerShape(50))
+                .background(if (highlight) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        )
     }
 }
 
