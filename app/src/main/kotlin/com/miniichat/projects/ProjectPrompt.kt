@@ -50,6 +50,7 @@ object ProjectPrompt {
             append("- If something essential is missing (e.g. the time of an appointment), add what you know and ask ONE short question.\n")
             append("- Before the block, confirm in one or two short sentences what you saved, with weekday and date written out (\"Friday, 12 December at 9:00\").\n")
             append("- If the project still has the placeholder title \"New project\", set a short title (and description) with op \"project\".\n")
+            append("- The description is the project's running summary (at most 5 sentences). Update it with op \"project\" when important new information arrives, e.g. from an imported email.\n")
             append("- Leave the block out only if nothing changes. Longer documents (minutes, plans) go before the block as Markdown.\n")
         } else {
             append("Use ids below for update/complete/delete. Never invent dates. Confirm briefly what you saved.\n")

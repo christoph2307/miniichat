@@ -28,6 +28,17 @@ the next 7 days, and tasks without a date, across all projects. Tick items with 
 small editor for corrections. The bar at the bottom opens the **Inbox** project chat (the mic starts recording
 right away). Whatever is said there is saved in *Inbox*. It is not yet sorted into other projects.
 
+### Importing emails
+
+- **Share** a mail (or an `.eml` file) from a mail app to MiniiChat. A dialog asks for the project, offers
+  *New project from this email* (the subject becomes the title) or *Normal chat* (the mail becomes the draft).
+- **Project → ⋮ → Import email** picks an `.eml` or text file directly.
+- The mail is saved as a note `✉️ <subject>` in the project folder (`type: email`), then sent in a new project
+  chat with the instruction to add all tasks, appointments and deadlines and to update the project summary
+  (the project description, at most 5 sentences). Changes show up in the usual change box with Undo.
+- Parsing: headers with encoded words, multipart, base64 / quoted-printable, charsets, HTML → text, nested
+  forwarded mails. Attachments are listed by name only; long quote chains are cut.
+
 ### Reminders
 
 - Appointments with a time: 1 day, 1 hour and 15 minutes before.
@@ -92,6 +103,10 @@ Its frontmatter flags (`type: project`, `generated: true`, `project: <id>`) mark
 - The page uses the Obsidian Tasks syntax (`- [ ] Book van 📅 2027-01-10 ⏰ 09:00 ^A-k3f9a2`)
   and links every project note as `[[Title]]`, so it reads well in Obsidian and in every export
   (ZIP, Nextcloud, Outline).
+- The Outline export converts Obsidian syntax into Outline's: callouts become `:::info` / `:::tip` /
+  `:::warning` notices, block ids and `%% comments %%` are removed, links to blocks become plain note links,
+  task emojis become readable dates ("· 14 Jan 2027, 08:00 (done 3 Jan 2027)"), and Dataview/Tasks queries are
+  replaced by a short hint.
 - **Project → ⋮ → Export project** preselects the hub page and all project notes in the export screen.
 
 ## How the model changes a project
@@ -145,8 +160,10 @@ archived and continues.
 | `projects/Reminders.kt` | AlarmManager, notifications, Done/Snooze, boot receiver |
 | `ui/ProjectScreens.kt` | Today screen, item rows, item editor |
 | `ui/ProjectHome.kt` | project start screen in the chat, Today box, change box |
+| `email/EmailParser.kt` | `.eml` / shared-text parser for the email import |
+| `export/OutlineMarkdown.kt` | Obsidian → Outline markdown conversion |
 
-The pure-Kotlin parts have JVM unit tests in `app/src/test/kotlin/com/miniichat/projects/`.
+The pure-Kotlin parts have JVM unit tests in `app/src/test/kotlin/com/miniichat/` (`projects/`, `email/`, `export/`).
 
 ## Not done yet
 
