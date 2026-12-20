@@ -72,6 +72,8 @@ data class ProjectOverview(
     val mailBusy: Boolean = false
 )
 
+private const val OPEN_SHOWN = 8
+
 /** Everything the project parts of the chat screen can do. */
 data class ProjectCallbacks(
     val onToggle: (ProjectItem) -> Unit = {},
@@ -122,11 +124,13 @@ private fun LinkRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
 @Composable
 fun ProjectOverviewContent(data: ProjectOverview, cb: ProjectCallbacks, modifier: Modifier = Modifier) {
     var showDone by rememberSaveable(data.project.id) { mutableStateOf(false) }
+    var showAllOpen by rememberSaveable(data.project.id) { mutableStateOf(false) }
+    var section by rememberSaveable(data.project.id) { mutableStateOf<String?>(null) }
     val open = remember(data.items) { data.items.filter { it.isOpen }.sortedBy { it.sortKey } }
     val done = remember(data.items) { data.items.filter { !it.isOpen }.sortedByDescending { it.completedAt ?: it.updated } }
     val next = open.filter { it.localDate != null }.minByOrNull { it.sortKey }
     val chats = remember(data.chats) { data.chats.filter { it.messages.isNotEmpty() }.sortedByDescending { it.updatedAt } }
-    val notes = remember(data.notes) { data.notes.sortedByDescending { it.updated } }
+    val notes = remember(data.notes) { data.notes.filter { it.extra["type"] != "email" }.sortedByDescending { it.updated } }
 
     // chat and note titles repeat the project name ("📁 Moving · Call landlord"): show only the rest
     val prefixes = listOf("${data.project.icon} ${data.project.title}", data.project.title)
@@ -140,7 +144,7 @@ fun ProjectOverviewContent(data: ProjectOverview, cb: ProjectCallbacks, modifier
         data.project.description.takeIf { it.isNotBlank() }?.let { d ->
             item(key = "summary") {
                 Text(d.trim(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
+                    maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
             }
         }
         if (open.isEmpty() && done.isEmpty()) item(key = "hint") {
@@ -148,8 +152,14 @@ fun ProjectOverviewContent(data: ProjectOverview, cb: ProjectCallbacks, modifier
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 16.dp))
         }
         if (open.isNotEmpty()) {
-            item(key = "h-open") { SmallLabel(stringResource(R.string.project_open_label) + " · " + open.size) }
-            items(open, key = { "o-" + it.id }) { i -> ItemRow(i, null, { cb.onToggle(i) }, { cb.onEditItem(i) }, next = i.id == next?.id) }
+            item(key = "h-open") {
+                SmallLabel(stringResource(R.string.project_open_label) + " · " + open.size,
+                    action = if (open.size > OPEN_SHOWN) (if (showAllOpen) "▴" else stringResource(R.string.project_show_all)) else null,
+                    onAction = { showAllOpen = !showAllOpen })
+            }
+            items(if (showAllOpen) open else open.take(OPEN_SHOWN), key = { "o-" + it.id }) { i ->
+                ItemRow(i, null, { cb.onToggle(i) }, { cb.onEditItem(i) }, next = i.id == next?.id)
+            }
         }
         if (done.isNotEmpty()) {
             item(key = "h-done") {
@@ -158,28 +168,58 @@ fun ProjectOverviewContent(data: ProjectOverview, cb: ProjectCallbacks, modifier
             }
             if (showDone) items(done.take(30), key = { "d-" + it.id }) { i -> ItemRow(i, null, { cb.onToggle(i) }, { cb.onEditItem(i) }) }
         }
-        item(key = "plan") {
-            LinkRow(Icons.Default.AutoAwesome, stringResource(if (data.hasPlan) R.string.plan_open else R.string.plan_generate), cb.onOpenPlan)
+        // plan, emails, notes and chats: one row of chips; a tap opens that one list below
+        item(key = "sources") {
+            SourceChips(
+                hasPlan = data.hasPlan, mails = data.mails.size, mailsMissing = data.mails.count { !it.downloaded },
+                notes = notes.size, chats = chats.size, open = section,
+                onPlan = cb.onOpenPlan, onToggle = { k -> section = if (section == k) null else k }
+            )
         }
-        if (data.mails.isNotEmpty()) {
-            val missing = data.mails.count { !it.downloaded }
-            item(key = "h-mails") {
-                SmallLabel(stringResource(R.string.mail_project_label, data.mails.size),
-                    action = if (missing > 0 && !data.mailBusy) stringResource(R.string.mail_download_n, missing) else null,
-                    onAction = cb.onDownloadMail)
+        when (section) {
+            "mails" -> {
+                val missing = data.mails.count { !it.downloaded }
+                if (missing > 0) item(key = "m-dl") {
+                    SmallLabel(stringResource(R.string.mail_not_downloaded, missing),
+                        action = if (!data.mailBusy) stringResource(R.string.mail_download_n, missing) else null, onAction = cb.onDownloadMail)
+                }
+                items(data.mails.sortedByDescending { it.date }, key = { "m-" + it.key }) { h ->
+                    ProjectMailRow(h) { h.noteId?.let(cb.onOpenNote) ?: cb.onDownloadMail() }
+                }
             }
-            items(data.mails.sortedByDescending { it.date }.take(8), key = { "m-" + it.key }) { h ->
-                ProjectMailRow(h) { h.noteId?.let(cb.onOpenNote) ?: cb.onDownloadMail() }
-            }
+            "notes" -> items(notes.take(30), key = { "n-" + it.id }) { n -> LinkRow(Icons.Outlined.Description, short(n.title)) { cb.onOpenNote(n.id) } }
+            "chats" -> items(chats.take(30), key = { "c-" + it.id }) { c -> LinkRow(Icons.Outlined.ChatBubbleOutline, short(c.title)) { cb.onOpenChat(c.id) } }
         }
-        if (chats.isNotEmpty()) {
-            item(key = "h-chats") { SmallLabel(stringResource(R.string.project_recent_chats)) }
-            items(chats.take(3), key = { "c-" + it.id }) { c -> LinkRow(Icons.Outlined.ChatBubbleOutline, short(c.title)) { cb.onOpenChat(c.id) } }
-        }
-        if (notes.isNotEmpty()) {
-            item(key = "h-notes") { SmallLabel(stringResource(R.string.project_notes)) }
-            items(notes.take(3), key = { "n-" + it.id }) { n -> LinkRow(Icons.Outlined.Description, short(n.title)) { cb.onOpenNote(n.id) } }
-        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun SourceChips(
+    hasPlan: Boolean, mails: Int, mailsMissing: Int, notes: Int, chats: Int, open: String?,
+    onPlan: () -> Unit, onToggle: (String) -> Unit
+) {
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        androidx.compose.material3.AssistChip(
+            onClick = onPlan,
+            label = { Text(stringResource(if (hasPlan) R.string.plan_title else R.string.plan_generate)) },
+            leadingIcon = { Icon(Icons.Default.AutoAwesome, null, Modifier.size(16.dp)) }
+        )
+        if (mails > 0) androidx.compose.material3.FilterChip(
+            selected = open == "mails", onClick = { onToggle("mails") },
+            label = { Text("✉️ $mails" + if (mailsMissing > 0) " · $mailsMissing ↓" else "") }
+        )
+        if (notes > 0) androidx.compose.material3.FilterChip(
+            selected = open == "notes", onClick = { onToggle("notes") },
+            label = { Text(stringResource(R.string.project_notes) + " · $notes") }
+        )
+        if (chats > 0) androidx.compose.material3.FilterChip(
+            selected = open == "chats", onClick = { onToggle("chats") },
+            label = { Text(stringResource(R.string.project_chats) + " · $chats") }
+        )
     }
 }
 
