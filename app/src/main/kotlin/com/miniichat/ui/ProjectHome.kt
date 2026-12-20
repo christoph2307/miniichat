@@ -72,7 +72,6 @@ data class ProjectOverview(
     val mailBusy: Boolean = false
 )
 
-private const val OPEN_SHOWN = 8
 
 /** Everything the project parts of the chat screen can do. */
 data class ProjectCallbacks(
@@ -91,6 +90,8 @@ data class ProjectCallbacks(
     val onOpenMail: () -> Unit = {},
     val onDownloadMail: () -> Unit = {},
     val onOpenPlan: () -> Unit = {},
+    /** Open the project screen (tasks, chats, files). */
+    val onOpenProject: () -> Unit = {},
     val onArchive: () -> Unit = {},
     val onDelete: () -> Unit = {}
 )
@@ -119,108 +120,27 @@ private fun LinkRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
 }
 
 /**
- * Start screen of an empty project chat: next item, open items, recent chats and notes.
- * The input bar below it starts the conversation, so there is no extra button.
+ * Start of an empty project chat: what the chat is for, the next open tasks and a way to the project.
+ * The input bar below starts the conversation.
  */
 @Composable
-fun ProjectOverviewContent(data: ProjectOverview, cb: ProjectCallbacks, modifier: Modifier = Modifier) {
-    var showDone by rememberSaveable(data.project.id) { mutableStateOf(false) }
-    var showAllOpen by rememberSaveable(data.project.id) { mutableStateOf(false) }
-    var section by rememberSaveable(data.project.id) { mutableStateOf<String?>(null) }
+fun ProjectChatStart(data: ProjectOverview, cb: ProjectCallbacks, modifier: Modifier = Modifier) {
     val open = remember(data.items) { data.items.filter { it.isOpen }.sortedBy { it.sortKey } }
-    val done = remember(data.items) { data.items.filter { !it.isOpen }.sortedByDescending { it.completedAt ?: it.updated } }
-    val next = open.filter { it.localDate != null }.minByOrNull { it.sortKey }
-    val chats = remember(data.chats) { data.chats.filter { it.messages.isNotEmpty() }.sortedByDescending { it.updatedAt } }
-    val notes = remember(data.notes) { data.notes.filter { it.extra["type"] != "email" }.sortedByDescending { it.updated } }
-
-    // chat and note titles repeat the project name ("📁 Moving · Call landlord"): show only the rest
-    val prefixes = listOf("${data.project.icon} ${data.project.title}", data.project.title)
-    fun short(t: String): String {
-        var r = t
-        prefixes.forEach { p -> if (r.startsWith(p)) r = r.removePrefix(p).trimStart(' ', '·', '-', ':') }
-        return r.ifBlank { t }
-    }
-
-    LazyColumn(modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
-        data.project.description.takeIf { it.isNotBlank() }?.let { d ->
-            item(key = "summary") {
-                Text(d.trim(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
-            }
-        }
-        if (open.isEmpty() && done.isEmpty()) item(key = "hint") {
-            Text(stringResource(R.string.project_chat_hint), style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 16.dp))
-        }
+    Column(modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
+        Text(data.project.icon, style = MaterialTheme.typography.displaySmall)
+        Spacer(Modifier.height(8.dp))
+        Text(stringResource(R.string.project_chat_hint), style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (open.isNotEmpty()) {
-            item(key = "h-open") {
-                SmallLabel(stringResource(R.string.project_open_label) + " · " + open.size,
-                    action = if (open.size > OPEN_SHOWN) (if (showAllOpen) "▴" else stringResource(R.string.project_show_all)) else null,
-                    onAction = { showAllOpen = !showAllOpen })
-            }
-            items(if (showAllOpen) open else open.take(OPEN_SHOWN), key = { "o-" + it.id }) { i ->
-                ItemRow(i, null, { cb.onToggle(i) }, { cb.onEditItem(i) }, next = i.id == next?.id)
-            }
+            SmallLabel(stringResource(R.string.project_next_up))
+            open.take(3).forEach { i -> ItemRow(i, null, { cb.onToggle(i) }, { cb.onEditItem(i) }, compact = true) }
         }
-        if (done.isNotEmpty()) {
-            item(key = "h-done") {
-                SmallLabel(stringResource(R.string.project_done_count, done.size),
-                    action = if (showDone) "▴" else "▾", onAction = { showDone = !showDone })
-            }
-            if (showDone) items(done.take(30), key = { "d-" + it.id }) { i -> ItemRow(i, null, { cb.onToggle(i) }, { cb.onEditItem(i) }) }
+        Spacer(Modifier.height(16.dp))
+        androidx.compose.material3.OutlinedButton(onClick = cb.onOpenProject) {
+            Icon(Icons.Default.TaskAlt, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.project_open_full, open.size))
         }
-        // plan, emails, notes and chats: one row of chips; a tap opens that one list below
-        item(key = "sources") {
-            SourceChips(
-                hasPlan = data.hasPlan, mails = data.mails.size, mailsMissing = data.mails.count { !it.downloaded },
-                notes = notes.size, chats = chats.size, open = section,
-                onPlan = cb.onOpenPlan, onToggle = { k -> section = if (section == k) null else k }
-            )
-        }
-        when (section) {
-            "mails" -> {
-                val missing = data.mails.count { !it.downloaded }
-                if (missing > 0) item(key = "m-dl") {
-                    SmallLabel(stringResource(R.string.mail_not_downloaded, missing),
-                        action = if (!data.mailBusy) stringResource(R.string.mail_download_n, missing) else null, onAction = cb.onDownloadMail)
-                }
-                items(data.mails.sortedByDescending { it.date }, key = { "m-" + it.key }) { h ->
-                    ProjectMailRow(h) { h.noteId?.let(cb.onOpenNote) ?: cb.onDownloadMail() }
-                }
-            }
-            "notes" -> items(notes.take(30), key = { "n-" + it.id }) { n -> LinkRow(Icons.Outlined.Description, short(n.title)) { cb.onOpenNote(n.id) } }
-            "chats" -> items(chats.take(30), key = { "c-" + it.id }) { c -> LinkRow(Icons.Outlined.ChatBubbleOutline, short(c.title)) { cb.onOpenChat(c.id) } }
-        }
-    }
-}
-
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-private fun SourceChips(
-    hasPlan: Boolean, mails: Int, mailsMissing: Int, notes: Int, chats: Int, open: String?,
-    onPlan: () -> Unit, onToggle: (String) -> Unit
-) {
-    androidx.compose.foundation.layout.FlowRow(
-        Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        androidx.compose.material3.AssistChip(
-            onClick = onPlan,
-            label = { Text(stringResource(if (hasPlan) R.string.plan_title else R.string.plan_generate)) },
-            leadingIcon = { Icon(Icons.Default.AutoAwesome, null, Modifier.size(16.dp)) }
-        )
-        if (mails > 0) androidx.compose.material3.FilterChip(
-            selected = open == "mails", onClick = { onToggle("mails") },
-            label = { Text("✉️ $mails" + if (mailsMissing > 0) " · $mailsMissing ↓" else "") }
-        )
-        if (notes > 0) androidx.compose.material3.FilterChip(
-            selected = open == "notes", onClick = { onToggle("notes") },
-            label = { Text(stringResource(R.string.project_notes) + " · $notes") }
-        )
-        if (chats > 0) androidx.compose.material3.FilterChip(
-            selected = open == "chats", onClick = { onToggle("chats") },
-            label = { Text(stringResource(R.string.project_chats) + " · $chats") }
-        )
     }
 }
 

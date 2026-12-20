@@ -6,12 +6,19 @@ tasks and to-do lists. It reminds you, and keeps one up-to-date page per project
 
 ## Using it
 
-Projects live in the side menu, under **Projects**, like folders of chats.
+Projects live in the side menu, under **Projects**.
 
 1. Side menu → **Projects** → **+** → *New project by voice* (or type a name).
-2. Tap a project: it opens like a new chat. Instead of the template chips, the start screen shows the next
-   item, the open items, recent chats and notes. Say or type something in the input bar to start a project chat.
-   The chats of the open project are listed under it in the side menu.
+2. Tap a project: its **project screen** opens. At the top: name, short summary and progress
+   ("3 of 12 done"). Below, three tabs:
+   - **Tasks**: open tasks and appointments grouped by *Overdue*, *Today*, *Upcoming* and *No date*;
+     done items folded at the end. *Add task* and *Plan with AI* (the AI task plan) are at the top.
+   - **Chats**: every chat about the project, newest first, and *New chat*.
+   - **Files**: the **project page** (summary and description, also used by the AI), the assigned
+     **emails** (with *Download content*), the project's **notes**, and *Add*: emails from the mailbox,
+     an `.eml` file, an Outline export.
+   - ⋮ at the top: rename, export, archive, delete.
+   The bar at the bottom ("Ask or tell the project…") opens the project chat; the 🎤 starts recording.
 3. Tap 🎤 and say, for example: *"We're moving on 12 January. Book the van for the 10th at 9,
    call the landlord this week, and the packing list is boxes, tape, labels."*
    When the recording is transcribed it is **sent automatically** (Settings → Projects & reminders).
@@ -19,12 +26,11 @@ Projects live in the side menu, under **Projects**, like folders of chats.
    "Saved in …" and **Undo**. Regenerating, discarding or deleting a reply undoes its changes as well.
 5. Later: *"Move the van to 10:30"*, *"Tape is done"*, *"What do I have this week?"*
 
-In a project chat the title shows the project (tap it to get back to the start screen). The **+** button next to
-the input opens the chat menu (like the Claude app): camera, photos, files, recording, then the project actions
-(*Add entry*, *Import email*, project page, rename, export, archive, delete) and the chat settings (model, wiki).
-In the side menu each project is a folder: the arrow opens or closes its chats, and the *Projects* heading folds the
-whole section. A new normal chat shows a small **Today** box
-(up to three items) above the template chips, and the projects are offered as chips next to the templates.
+In a project chat the line under the title names the project (`🚚 Moving ›`): tap it to go to the project screen.
+Back from a chat opened on the project screen returns there. The **+** button next to the input opens the chat
+menu: camera, photos, files, recording, then *Open project*, *Add task*, *Task plan*, and the chat settings.
+A new normal chat shows a small **Today** box (up to three items) above the template chips, and the projects
+are offered as chips next to the templates.
 
 Side menu → **Today** shows appointments for today, what is due, what is still open from earlier,
 the next 7 days, and tasks without a date, across all projects. Tick items with the large checkboxes. A tap opens a
@@ -35,7 +41,7 @@ right away). Whatever is said there is saved in *Inbox*. It is not yet sorted in
 
 - **Share** a mail (or an `.eml` file) from a mail app to MiniiChat. A dialog asks for the project, offers
   *New project from this email* (the subject becomes the title) or *Normal chat* (the mail becomes the draft).
-- **Project → + → Import email** picks an `.eml` or text file directly.
+- **Project → Files → Import email** picks an `.eml` or text file directly.
 - The mail is saved as a note `✉️ <subject>` in the project folder (`type: email`), then sent in a new project
   chat with the instruction to add all tasks, appointments and deadlines and to update the project summary
   (the project description, at most 5 sentences). Changes show up in the usual change box with Undo.
