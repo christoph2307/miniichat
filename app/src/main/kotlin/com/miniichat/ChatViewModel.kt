@@ -417,6 +417,184 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- MCP connections: Outline, Kaneo and other servers ----------------------------------
+    // Company servers are often only reachable on the company Wi-Fi: syncing is started by hand
+    // ("Sync now"); servers can opt in to also sync when the app opens and they answer.
+
+    val connections = com.miniichat.mcp.Connections(app)
+    val mcpServers: StateFlow<List<com.miniichat.mcp.McpServerConfig>> = connections.servers
+    private val syncLock = kotlinx.coroutines.sync.Mutex()
+    private val _syncing = MutableStateFlow(false)
+    val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
+
+    /** One-shot: open this URL in the browser (OAuth sign-in). */
+    private val _browserRequest = MutableStateFlow<String?>(null)
+    val browserRequest: StateFlow<String?> = _browserRequest.asStateFlow()
+    fun consumeBrowserRequest() { _browserRequest.value = null }
+
+    init {
+        viewModelScope.launch {
+            connections.load()
+            wikiLoaded.await()
+            projectStore.load()
+            val auto = connections.servers.value.filter { it.enabled && it.autoSync && it.syncs && it.signedIn }
+            if (auto.isNotEmpty()) syncServers(auto.map { it.id }, quiet = true)
+        }
+    }
+
+    fun saveServer(s: com.miniichat.mcp.McpServerConfig) { viewModelScope.launch { connections.save(s) } }
+    fun deleteServer(id: String) { viewModelScope.launch { connections.delete(id) } }
+
+    fun testServer(id: String) {
+        viewModelScope.launch {
+            val r = connections.test(id)
+            showToast(r.fold({ t -> "✓ ${connections.server(id)?.name}: ${t.size} tools" }, { e -> describeMcpError(connections.server(id)?.name, e) }))
+        }
+    }
+
+    fun signInServer(id: String) {
+        viewModelScope.launch {
+            runCatching { connections.beginSignIn(id) }
+                .onSuccess { _browserRequest.value = it }
+                .onFailure { showToast(describeMcpError(connections.server(id)?.name, it)) }
+        }
+    }
+
+    /** miniichat://oauth/callback?code=…&state=… */
+    fun completeSignIn(uri: android.net.Uri) {
+        viewModelScope.launch {
+            runCatching { connections.completeSignIn(uri.getQueryParameter("code"), uri.getQueryParameter("state"), uri.getQueryParameter("error")) }
+                .onSuccess { s -> showToast("✓ ${s.name}"); connections.test(s.id) }
+                .onFailure { showToast(describeMcpError(null, it)) }
+        }
+    }
+
+    fun loadKaneoWorkspaces(id: String, onResult: (List<Pair<String, String>>) -> Unit) {
+        viewModelScope.launch {
+            runCatching { connections.kaneoWorkspaces(id) }
+                .onSuccess(onResult)
+                .onFailure { showToast(describeMcpError(connections.server(id)?.name, it)) }
+        }
+    }
+
+    /** "Sync now": all sync servers (Outline, Kaneo) or one. */
+    fun syncNow(serverId: String? = null) {
+        val ids = connections.servers.value.filter { it.enabled && it.syncs && (serverId == null || it.id == serverId) }.map { it.id }
+        if (ids.isEmpty()) { showToast(getApplication<Application>().getString(R.string.sync_no_servers)); return }
+        viewModelScope.launch { syncServers(ids, quiet = false) }
+    }
+
+    private suspend fun syncServers(ids: List<String>, quiet: Boolean) {
+        if (!syncLock.tryLock()) return
+        _syncing.value = true
+        try {
+            val lines = ids.mapNotNull { id -> connections.server(id)?.let { runSync(it, quiet) } }.filterNotNull()
+            if (lines.isNotEmpty()) showToast(lines.joinToString("\n"))
+        } finally { _syncing.value = false; syncLock.unlock() }
+    }
+
+    /** One server; returns the status line (null in quiet mode when nothing happened). */
+    private suspend fun runSync(s: com.miniichat.mcp.McpServerConfig, quiet: Boolean): String? {
+        val state = com.miniichat.mcp.sync.FileSyncState(connections.stateFile(s.id))
+        return try {
+            val conn = connections.connection(s)
+            val caller = com.miniichat.mcp.sync.ToolCaller { n, a -> conn.client.callOk(n, a) }
+            val report = when (s.kind) {
+                com.miniichat.mcp.McpKind.KANEO -> {
+                    val (r, local) = com.miniichat.mcp.sync.KaneoSync(caller, state, s.kaneoWorkspaceId)
+                        .sync(projectStore.projects.value, projectStore.items.value)
+                    local.save.forEach { projectStore.saveItem(it, "⇄ Kaneo: ${it.title}") }
+                    local.delete.forEach { projectStore.deleteItem(it, "⇄ Kaneo ✗ ${it.title}") }
+                    r
+                }
+                com.miniichat.mcp.McpKind.OUTLINE -> {
+                    val notes = wikiStore.notes.value
+                    val docs = projectStore.projects.value.filter { !it.archived }.flatMap { p ->
+                        listOfNotNull(notes.firstOrNull { it.id == p.id }?.let {
+                            com.miniichat.mcp.sync.OutlineDoc(p.id, p.id, "${p.icon} ${p.title}".trim(), it.body, true)
+                        }) + projectNotes(p, notes).map { n -> com.miniichat.mcp.sync.OutlineDoc(n.id, p.id, n.title, n.body, false) }
+                    }
+                    com.miniichat.mcp.sync.OutlineSync(caller, state, s.outlineCollection.ifBlank { "MiniiChat" }).sync(docs)
+                }
+                com.miniichat.mcp.McpKind.OTHER -> return null
+            }
+            val now = System.currentTimeMillis()
+            val line = "${s.name}: ${report.summary()}" + (report.errors.firstOrNull()?.let { " — $it" } ?: "")
+            connections.update(s.id) { it.copy(lastSync = now, lastReachable = now, lastStatus = line) }
+            if (quiet && report.changed == 0 && report.errors.isEmpty()) null else line
+        } catch (e: Exception) {
+            val line = describeMcpError(s.name, e)
+            connections.update(s.id) { it.copy(lastStatus = line) }
+            if (quiet && e is com.miniichat.mcp.McpUnreachable) null else line
+        } finally {
+            runCatching { state.save() }
+        }
+    }
+
+    fun describeMcpError(name: String?, e: Throwable): String {
+        val app = getApplication<Application>()
+        val who = name?.let { "$it: " } ?: ""
+        return who + when (e) {
+            is com.miniichat.mcp.McpUnreachable -> app.getString(R.string.mcp_unreachable)
+            is com.miniichat.mcp.McpAuthRequired -> app.getString(R.string.mcp_sign_in_needed) + " (" + (e.message ?: "") + ")"
+            else -> e.message ?: e.javaClass.simpleName
+        }
+    }
+
+    // ---- tools in chat ----
+
+    /** A tool call waiting for the user's OK (tools that change data). */
+    data class ToolApproval(
+        val server: String, val tool: String, val args: String, val destructive: Boolean,
+        val answer: kotlinx.coroutines.CompletableDeferred<Int>
+    )
+    private val _toolApproval = MutableStateFlow<ToolApproval?>(null)
+    val toolApproval: StateFlow<ToolApproval?> = _toolApproval.asStateFlow()
+    /** 0 = no, 1 = once, 2 = always for this tool. */
+    fun answerToolApproval(choice: Int) { _toolApproval.value?.answer?.complete(choice); _toolApproval.value = null }
+
+    private fun toolDefinitions(tools: List<com.miniichat.mcp.Connections.ChatTool>) =
+        kotlinx.serialization.json.buildJsonArray {
+            tools.forEach { t ->
+                add(kotlinx.serialization.json.buildJsonObject {
+                    put("type", kotlinx.serialization.json.JsonPrimitive("function"))
+                    put("function", kotlinx.serialization.json.buildJsonObject {
+                        put("name", kotlinx.serialization.json.JsonPrimitive(t.fnName))
+                        put("description", kotlinx.serialization.json.JsonPrimitive("[${t.server.name}] " +
+                            (t.tool.title?.let { "$it. " } ?: "") + t.tool.description.take(900)))
+                        val schema = t.tool.inputSchema.toMutableMap()
+                        schema.remove("\$schema")
+                        schema["type"] = kotlinx.serialization.json.JsonPrimitive("object")
+                        if (!schema.containsKey("properties")) schema["properties"] = kotlinx.serialization.json.JsonObject(emptyMap())
+                        put("parameters", kotlinx.serialization.json.JsonObject(schema))
+                    })
+                })
+            }
+        }
+
+    private suspend fun runChatTool(t: com.miniichat.mcp.Connections.ChatTool?, call: com.miniichat.api.ToolCall): Pair<String, String> {
+        if (t == null) return "Unknown tool ${call.name}" to "✗"
+        val args = runCatching {
+            kotlinx.serialization.json.Json.parseToJsonElement(call.arguments.ifBlank { "{}" }) as kotlinx.serialization.json.JsonObject
+        }.getOrElse { return "The arguments were not valid JSON: ${it.message}" to "✗" }
+        val server = connections.server(t.server.id) ?: t.server
+        if (!t.tool.readOnly && t.tool.name !in server.trustedTools) {
+            val d = kotlinx.coroutines.CompletableDeferred<Int>()
+            val pretty = args.entries.joinToString("\n") { (k, v) ->
+                "$k: " + ((v as? kotlinx.serialization.json.JsonPrimitive)?.content ?: v.toString()).take(300)
+            }
+            _toolApproval.value = ToolApproval(server.name, t.tool.title ?: t.tool.name, pretty, t.tool.destructive, d)
+            val choice = try { d.await() } finally { if (_toolApproval.value?.answer === d) _toolApproval.value = null }
+            if (choice == 0) return "The user declined this tool call. Do not try it again unless asked." to "⊘"
+            if (choice == 2) connections.update(server.id) { it.copy(trustedTools = (it.trustedTools + t.tool.name).distinct()) }
+        }
+        return try {
+            val r = connections.connection(server).client.callTool(t.tool.name, args)
+            ((if (r.isError) "Error: " else "") + r.text.ifBlank { "(no content)" }) to (if (r.isError) "✗" else "✓")
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) { describeMcpError(server.name, e) to "✗" }
+    }
+
     // ---- Email import ----------------------------------------------------------------------
 
     /** An email shared or opened from another app, waiting for the user to pick a project. */
@@ -1442,19 +1620,54 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
 
-                    client.chatStream(provider, current, model, historyForApi, temperature,
-                            onTemperatureRejected = { markNoTemperature(provider, model) })
-                        .collect { delta ->
-                            builder.append(delta)
-                            // 1) update in-memory overlay every token (no IO)
-                            _streamingOverlay.value = assistantId to builder.toString()
-                            // 2) throttled DataStore flush
-                            val now = System.currentTimeMillis()
-                            if (now - lastFlush >= flushIntervalMs) {
-                                appendAssistant(activeId, assistantId, builder.toString())
-                                lastFlush = now
+                    // tools of connected MCP servers (skipped quietly when none are set up or reachable)
+                    val chatTools = if (isLocal) emptyList() else runCatching { connections.chatTools(project != null) }.getOrDefault(emptyList())
+                    val toolDefs = toolDefinitions(chatTools).takeIf { chatTools.isNotEmpty() }
+                    if (chatTools.isNotEmpty()) {
+                        val names = chatTools.map { it.server.name }.distinct().joinToString(", ")
+                        historyForApi.add(if (historyForApi.firstOrNull()?.role == "system") 1 else 0, ChatMessage("system",
+                            "You can use tools of these connected servers: $names. Use them only when the request needs them; " +
+                            "the user is asked before anything is changed. After using tools, answer briefly in plain language."))
+                    }
+                    var round = 0
+                    while (true) {
+                        val roundStart = builder.length
+                        var calls: List<com.miniichat.api.ToolCall> = emptyList()
+                        client.chatEvents(provider, current, model, historyForApi, temperature, toolDefs,
+                                onTemperatureRejected = { markNoTemperature(provider, model) })
+                            .collect { ev ->
+                                when (ev) {
+                                    is com.miniichat.api.LlmEvent.Text -> {
+                                        builder.append(ev.text)
+                                        // 1) update in-memory overlay every token (no IO)
+                                        _streamingOverlay.value = assistantId to builder.toString()
+                                        // 2) throttled DataStore flush
+                                        val now = System.currentTimeMillis()
+                                        if (now - lastFlush >= flushIntervalMs) {
+                                            appendAssistant(activeId, assistantId, builder.toString())
+                                            lastFlush = now
+                                        }
+                                    }
+                                    is com.miniichat.api.LlmEvent.ToolCalls -> calls = ev.calls
+                                }
                             }
+                        if (calls.isEmpty() || chatTools.isEmpty()) break
+                        if (round >= 6) { builder.append("\n\n_(stopped after 6 tool rounds)_"); break }
+                        round++
+                        historyForApi.add(ChatMessage("assistant", builder.substring(roundStart), toolCalls = calls))
+                        for (c in calls) {
+                            val t = chatTools.firstOrNull { it.fnName == c.name }
+                            if (builder.isNotEmpty() && !builder.endsWith("\n\n")) builder.append(if (builder.endsWith("\n")) "\n" else "\n\n")
+                            builder.append("_🔧 ${t?.server?.name ?: "?"} · ${t?.tool?.title ?: c.name.substringAfter("__")} …_")
+                            _streamingOverlay.value = assistantId to builder.toString()
+                            val (result, mark) = runChatTool(t, c)
+                            builder.setLength(builder.length - 2)   // "…_"
+                            builder.append("${mark}_\n\n")
+                            _streamingOverlay.value = assistantId to builder.toString()
+                            historyForApi.add(ChatMessage("tool", result.take(12_000), toolCallId = c.id))
                         }
+                        appendAssistant(activeId, assistantId, builder.toString())
+                    }
                     finished = true
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     // Stop pressed: keep what was generated, never re-send anything

@@ -53,9 +53,22 @@ data class ChatPart(
 data class ChatMessage(
     val role: String,
     val content: String,
-    val parts: List<ChatPart>? = null
+    val parts: List<ChatPart>? = null,
+    /** Assistant turn that asked for tools (OpenAI "tool_calls"). */
+    val toolCalls: List<ToolCall>? = null,
+    /** role "tool": answer to this call id. */
+    val toolCallId: String? = null
 ) {
     fun isMultipart(): Boolean = !parts.isNullOrEmpty()
+}
+
+/** A function call requested by the model; [arguments] is the raw JSON string. */
+data class ToolCall(val id: String, val name: String, val arguments: String)
+
+/** What a streamed answer can contain: text, or (at the end) the tools the model wants to call. */
+sealed interface LlmEvent {
+    data class Text(val text: String) : LlmEvent
+    data class ToolCalls(val calls: List<ToolCall>) : LlmEvent
 }
 
 @Serializable
@@ -114,12 +127,22 @@ class LlmClient {
         modelId: String,
         messages: List<ChatMessage>,
         stream: Boolean,
-        temperature: Float?
+        temperature: Float?,
+        tools: kotlinx.serialization.json.JsonArray? = null
     ): String {
         val msgsJson = kotlinx.serialization.json.buildJsonArray {
             for (m in messages) {
                 add(kotlinx.serialization.json.buildJsonObject {
                     put("role", m.role)
+                    m.toolCallId?.let { put("tool_call_id", it) }
+                    m.toolCalls?.takeIf { it.isNotEmpty() }?.let { calls ->
+                        put("tool_calls", kotlinx.serialization.json.buildJsonArray {
+                            calls.forEach { c -> add(buildJsonObject {
+                                put("id", c.id); put("type", "function")
+                                put("function", buildJsonObject { put("name", c.name); put("arguments", c.arguments.ifBlank { "{}" }) })
+                            }) }
+                        })
+                    }
                     if (m.isMultipart()) {
                         put("content", kotlinx.serialization.json.buildJsonArray {
                             for (part in m.parts!!) {
@@ -137,6 +160,7 @@ class LlmClient {
             put("stream", stream)
             if (temperature != null) put("temperature", temperature)
             put("messages", msgsJson)
+            if (!tools.isNullOrEmpty()) put("tools", tools)
             for ((k, v) in provider.extraBody) {
                 if (k.isBlank()) continue
                 if (k == "temperature" && temperature == null) continue
@@ -203,20 +227,43 @@ class LlmClient {
         temperature: Float? = null,
         onTemperatureRejected: () -> Unit = {}
     ): Flow<String> = flow {
+        chatEvents(provider, settings, modelId, messages, temperature, null, onTemperatureRejected).collect { e ->
+            if (e is LlmEvent.Text) emit(e.text)
+        }
+    }
+
+    /**
+     * Like [chatStream], with optional OpenAI-style [tools]. Text arrives as [LlmEvent.Text]; if the model
+     * asks for tools, one [LlmEvent.ToolCalls] comes at the end. Servers/models that refuse the tools
+     * parameter get the request again without it ([onToolsRejected]).
+     */
+    fun chatEvents(
+        provider: ProviderConfig,
+        settings: AppSettings,
+        modelId: String,
+        messages: List<ChatMessage>,
+        temperature: Float? = null,
+        tools: kotlinx.serialization.json.JsonArray? = null,
+        onTemperatureRejected: () -> Unit = {},
+        onToolsRejected: () -> Unit = {}
+    ): Flow<LlmEvent> = flow {
         if (com.miniichat.llm.LocalLlm.isLocalProvider(provider)) {
-            com.miniichat.llm.LocalLlm.chat(modelId, messages, temperature, settings).collect { emit(it) }
+            com.miniichat.llm.LocalLlm.chat(modelId, messages.filter { it.role != "tool" && it.toolCalls == null }, temperature, settings)
+                .collect { emit(LlmEvent.Text(it)) }
             return@flow
         }
         var temp = temperature
+        var toolList = tools?.takeIf { it.isNotEmpty() }
         while (true) {
             val bodyText = buildRequestBody(
                 provider = provider,
                 modelId = modelId,
                 messages = messages,
                 stream = settings.stream,
-                temperature = temp
+                temperature = temp,
+                tools = toolList
             )
-            var retryWithoutTemperature = false
+            var retry = false
             client.preparePost(chatEndpoint(provider.baseUrl)) {
                 contentType(ContentType.Application.Json)
                 headers {
@@ -234,11 +281,16 @@ class LlmClient {
                 if (!response.status.isSuccess()) {
                     val errBody = runCatching { response.bodyAsText() }.getOrDefault("")
                     if (temp != null && ModelCaps.isTemperatureRejection(response.status.value, errBody)) {
-                        retryWithoutTemperature = true
+                        retry = true; temp = null; onTemperatureRejected()
+                        return@execute
+                    }
+                    if (toolList != null && response.status.value in 400..422 && errBody.contains("tool", ignoreCase = true)) {
+                        retry = true; toolList = null; onToolsRejected()
                         return@execute
                     }
                     throw RuntimeException("HTTP ${response.status.value}: ${errBody.take(500)}")
                 }
+                val calls = ToolCallCollector()
                 if (settings.stream) {
                     val channel: ByteReadChannel = response.bodyAsChannel()
                     while (true) {
@@ -248,24 +300,47 @@ class LlmClient {
                         val payload = line.removePrefix("data:").trim()
                         if (payload == "[DONE]") break
                         if (payload.isEmpty()) continue
-                        val chunk = runCatching {
-                            json.decodeFromString(ChatChunk.serializer(), payload)
-                        }.getOrNull() ?: continue
-                        val delta = chunk.choices.firstOrNull()?.delta?.content
-                        if (!delta.isNullOrEmpty()) emit(delta)
+                        val obj = runCatching { json.parseToJsonElement(payload) as JsonObject }.getOrNull() ?: continue
+                        val choice = (obj["choices"] as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? JsonObject ?: continue
+                        val delta = choice["delta"] as? JsonObject ?: choice["message"] as? JsonObject ?: continue
+                        val text = (delta["content"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                        if (!text.isNullOrEmpty()) emit(LlmEvent.Text(text))
+                        (delta["tool_calls"] as? kotlinx.serialization.json.JsonArray)?.let { calls.add(it) }
                     }
                 } else {
-                    val text = response.bodyAsText()
-                    val parsed = runCatching {
-                        json.decodeFromString(ChatResponse.serializer(), text)
-                    }.getOrNull()
-                    val content = parsed?.choices?.firstOrNull()?.message?.content
-                    if (!content.isNullOrEmpty()) emit(content)
+                    val obj = runCatching { json.parseToJsonElement(response.bodyAsText()) as JsonObject }.getOrNull()
+                    val msg = ((obj?.get("choices") as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? JsonObject)
+                        ?.get("message") as? JsonObject
+                    val text = (msg?.get("content") as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    if (!text.isNullOrEmpty()) emit(LlmEvent.Text(text))
+                    (msg?.get("tool_calls") as? kotlinx.serialization.json.JsonArray)?.let { calls.add(it) }
                 }
+                val done = calls.result()
+                if (done.isNotEmpty()) emit(LlmEvent.ToolCalls(done))
             }
-            if (!retryWithoutTemperature) break
-            temp = null
-            onTemperatureRejected()
+            if (!retry) break
         }
+    }
+}
+
+/** Joins streamed tool-call fragments (by index) into complete calls. */
+internal class ToolCallCollector {
+    private class Acc(var id: String = "", var name: String = "", val args: StringBuilder = StringBuilder())
+    private val byIndex = sortedMapOf<Int, Acc>()
+
+    fun add(arr: kotlinx.serialization.json.JsonArray) {
+        arr.forEachIndexed { pos, e ->
+            val o = e as? JsonObject ?: return@forEachIndexed
+            val idx = (o["index"] as? JsonPrimitive)?.content?.toIntOrNull() ?: pos
+            val acc = byIndex.getOrPut(idx) { Acc() }
+            (o["id"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() && it != "null" }?.let { acc.id = it }
+            val f = o["function"] as? JsonObject ?: return@forEachIndexed
+            (f["name"] as? JsonPrimitive)?.content?.takeIf { it != "null" }?.let { if (acc.name.isEmpty()) acc.name = it else if (!acc.name.endsWith(it)) acc.name += it }
+            (f["arguments"] as? JsonPrimitive)?.content?.takeIf { it != "null" }?.let { acc.args.append(it) }
+        }
+    }
+
+    fun result(): List<ToolCall> = byIndex.entries.filter { it.value.name.isNotBlank() }.map { (i, a) ->
+        ToolCall(a.id.ifBlank { "call_$i" }, a.name, a.args.toString())
     }
 }

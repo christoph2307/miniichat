@@ -64,7 +64,10 @@ class MainActivity : ComponentActivity() {
                 else if (!text.isNullOrBlank()) vm.receiveEmailText(subject, text)
                 intent.action = null
             }
-            android.content.Intent.ACTION_VIEW -> intent.data?.let { vm.receiveEmailUri(it); intent.action = null }
+            android.content.Intent.ACTION_VIEW -> intent.data?.let {
+                if (it.scheme == "miniichat" && it.host == "oauth") vm.completeSignIn(it) else vm.receiveEmailUri(it)
+                intent.action = null
+            }
         }
     }
 

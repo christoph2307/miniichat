@@ -1,0 +1,115 @@
+package com.miniichat.mcp
+
+import kotlinx.serialization.Serializable
+
+enum class McpKind { OUTLINE, KANEO, OTHER }
+
+enum class McpAuthType { NONE, BEARER, HEADER, OAUTH }
+
+/** Which chats may use the server's tools. */
+enum class ChatScope { OFF, PROJECTS, ALL }
+
+/**
+ * One MCP server. Company servers are often only reachable on the company Wi-Fi, so nothing runs in the
+ * background by default: syncing is started by hand ([autoSync] is off unless switched on).
+ */
+@Serializable
+data class McpServerConfig(
+    val id: String,
+    val name: String,
+    val kind: McpKind = McpKind.OTHER,
+    /** The MCP endpoint, e.g. https://outline.example.com/mcp or https://kaneo.example.com/api/mcp */
+    val url: String,
+    val auth: McpAuthType = McpAuthType.BEARER,
+    /** Bearer token / API key, or the header value for [McpAuthType.HEADER]. */
+    val token: String = "",
+    val headerName: String = "",
+    val enabled: Boolean = true,
+    val chatScope: ChatScope = ChatScope.OFF,
+    /** Also sync when the app opens and the server answers (off: only "Sync now"). */
+    val autoSync: Boolean = false,
+    // OAuth (filled by the sign-in)
+    val oauthClientId: String = "",
+    val oauthClientSecret: String = "",
+    val oauthTokenEndpoint: String = "",
+    val oauthResource: String = "",
+    val oauthAccessToken: String = "",
+    val oauthRefreshToken: String = "",
+    val oauthExpiresAt: Long = 0L,
+    // Outline
+    val outlineCollection: String = "MiniiChat",
+    // Kaneo
+    val kaneoWorkspaceId: String = "",
+    val kaneoWorkspaceName: String = "",
+    // status
+    val lastSync: Long = 0L,
+    val lastStatus: String = "",
+    val lastReachable: Long = 0L,
+    /** Tools the user allowed to run without asking ("always allow"). */
+    val trustedTools: List<String> = emptyList(),
+    /** Cached tool list (names + descriptions + schema JSON), refreshed on test / when reachable. */
+    val toolCache: String = ""
+) {
+    val signedIn: Boolean get() = when (auth) {
+        McpAuthType.NONE -> true
+        McpAuthType.BEARER, McpAuthType.HEADER -> token.isNotBlank()
+        McpAuthType.OAUTH -> oauthAccessToken.isNotBlank()
+    }
+
+    /** Sync targets (Outline / Kaneo); "other" servers are only used as chat tools. */
+    val syncs: Boolean get() = kind != McpKind.OTHER
+
+    /** Prefix for tool names in chat requests ("kaneo__create_task"). */
+    val toolPrefix: String get() = name.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "mcp" }.take(20)
+
+    companion object {
+        /** Default MCP path when the user only enters the server address. */
+        fun endpointFor(kind: McpKind, base: String): String {
+            val b = base.trim().trimEnd('/').let { if (it.startsWith("http")) it else "https://$it" }
+            return when (kind) {
+                McpKind.OUTLINE -> if (b.endsWith("/mcp")) b else "$b/mcp"
+                McpKind.KANEO -> when {
+                    b.endsWith("/api/mcp") -> b
+                    b.endsWith("/api") -> "$b/mcp"
+                    else -> "$b/api/mcp"
+                }
+                McpKind.OTHER -> b
+            }
+        }
+    }
+}
+
+/** A connected client for one server: adds auth headers and refreshes OAuth tokens when they expire. */
+class McpConnection(
+    initial: McpServerConfig,
+    private val http: McpHttp,
+    /** Persists refreshed tokens. */
+    private val onConfigChanged: suspend (McpServerConfig) -> Unit = {},
+    private val now: () -> Long = System::currentTimeMillis
+) {
+    var config: McpServerConfig = initial
+        private set
+
+    val client = McpClient(config.url, http, authHeaders = { headers() })
+
+    private suspend fun headers(): Map<String, String> {
+        val c = config
+        return when (c.auth) {
+            McpAuthType.NONE -> emptyMap()
+            McpAuthType.BEARER -> if (c.token.isBlank()) emptyMap() else mapOf("Authorization" to "Bearer ${c.token.trim()}")
+            McpAuthType.HEADER -> if (c.headerName.isBlank()) emptyMap() else mapOf(c.headerName.trim() to c.token.trim())
+            McpAuthType.OAUTH -> {
+                if (c.oauthAccessToken.isBlank()) throw McpAuthRequired(null, "Not signed in")
+                val expired = c.oauthExpiresAt in 1 until now() + 60_000
+                if (expired && c.oauthRefreshToken.isNotBlank() && c.oauthTokenEndpoint.isNotBlank()) {
+                    val t = McpOAuth.refresh(http, c.oauthTokenEndpoint, c.oauthClientId, c.oauthRefreshToken,
+                        c.oauthResource.ifBlank { c.url }, now())
+                    config = c.copy(oauthAccessToken = t.accessToken, oauthRefreshToken = t.refreshToken ?: c.oauthRefreshToken,
+                        oauthExpiresAt = t.expiresAt)
+                    onConfigChanged(config)
+                } else if (expired) throw McpAuthRequired(null, "Sign-in expired")
+                mapOf("Authorization" to "Bearer ${config.oauthAccessToken}")
+            }
+        }
+    }
+}
