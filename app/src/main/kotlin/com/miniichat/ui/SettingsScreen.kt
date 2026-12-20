@@ -69,6 +69,7 @@ fun SettingsScreen(
     onOpenAssistants: () -> Unit,
     onOpenSpeech: () -> Unit = {},
     onOpenExportTargets: () -> Unit = {},
+    onOpenConnections: () -> Unit = {},
     onOpenTemplates: () -> Unit = {},
     onOpenVocabulary: () -> Unit = {},
     onOpenLocalModels: () -> Unit = {},
@@ -289,6 +290,23 @@ fun SettingsScreen(
             }
 
             // Projects & reminders
+            // Connections: Outline, Kaneo and other MCP servers
+            SectionHeader(stringResource(R.string.connections_title))
+            SectionCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenConnections).padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.connections_title), style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.connections_settings_hint), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
             SectionHeader(stringResource(R.string.section_projects))
             SectionCard {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {

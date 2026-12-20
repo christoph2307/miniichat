@@ -36,7 +36,7 @@ import com.miniichat.data.ProviderConfig
 import kotlinx.coroutines.launch
 
 private enum class Screen { Chat, Settings, Providers, ProviderEdit, Assistants, Speech, Wiki, Note, Export, ExportTargets,
-    Templates, Vocabulary, LocalModels, Today }
+    Templates, Vocabulary, LocalModels, Today, Connections }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -147,6 +147,19 @@ fun AppRoot(vm: ChatViewModel) {
     val projectItems by vm.projectItems.collectAsState()
     val openProjectRequest by vm.openProject.collectAsState()
     val pendingEmail by vm.pendingEmail.collectAsState()
+    val mcpServers by vm.mcpServers.collectAsState()
+    val syncing by vm.syncing.collectAsState()
+    val toolApproval by vm.toolApproval.collectAsState()
+    val browserRequest by vm.browserRequest.collectAsState()
+    val appCtx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(browserRequest) {
+        browserRequest?.let { url ->
+            vm.consumeBrowserRequest()
+            runCatching { appCtx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                .onFailure { vm.showToast(it.message ?: "No browser") }
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Connections) { screen = Screen.Settings }
     var emailTargetProject by rememberSaveable { mutableStateOf<String?>(null) }
     val emailPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
@@ -362,6 +375,8 @@ fun AppRoot(vm: ChatViewModel) {
                             onDelete = { deletingProject = activeProject }
                         ),
                         todayEntries = remember(projectItems, projects) { todayEntries(projectItems, projects) },
+                        onSyncNow = if (mcpServers.any { it.syncs && it.enabled }) ({ vm.syncNow() }) else null,
+                        syncing = syncing,
                         chipProjects = remember(projects) { projects.filter { !it.archived } },
                         recordRequest = recordRequest,
                         onRecordRequestHandled = { vm.consumeRecordRequest() }
@@ -379,6 +394,7 @@ fun AppRoot(vm: ChatViewModel) {
                     onOpenAssistants = { screen = Screen.Assistants },
                     onOpenSpeech = { screen = Screen.Speech },
                     onOpenExportTargets = { exportTargetsReturn = Screen.Settings; screen = Screen.ExportTargets },
+                    onOpenConnections = { screen = Screen.Connections },
                     onOpenTemplates = { openSub(Screen.Templates, Screen.Settings) },
                     onOpenVocabulary = { openSub(Screen.Vocabulary, Screen.Settings) },
                     onOpenLocalModels = { openSub(Screen.LocalModels, Screen.Settings) },
@@ -505,6 +521,21 @@ fun AppRoot(vm: ChatViewModel) {
                     onOpenTargets = { exportTargetsReturn = Screen.Export; screen = Screen.ExportTargets }
                 )
             }
+            Screen.Connections -> {
+                ConnectionsScreen(
+                    servers = mcpServers,
+                    syncing = syncing,
+                    actions = ConnectionActions(
+                        onSave = { vm.saveServer(it) },
+                        onDelete = { vm.deleteServer(it) },
+                        onTest = { vm.testServer(it) },
+                        onSignIn = { vm.signInServer(it) },
+                        onSync = { vm.syncNow(it) },
+                        onLoadWorkspaces = { id, cb -> vm.loadKaneoWorkspaces(id, cb) }
+                    ),
+                    onBack = { screen = Screen.Settings }
+                )
+            }
             Screen.ExportTargets -> {
                 ExportTargetsScreen(store = vm.exportConfig, onBack = { screen = exportTargetsReturn })
             }
@@ -601,6 +632,10 @@ fun AppRoot(vm: ChatViewModel) {
             title = { Text(stringResource(R.string.delete)) },
             text = { Text(stringResource(R.string.project_delete_confirm, p.title)) }
         )
+    }
+
+    toolApproval?.let { a ->
+        ToolApprovalDialog(a.server, a.tool, a.args, a.destructive) { vm.answerToolApproval(it) }
     }
 
     pendingEmail?.let { email ->

@@ -43,6 +43,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.MiniiChat">
             <intent-filter>
@@ -55,6 +56,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="message/rfc822" />
                 <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- OAuth sign-in of MCP servers (Kaneo, …) returns here -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="miniichat" android:host="oauth" />
             </intent-filter>
             <!-- open an .eml file -->
             <intent-filter>

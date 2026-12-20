@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Description
@@ -148,7 +149,10 @@ fun ChatScreen(
     todayEntries: List<com.miniichat.projects.Agenda.Entry> = emptyList(),
     chipProjects: List<com.miniichat.projects.Project> = emptyList(),
     recordRequest: Boolean = false,
-    onRecordRequestHandled: () -> Unit = {}
+    onRecordRequestHandled: () -> Unit = {},
+    /** Set when Outline / Kaneo are connected: manual sync from the + menu. */
+    onSyncNow: (() -> Unit)? = null,
+    syncing: Boolean = false
 ) {
     val isProjectChat = projectLabel != null
     // Text lives in the ViewModel draft (persisted); a local mirror keeps typing smooth.
@@ -206,7 +210,9 @@ fun ChatScreen(
             if (!isProjectChat) ChatMenuEntry(Icons.AutoMirrored.Filled.NoteAdd, stringResource(R.string.menu_template),
                 template?.let { "${it.icon} ${it.name}" } ?: stringResource(R.string.template_none), onClick = onPickTemplate) else null,
             ChatMenuEntry(Icons.Default.AutoAwesome, stringResource(R.string.menu_model), modelLabel, onClick = onPickModel),
-            ChatMenuEntry(Icons.AutoMirrored.Filled.MenuBook, stringResource(R.string.wiki), onClick = onOpenWiki)
+            ChatMenuEntry(Icons.AutoMirrored.Filled.MenuBook, stringResource(R.string.wiki), onClick = onOpenWiki),
+            onSyncNow?.let { ChatMenuEntry(Icons.Default.Sync, stringResource(R.string.sync_now),
+                if (syncing) stringResource(R.string.sync_running) else stringResource(R.string.sync_targets), onClick = it) }
         ))
         val projectSection = if (!isProjectChat) null else ChatMenuSection(
             projectOverview?.project?.let { "${it.icon} ${it.title}" } ?: projectLabel,

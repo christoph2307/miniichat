@@ -72,6 +72,12 @@ attachments and all project actions are in the **+** menu next to the input (a b
 Project folders in the side menu open and close, and the project start screen is tidier (summary on top, no duplicate
 "next" card, smaller rows).
 
+**1.15.0 – Connections (MCP):** Outline, Kaneo and other MCP servers in *Settings → Connections*. Projects sync with
+**Kaneo** both ways (tasks out, ticked-off and new Kaneo tasks back) and project pages + notes go to **Outline**. Sync is
+manual by default (*Sync now*, also in the + menu), because company servers are often only reachable on the company
+Wi-Fi; nothing is lost while offline. Other MCP servers offer their tools to the chat model, with a confirmation before
+anything is changed. See [docs/CONNECTIONS.md](docs/CONNECTIONS.md).
+
 **In-app update (1.10.0):** every push to `dictaphone-whisper` publishes the GitHub release `v<versionName>`
 with the signed release APKs (CI step *Publish app release for in-app update*). The app checks this repository's
 releases at most once a day (Settings → About, can be switched off), downloads the APK for the phone's CPU and opens
