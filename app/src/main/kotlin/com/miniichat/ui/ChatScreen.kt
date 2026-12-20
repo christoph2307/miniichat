@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Archive
@@ -224,6 +225,7 @@ fun ChatScreen(
                 ChatMenuEntry(Icons.Default.AutoAwesome, stringResource(R.string.plan_title), onClick = projectCallbacks.onOpenPlan),
                 ChatMenuEntry(Icons.Default.Inbox, stringResource(R.string.mail_title), onClick = projectCallbacks.onOpenMail),
                 ChatMenuEntry(Icons.Default.Email, stringResource(R.string.email_import_menu), onClick = projectCallbacks.onImportEmail),
+                ChatMenuEntry(Icons.Default.Unarchive, stringResource(R.string.outline_import_menu), onClick = projectCallbacks.onImportOutline),
                 ChatMenuEntry(Icons.Default.Description, stringResource(R.string.project_page), onClick = projectCallbacks.onOpenPage),
                 ChatMenuEntry(Icons.Default.Edit, stringResource(R.string.rename), onClick = projectCallbacks.onRename),
                 ChatMenuEntry(Icons.Default.IosShare, stringResource(R.string.project_export), onClick = projectCallbacks.onExport),

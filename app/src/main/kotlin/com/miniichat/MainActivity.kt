@@ -60,12 +60,15 @@ class MainActivity : ComponentActivity() {
                 else intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM) as? android.net.Uri
                 val text = intent.getCharSequenceExtra(android.content.Intent.EXTRA_TEXT)?.toString()
                 val subject = intent.getStringExtra(android.content.Intent.EXTRA_SUBJECT)
-                if (stream != null) vm.receiveEmailUri(stream, fallbackSubject = subject, fallbackText = text)
+                if (stream != null && vm.isBundleUri(stream)) vm.receiveBundleUri(stream)
+                else if (stream != null) vm.receiveEmailUri(stream, fallbackSubject = subject, fallbackText = text)
                 else if (!text.isNullOrBlank()) vm.receiveEmailText(subject, text)
                 intent.action = null
             }
             android.content.Intent.ACTION_VIEW -> intent.data?.let {
-                if (it.scheme == "miniichat" && it.host == "oauth") vm.completeSignIn(it) else vm.receiveEmailUri(it)
+                if (it.scheme == "miniichat" && it.host == "oauth") vm.completeSignIn(it)
+                else if (vm.isBundleUri(it)) vm.receiveBundleUri(it)
+                else vm.receiveEmailUri(it)
                 intent.action = null
             }
         }

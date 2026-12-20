@@ -2188,6 +2188,92 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- Outline export (TextBundle zip / .textpack) → wiki or project notes ----------------------
+
+    private val _pendingBundle = MutableStateFlow<android.net.Uri?>(null)
+    /** A zip / textpack shared or opened from another app, waiting for "into which project?". */
+    val pendingBundle: StateFlow<android.net.Uri?> = _pendingBundle.asStateFlow()
+    fun receiveBundleUri(uri: android.net.Uri) { _pendingBundle.value = uri }
+    fun dismissBundle() { _pendingBundle.value = null }
+
+    fun displayName(uri: android.net.Uri): String? = runCatching {
+        getApplication<Application>().contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
+
+    /** True for files that look like an Outline export (zip, textpack, textbundle). */
+    fun isBundleUri(uri: android.net.Uri): Boolean {
+        val type = getApplication<Application>().contentResolver.getType(uri).orEmpty()
+        val name = displayName(uri).orEmpty().lowercase()
+        return type.contains("zip") || name.endsWith(".zip") || name.endsWith(".textpack") || name.endsWith(".textbundle")
+    }
+
+    /**
+     * Import an Outline export: every document becomes a wiki note (in the project's folder when
+     * [projectId] is set, so it is part of the project's AI context), attachments become wiki files,
+     * links between the documents become wiki links. Importing the same export again updates the notes.
+     */
+    fun importOutline(uri: android.net.Uri, projectId: String?) {
+        _pendingBundle.value = null
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            try {
+                wikiLoaded.await()
+                val fileName = displayName(uri) ?: "Outline"
+                val entries = withContext(Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.use { com.miniichat.importer.TextBundleImport.entries(it) }
+                } ?: throw java.io.IOException("Cannot read the file")
+                val docs = com.miniichat.importer.TextBundleImport.documents(entries, fileName.substringBeforeLast('.'))
+                if (docs.isEmpty()) { showToast(app.getString(R.string.outline_import_none)); return@launch }
+                val p = projectId?.let { projectStore.project(it) }
+                val base = p?.folder ?: "Outline"
+                val bySource = wikiStore.notes.value.mapNotNull { n -> n.extra["outline"]?.let { it to n } }.toMap()
+
+                // titles first, so links between the documents can be written
+                val reserved = mutableSetOf<String>()
+                val planned = docs.map { d ->
+                    val key = d.sourceUrl ?: ("bundle:" + d.bundlePath)
+                    val old = bySource[key]
+                    var title = old?.title ?: wikiStore.uniqueTitle(d.title)
+                    var i = 2
+                    while (old == null && com.miniichat.wiki.WikiIndex.key(title) in reserved) title = wikiStore.uniqueTitle("${d.title} ${i++}")
+                    reserved += com.miniichat.wiki.WikiIndex.key(title)
+                    Triple(d, old, title) to key
+                }
+                val titles = planned.associate { (t, _) -> t.first.bundlePath to t.third }
+                var created = 0; var updated = 0; var files = 0
+                for ((t, key) in planned) {
+                    val (d, old, title) = t
+                    val names = d.assets.mapValues { (k, v) ->
+                        files++
+                        wikiStore.addAsset(java.io.ByteArrayInputStream(v), k.substringAfterLast('/'))
+                    }
+                    val body = com.miniichat.importer.TextBundleImport.convert(d, names) { titles[it] }
+                    val folder = listOf(base, d.folder).filter { it.isNotBlank() }.joinToString("/")
+                    val extra = buildMap {
+                        put("outline", key)
+                        p?.let { put(com.miniichat.projects.ProjectHub.PROJECT_KEY, it.id) }
+                    }
+                    if (old != null) {
+                        wikiStore.save(old.copy(body = body, folder = folder, extra = old.extra + extra, updated = System.currentTimeMillis()))
+                        updated++
+                    } else {
+                        wikiStore.save(WikiNote(id = WikiStore.newId(), title = title, folder = folder, tags = listOf("outline"),
+                            source = "outline", extra = extra, body = body))
+                        created++
+                    }
+                }
+                p?.let { projectStore.appendLog(it.id, listOf("Outline import: $created new, $updated updated pages")) }
+                showToast(app.getString(R.string.outline_import_done, created, updated, files))
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: com.miniichat.importer.TextBundleImport.TooLarge) {
+                showToast(app.getString(R.string.outline_import_too_large))
+            } catch (e: Exception) {
+                showToast(app.getString(R.string.outline_import_failed) + ": " + (e.message ?: e.javaClass.simpleName))
+            }
+        }
+    }
+
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         viewModelScope.launch { settingsRepo.update(transform) }
     }
