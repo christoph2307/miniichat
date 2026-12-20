@@ -417,6 +417,111 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- Email import ----------------------------------------------------------------------
+
+    /** An email shared or opened from another app, waiting for the user to pick a project. */
+    private val _pendingEmail = MutableStateFlow<com.miniichat.email.Email?>(null)
+    val pendingEmail: StateFlow<com.miniichat.email.Email?> = _pendingEmail.asStateFlow()
+    fun clearPendingEmail() { _pendingEmail.value = null }
+
+    private suspend fun readEmail(uri: android.net.Uri, fallbackSubject: String? = null, fallbackText: String? = null): com.miniichat.email.Email? =
+        withContext(Dispatchers.IO) {
+            val bytes = runCatching {
+                getApplication<Application>().contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }.getOrNull()
+            bytes?.let { com.miniichat.email.EmailParser.parse(it) }
+                ?: fallbackText?.takeIf { it.isNotBlank() }?.let { com.miniichat.email.EmailParser.fromShared(fallbackSubject, it) }
+                ?: bytes?.takeIf { it.isNotEmpty() }?.let { com.miniichat.email.EmailParser.fromShared(fallbackSubject, String(it, Charsets.UTF_8)) }
+        }
+
+    /** Shared .eml file (or a mail app's attachment): ask which project it belongs to. */
+    fun receiveEmailUri(uri: android.net.Uri, fallbackSubject: String? = null, fallbackText: String? = null) {
+        viewModelScope.launch {
+            val email = readEmail(uri, fallbackSubject, fallbackText)
+            if (email == null) showToast(getApplication<Application>().getString(R.string.email_import_failed))
+            else _pendingEmail.value = email
+        }
+    }
+
+    /** Mail text shared as plain text. */
+    fun receiveEmailText(subject: String?, text: String) {
+        _pendingEmail.value = com.miniichat.email.EmailParser.fromShared(subject, text)
+    }
+
+    /** "Import email" from a project's menu: the project is already known. */
+    fun importEmailUri(uri: android.net.Uri, projectId: String) {
+        viewModelScope.launch {
+            val email = readEmail(uri)
+            if (email == null) showToast(getApplication<Application>().getString(R.string.email_import_failed))
+            else importEmail(projectId, email)
+        }
+    }
+
+    /**
+     * Save the email as a note in the project's folder, then hand it to the project chat so the model
+     * adds its tasks and appointments and updates the project summary.
+     */
+    fun importEmail(projectId: String, email: com.miniichat.email.Email) {
+        _pendingEmail.value = null
+        viewModelScope.launch {
+            val p = projectStore.project(projectId) ?: return@launch
+            val subject = email.subject.ifBlank { "Email" }
+            val header = buildString {
+                if (email.from.isNotBlank()) append("**From:** ${email.from}  \n")
+                if (email.to.isNotBlank()) append("**To:** ${email.to}  \n")
+                if (email.date.isNotBlank()) append("**Date:** ${email.date}  \n")
+                if (email.attachments.isNotEmpty()) append("**Attachments:** ${email.attachments.joinToString(", ")}  \n")
+            }
+            val note = runCatching {
+                wikiStore.save(WikiNote(
+                    id = WikiStore.newId(),
+                    title = wikiStore.uniqueTitle(WikiNote.sanitizeTitle("✉️ $subject")),
+                    folder = p.folder,
+                    tags = listOf("email"),
+                    source = "email",
+                    extra = mapOf(com.miniichat.projects.ProjectHub.PROJECT_KEY to p.id, "type" to "email"),
+                    body = (header + "\n" + email.body.trim()).trim()
+                ))
+            }.getOrNull()
+            note?.let { projectStore.appendLog(p.id, listOf("Email imported: [[${it.title}]]")) }
+
+            // a fresh chat in the project, so the import has its own thread
+            val id = newId()
+            store.upsert(Conversation(id = id, title = "✉️ ${subject.take(60)}", projectId = p.id, templateId = ""))
+            _activeId.value = id
+            conversations.first { list -> list.any { it.id == id } }
+            val app = getApplication<Application>()
+            val text = buildString {
+                append(app.getString(R.string.email_import_message)).append("\n\n")
+                append(email.asText(8000)).append("\n\n")
+                note?.let { append("(${app.getString(R.string.email_import_saved_as)} [[${it.title}]])\n\n") }
+                append(app.getString(R.string.email_import_instruction))
+            }
+            sendMessage(text)
+        }
+    }
+
+    /** "New project from this email": the subject becomes the title. */
+    fun importEmailNewProject(email: com.miniichat.email.Email) {
+        _pendingEmail.value = null
+        viewModelScope.launch {
+            val p = projectStore.saveProject(com.miniichat.projects.Project(
+                id = WikiStore.newId(), title = WikiNote.sanitizeTitle(cleanSubject(email.subject).ifBlank { "New project" })))
+            projectStore.appendLog(p.id, listOf("Project created: ${p.title}"))
+            importEmail(p.id, email)
+        }
+    }
+
+    /** "Normal chat": the email becomes the draft of a new chat. */
+    fun emailToNewChat(email: com.miniichat.email.Email) {
+        _pendingEmail.value = null
+        _activeId.value = null
+        updateDraft(com.miniichat.data.DraftStore.NEW_CHAT) { d -> d.copy(text = (d.text + "\n\n" + email.asText(8000)).trim()) }
+    }
+
+    private fun cleanSubject(s: String) =
+        s.replace(Regex("^((re|aw|fwd?|wg|sv|antw)\\s*:\\s*)+", RegexOption.IGNORE_CASE), "").trim()
+
     /** One-shot: the chat screen opens the dictaphone right away (mic tapped on the Today screen). */
     private val _recordRequest = MutableStateFlow(false)
     val recordRequest: StateFlow<Boolean> = _recordRequest.asStateFlow()
@@ -1367,6 +1472,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         if (finished && project != null && builder.isNotEmpty()) runCatching {
                             applyProjectActions(activeId, assistantId, builder.toString(), project.id)
                         }.onFailure { _error.value = "Could not save the project changes: ${it.message}" }
+                        // optional: the recording is not needed any more once its content exists
+                        if (finished && builder.isNotEmpty() && settings.value.deleteAudioAfterReply)
+                            runCatching { deleteTranscribedAudio(activeId, userMsg.id) }
                     }
                     _streamingOverlay.value = null
                     _streamPhase.value = null
@@ -1375,6 +1483,31 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    /**
+     * Delete the transcribed recordings of one prompt. Only files inside the app's own storage are
+     * touched, untranscribed recordings stay, and a transcript that is not in the text yet is kept there.
+     */
+    private suspend fun deleteTranscribedAudio(convId: String, msgId: String) {
+        val conv = store.snapshot().firstOrNull { it.id == convId } ?: return
+        val msg = conv.messages.firstOrNull { it.id == msgId } ?: return
+        val audio = msg.attachments.filter { it.type == "audio" && !it.transcript.isNullOrBlank() }
+        if (audio.isEmpty()) return
+        val app = getApplication<Application>()
+        val roots = listOfNotNull(app.filesDir, app.cacheDir, app.getExternalFilesDir(null)).map { it.canonicalPath }
+        withContext(Dispatchers.IO) {
+            audio.forEach { a ->
+                val f = android.net.Uri.parse(a.uri).path?.let { File(it) } ?: return@forEach
+                if (f.exists() && roots.any { f.canonicalPath.startsWith(it) } && DictaphoneRecorder.state.value.file != f) f.delete()
+            }
+        }
+        var content = msg.content
+        audio.mapNotNull { it.transcript?.trim() }.filter { it.isNotEmpty() && !content.contains(it.take(60)) }
+            .forEach { t -> content = (content.trimEnd() + "\n\n" + t).trim() }
+        store.update(convId) { c -> c.copy(messages = c.messages.map {
+            if (it.id == msgId) it.copy(attachments = it.attachments - audio.toSet(), content = content) else it
+        }) }
     }
 
     private suspend fun removeMessage(convId: String, msgId: String) {

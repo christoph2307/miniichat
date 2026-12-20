@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
@@ -368,7 +369,7 @@ private fun ChatTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onMenu) {
@@ -382,10 +383,9 @@ private fun ChatTopBar(
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SubtitleLink(templateLabel, onPickTemplate, Modifier.weight(1f, fill = false))
-                    Text(" · ", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SubtitleLink(templateLabel, onPickTemplate, Modifier.weight(1f, fill = false), primary = true)
                     SubtitleLink(modelLabel, onPickModel, Modifier.weight(1f, fill = false))
                 }
             }
@@ -402,6 +402,7 @@ private fun ChatTopBar(
                         stringResource(R.string.item_add) to projectMenu.onAddItem,
                         stringResource(R.string.wiki) to onOpenWiki,
                         stringResource(R.string.rename) to projectMenu.onRename,
+                        stringResource(R.string.email_import_menu) to projectMenu.onImportEmail,
                         stringResource(R.string.project_export) to projectMenu.onExport,
                         stringResource(R.string.archive) to projectMenu.onArchive,
                         stringResource(R.string.delete) to projectMenu.onDelete
@@ -426,17 +427,24 @@ private fun ChatTopBar(
     }
 }
 
-/** Small tappable text in the top bar subtitle (template, model). */
+/** Tappable pill under the title (template / project, model): big enough to hit easily. */
 @Composable
-private fun SubtitleLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun SubtitleLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false) {
+    val bg = if (primary) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+    val fg = if (primary) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
     Row(
-        modifier = modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(vertical = 2.dp),
+        modifier = modifier
+            .heightIn(min = 34.dp)
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(start = 12.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Text(text, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = fg,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(14.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(2.dp))
+        Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp), tint = fg)
     }
 }
 

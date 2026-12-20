@@ -273,6 +273,11 @@ fun SpeechSettingsScreen(
                         checked = settings.autoTranscribe
                     ) { v -> onChange { it.copy(autoTranscribe = v) } }
                     ToggleRow(
+                        title = stringResource(R.string.speech_delete_after_reply),
+                        subtitle = stringResource(R.string.speech_delete_after_reply_hint),
+                        checked = settings.deleteAudioAfterReply
+                    ) { v -> onChange { it.copy(deleteAudioAfterReply = v) } }
+                    ToggleRow(
                         title = stringResource(R.string.speech_fast_short),
                         subtitle = stringResource(R.string.speech_fast_short_hint),
                         checked = settings.whisperFastShort

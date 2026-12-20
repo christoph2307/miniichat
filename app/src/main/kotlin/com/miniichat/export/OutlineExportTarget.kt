@@ -207,7 +207,8 @@ class OutlineExportTarget(
         d: ExportDocument, bundle: ExportBundle, config: Map<String, String>, state: ExportState,
         collectionId: String, docId: String
     ): String {
-        var text = d.sourceBody.trim()
+        // Obsidian-only syntax (callouts, block ids, task fields …) → what Outline renders
+        var text = OutlineMarkdown.convert(d.sourceBody).trim()
         // Outline shows the title separately → remove a leading "# Title"
         Regex("^#\\s+(.+)\\n+").find(text)?.let { m -> if (m.groupValues[1].trim().equals(d.title, true)) text = text.substring(m.range.last + 1) }
         val links = WikiSyntax.links(text).sortedByDescending { it.range.first }

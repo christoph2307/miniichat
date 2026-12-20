@@ -3,6 +3,11 @@ package com.miniichat.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -105,6 +110,20 @@ fun AppRoot(vm: ChatViewModel) {
         scope.launch { drawerState.close() }
     }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Today) { screen = Screen.Chat }
+
+    // ── back in the chat: return to where the chat was opened from, otherwise ask for a second press ──
+    var chatReturn by rememberSaveable { mutableStateOf<Screen?>(null) }
+    var exitArmed by remember { mutableStateOf(false) }
+    val backCtx = androidx.compose.ui.platform.LocalContext.current
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Chat && !drawerState.isOpen && !showModelPicker && !exitArmed) {
+        val back = chatReturn
+        if (back != null) { chatReturn = null; screen = back }
+        else {
+            exitArmed = true
+            vm.showToast(backCtx.getString(R.string.back_again_to_exit))
+            scope.launch { kotlinx.coroutines.delay(2500); exitArmed = false }
+        }
+    }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.ExportTargets) { screen = exportTargetsReturn }
 
     val conversations by vm.conversations.collectAsState()
@@ -127,6 +146,15 @@ fun AppRoot(vm: ChatViewModel) {
     val projects by vm.projects.collectAsState()
     val projectItems by vm.projectItems.collectAsState()
     val openProjectRequest by vm.openProject.collectAsState()
+    val pendingEmail by vm.pendingEmail.collectAsState()
+    var emailTargetProject by rememberSaveable { mutableStateOf<String?>(null) }
+    val emailPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val pid = emailTargetProject
+        emailTargetProject = null
+        if (uri != null && pid != null) { vm.importEmailUri(uri, pid); screen = Screen.Chat }
+    }
     LaunchedEffect(openProjectRequest) {
         openProjectRequest?.let { id ->
             vm.consumeOpenProject()
@@ -149,7 +177,10 @@ fun AppRoot(vm: ChatViewModel) {
     fun openAppLink(url: String) {
         val chatId = url.removePrefix("miniichat://chat/").substringBefore('/').takeIf { url.startsWith("miniichat://chat/") }
         if (chatId != null) {
-            if (conversations.any { it.id == chatId }) { vm.openConversation(chatId); screen = Screen.Chat }
+            if (conversations.any { it.id == chatId }) {
+                if (screen != Screen.Chat) chatReturn = screen
+                vm.openConversation(chatId); screen = Screen.Chat
+            }
             else vm.showToast("The source chat was deleted")
         }
     }
@@ -321,6 +352,12 @@ fun AppRoot(vm: ChatViewModel) {
                                     exportReturn = Screen.Chat; screen = Screen.Export
                                 }
                             },
+                            onImportEmail = {
+                                activeProject?.let { p ->
+                                    emailTargetProject = p.id
+                                    emailPicker.launch(arrayOf("message/rfc822", "text/plain", "application/octet-stream", "*/*"))
+                                }
+                            },
                             onArchive = { activeProject?.let { vm.setProjectArchived(it.id, !it.archived) } },
                             onDelete = { deletingProject = activeProject }
                         ),
@@ -439,6 +476,7 @@ fun AppRoot(vm: ChatViewModel) {
                         onExport = { exportPreselect = listOf(note.id); exportReturn = Screen.Note; screen = Screen.Export },
                         onAppLink = { openAppLink(it) },
                         onContinueInChat = {
+                            chatReturn = Screen.Note
                             if (projects.any { it.id == note.id }) vm.openProjectHome(note.id) else vm.continueNoteInChat(note.id)
                             screen = Screen.Chat
                         }
@@ -452,7 +490,7 @@ fun AppRoot(vm: ChatViewModel) {
                     onBack = { screen = Screen.Chat },
                     onToggle = { vm.toggleItem(it) },
                     onEditItem = { editingItem = it; editingIsNew = false },
-                    onAdd = { record -> vm.openInbox(record); screen = Screen.Chat }
+                    onAdd = { record -> vm.openInbox(record); chatReturn = Screen.Today; screen = Screen.Chat }
                 )
             }
             Screen.Export -> {
@@ -565,6 +603,17 @@ fun AppRoot(vm: ChatViewModel) {
         )
     }
 
+    pendingEmail?.let { email ->
+        EmailImportDialog(
+            email = email,
+            projects = projects.filter { !it.archived },
+            onPick = { pid -> vm.importEmail(pid, email); screen = Screen.Chat },
+            onNewProject = { vm.importEmailNewProject(email); screen = Screen.Chat },
+            onNormalChat = { vm.emailToNewChat(email); screen = Screen.Chat },
+            onDismiss = { vm.clearPendingEmail() }
+        )
+    }
+
     if (showTemplatePicker) {
         TemplatePickerSheet(
             templates = templates,
@@ -616,4 +665,40 @@ fun AppRoot(vm: ChatViewModel) {
             text = { Text(msg) }
         )
     }
+}
+
+/** "Which project does this email belong to?" — shown when an email is shared into the app. */
+@Composable
+private fun EmailImportDialog(
+    email: com.miniichat.email.Email,
+    projects: List<com.miniichat.projects.Project>,
+    onPick: (String) -> Unit,
+    onNewProject: () -> Unit,
+    onNormalChat: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = onNormalChat) { Text(stringResource(R.string.email_import_normal_chat)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        title = { Text(stringResource(R.string.email_import_title)) },
+        text = {
+            androidx.compose.foundation.layout.Column(
+                Modifier.heightIn(max = 420.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())
+            ) {
+                Text(email.subject.ifBlank { "—" }, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                if (email.from.isNotBlank()) Text(email.from, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+                TextButton(onClick = onNewProject, modifier = Modifier.fillMaxWidth()) {
+                    Text("＋ " + stringResource(R.string.email_import_new_project), modifier = Modifier.fillMaxWidth())
+                }
+                projects.forEach { p ->
+                    TextButton(onClick = { onPick(p.id) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("${p.icon} ${p.title}", modifier = Modifier.fillMaxWidth(), maxLines = 1)
+                    }
+                }
+            }
+        }
+    )
 }

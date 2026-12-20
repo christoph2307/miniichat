@@ -50,6 +50,22 @@ class MainActivity : ComponentActivity() {
             vm.requestOpenProject(it)
             intent.removeExtra(com.miniichat.projects.Reminders.EXTRA_OPEN_PROJECT)
         }
+        // an email (or text) shared from another app, or an opened .eml file → "import into a project"
+        if (intent == null) return
+        when (intent.action) {
+            android.content.Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION")
+                val stream = if (android.os.Build.VERSION.SDK_INT >= 33)
+                    intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)
+                else intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM) as? android.net.Uri
+                val text = intent.getCharSequenceExtra(android.content.Intent.EXTRA_TEXT)?.toString()
+                val subject = intent.getStringExtra(android.content.Intent.EXTRA_SUBJECT)
+                if (stream != null) vm.receiveEmailUri(stream, fallbackSubject = subject, fallbackText = text)
+                else if (!text.isNullOrBlank()) vm.receiveEmailText(subject, text)
+                intent.action = null
+            }
+            android.content.Intent.ACTION_VIEW -> intent.data?.let { vm.receiveEmailUri(it); intent.action = null }
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {

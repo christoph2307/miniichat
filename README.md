@@ -61,6 +61,12 @@ in a project chat (dictation is sent automatically once transcribed). Each reply
 plus a daily overview, with *Done* and *Snooze* buttons. One generated Markdown page per project in the wiki (Obsidian Tasks syntax),
 and the project's notes are passed to the model as context. Items are stored one file each (git-friendly). See [docs/PROJECTS.md](docs/PROJECTS.md).
 
+**1.13.0:** emails can be imported into a project (share a mail or `.eml` to the app, or *Project → ⋮ → Import email*):
+the mail is saved as a project note and its tasks, appointments and deadlines are added, and the project summary is updated.
+The Outline export converts callouts, block ids and task syntax into Outline's format. New setting *Speech recognition →
+Delete recording after the reply* (the transcript stays). Back in a chat no longer closes the app right away (press twice),
+and the template/model selectors at the top of the chat are larger.
+
 **In-app update (1.10.0):** every push to `dictaphone-whisper` publishes the GitHub release `v<versionName>`
 with the signed release APKs (CI step *Publish app release for in-app update*). The app checks this repository's
 releases at most once a day (Settings → About, can be switched off), downloads the APK for the phone's CPU and opens

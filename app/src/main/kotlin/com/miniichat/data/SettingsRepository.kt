@@ -31,6 +31,8 @@ data class AppSettings(
     val whisperTranslate: Boolean = false,    // translate speech to English
     val whisperPrompt: String = "",           // vocabulary / glossary hint
     val autoTranscribe: Boolean = true,       // transcribe right after a recording stops
+    /** Delete a transcribed recording once the reply to it has been generated (the transcript stays). */
+    val deleteAudioAfterReply: Boolean = false,
     val sendAudioToModel: Boolean = false,    // also attach WAV as input_audio for audio-capable LLMs
     // --- Wiki ---
     val wikiContextInChat: Boolean = true,    // tell the LLM about existing notes (titles) + frontmatter format
@@ -110,6 +112,7 @@ class SettingsRepository(private val context: Context) {
         val L_THREADS = intPreferencesKey("local_threads")
         val L_MAXTOK = intPreferencesKey("local_max_tokens")
         val P_AUTOSEND = booleanPreferencesKey("project_auto_send")
+        val DELETE_AUDIO = booleanPreferencesKey("delete_audio_after_reply")
         val P_REMIND = booleanPreferencesKey("reminders_enabled")
         val P_DIGEST = stringPreferencesKey("digest_time")
     }
@@ -132,6 +135,7 @@ class SettingsRepository(private val context: Context) {
         whisperTranslate = p[Keys.W_TRANSLATE] ?: false,
         whisperPrompt = p[Keys.W_PROMPT] ?: "",
         autoTranscribe = p[Keys.AUTO_TRANSCRIBE] ?: true,
+        deleteAudioAfterReply = p[Keys.DELETE_AUDIO] ?: false,
         sendAudioToModel = p[Keys.SEND_AUDIO] ?: false,
         wikiContextInChat = p[Keys.WIKI_CTX] ?: true,
         wikiAutoLinkOnSave = p[Keys.WIKI_AUTOLINK] ?: true,
@@ -175,6 +179,7 @@ class SettingsRepository(private val context: Context) {
             p[Keys.W_TRANSLATE] = next.whisperTranslate
             p[Keys.W_PROMPT] = next.whisperPrompt
             p[Keys.AUTO_TRANSCRIBE] = next.autoTranscribe
+            p[Keys.DELETE_AUDIO] = next.deleteAudioAfterReply
             p[Keys.SEND_AUDIO] = next.sendAudioToModel
             p[Keys.WIKI_CTX] = next.wikiContextInChat
             p[Keys.WIKI_AUTOLINK] = next.wikiAutoLinkOnSave
