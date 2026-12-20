@@ -95,7 +95,9 @@ fun InputBar(
     vocabulary: List<String> = emptyList(),
     /** One-shot: open the dictaphone right away (mic tapped on the Today screen). */
     startRecordingRequest: Boolean = false,
-    onStartRecordingHandled: () -> Unit = {}
+    onStartRecordingHandled: () -> Unit = {},
+    /** Chat controls shown in the + sheet below the attachment entries (template, model, project …). */
+    menuSections: List<ChatMenuSection> = emptyList()
 ) {
     val focus = LocalFocusManager.current
     var termPickerOpen by remember { mutableStateOf(false) }
@@ -280,71 +282,32 @@ fun InputBar(
             Box {
                 Box(
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
-                        .clickable { attachMenuOpen = true },
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { focus.clearFocus(); attachMenuOpen = true },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Default.Add,
-                        contentDescription = "attach",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        contentDescription = stringResource(R.string.menu_more),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                DropdownMenu(
-                    expanded = attachMenuOpen,
-                    onDismissRequest = { attachMenuOpen = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.take_photo)) },
-                        leadingIcon = { Icon(Icons.Default.PhotoCamera, null) },
-                        onClick = {
-                            attachMenuOpen = false
-                            launchCamera()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.record_voice)) },
-                        leadingIcon = { Icon(Icons.Default.Mic, null) },
-                        onClick = {
-                            attachMenuOpen = false
-                            startRecording()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.import_audio)) },
-                        leadingIcon = { Icon(Icons.Default.AudioFile, null) },
-                        onClick = {
-                            attachMenuOpen = false
-                            pickAudio.launch("audio/*")
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.attach_image)) },
-                        leadingIcon = { Icon(Icons.Default.Image, null) },
-                        onClick = {
-                            attachMenuOpen = false
-                            pickImage.launch("image/*")
-                        }
-                    )
-                    if (vocabulary.isNotEmpty()) DropdownMenuItem(
-                        text = { Text(stringResource(R.string.insert_term)) },
-                        leadingIcon = { Icon(Icons.Default.Spellcheck, null) },
-                        onClick = {
-                            attachMenuOpen = false
-                            termPickerOpen = true
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.attach_file)) },
-                        leadingIcon = { Icon(Icons.Default.AttachFile, null) },
-                        onClick = {
-                            attachMenuOpen = false
-                            pickFile.launch("*/*")
-                        }
-                    )
-                }
+                if (attachMenuOpen) ChatMenuSheet(
+                    tiles = listOf(
+                        ChatMenuEntry(Icons.Default.PhotoCamera, stringResource(R.string.menu_camera)) { launchCamera() },
+                        ChatMenuEntry(Icons.Default.Image, stringResource(R.string.menu_photos)) { pickImage.launch("image/*") },
+                        ChatMenuEntry(Icons.Default.AttachFile, stringResource(R.string.menu_files)) { pickFile.launch("*/*") }
+                    ),
+                    sections = listOf(ChatMenuSection(null, listOfNotNull(
+                        ChatMenuEntry(Icons.Default.Mic, stringResource(R.string.record_voice)) { startRecording() },
+                        ChatMenuEntry(Icons.Default.AudioFile, stringResource(R.string.import_audio)) { pickAudio.launch("audio/*") },
+                        if (vocabulary.isNotEmpty()) ChatMenuEntry(Icons.Default.Spellcheck, stringResource(R.string.insert_term)) { termPickerOpen = true } else null
+                    ))) + menuSections,
+                    onDismiss = { attachMenuOpen = false }
+                )
             }
             Spacer(Modifier.width(6.dp))
             // input

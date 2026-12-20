@@ -42,6 +42,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -182,26 +188,40 @@ fun ChatScreen(
             .background(MaterialTheme.colorScheme.background)
             .imePadding()
     ) {
+        val modelLabel = if (activeProvider != null && com.miniichat.llm.LocalLlm.isLocalProvider(activeProvider))
+            com.miniichat.llm.LocalModels.label(settings.activeModel)
+            else settings.activeModel.ifBlank { stringResource(R.string.select_model) }
         ChatTopBar(
             title = conversation?.title?.takeIf { it.isNotBlank() }
+                ?: projectOverview?.project?.let { "${it.icon} ${it.title}" }
                 ?: stringResource(R.string.app_name),
-            modelLabel = if (activeProvider != null && com.miniichat.llm.LocalLlm.isLocalProvider(activeProvider))
-                com.miniichat.llm.LocalModels.label(settings.activeModel)
-                else settings.activeModel.ifBlank { stringResource(R.string.select_model) },
-            providerLabel = activeProvider?.name,
-            templateLabel = when {
-                isProjectChat && messages.isEmpty() && projectOverview != null ->
-                    stringResource(R.string.project_open_count, projectOverview.items.count { it.isOpen })
-                isProjectChat -> projectLabel!!
-                else -> template?.let { "${it.icon} ${it.name}" } ?: "💬 ${stringResource(R.string.template_none)}"
-            },
-            onPickTemplate = if (isProjectChat) onOpenProject else onPickTemplate,
+            // project chats: tapping the title goes back to the project's start screen
+            onTitleClick = if (isProjectChat && messages.isNotEmpty()) onOpenProject else null,
             onMenu = onMenu,
-            onPickModel = onPickModel,
-            onNew = onNew,
-            onOpenWiki = onOpenWiki,
-            projectMenu = if (isProjectChat) projectCallbacks else null
+            onNew = onNew
         )
+
+        // everything the chat can do lives in the + sheet of the input bar (like the Claude app)
+        val chatSection = ChatMenuSection(stringResource(R.string.menu_chat_section), listOfNotNull(
+            if (!isProjectChat) ChatMenuEntry(Icons.AutoMirrored.Filled.NoteAdd, stringResource(R.string.menu_template),
+                template?.let { "${it.icon} ${it.name}" } ?: stringResource(R.string.template_none), onClick = onPickTemplate) else null,
+            ChatMenuEntry(Icons.Default.AutoAwesome, stringResource(R.string.menu_model), modelLabel, onClick = onPickModel),
+            ChatMenuEntry(Icons.AutoMirrored.Filled.MenuBook, stringResource(R.string.wiki), onClick = onOpenWiki)
+        ))
+        val projectSection = if (!isProjectChat) null else ChatMenuSection(
+            projectOverview?.project?.let { "${it.icon} ${it.title}" } ?: projectLabel,
+            listOfNotNull(
+                if (messages.isNotEmpty()) ChatMenuEntry(Icons.Default.Folder, stringResource(R.string.menu_project_overview), onClick = onOpenProject) else null,
+                ChatMenuEntry(Icons.Default.Add, stringResource(R.string.item_add), onClick = projectCallbacks.onAddItem),
+                ChatMenuEntry(Icons.Default.Email, stringResource(R.string.email_import_menu), onClick = projectCallbacks.onImportEmail),
+                ChatMenuEntry(Icons.Default.Description, stringResource(R.string.project_page), onClick = projectCallbacks.onOpenPage),
+                ChatMenuEntry(Icons.Default.Edit, stringResource(R.string.rename), onClick = projectCallbacks.onRename),
+                ChatMenuEntry(Icons.Default.IosShare, stringResource(R.string.project_export), onClick = projectCallbacks.onExport),
+                ChatMenuEntry(Icons.Default.Archive, stringResource(R.string.archive), onClick = projectCallbacks.onArchive),
+                ChatMenuEntry(Icons.Default.Delete, stringResource(R.string.delete), danger = true, onClick = projectCallbacks.onDelete)
+            )
+        )
+        val menuSections = listOfNotNull(projectSection, chatSection)
 
         if (messages.isEmpty() && isProjectChat) {
             if (projectOverview != null) ProjectOverviewContent(projectOverview, projectCallbacks, modifier = Modifier.weight(1f))
@@ -324,7 +344,8 @@ fun ChatScreen(
             placeholder = if (isProjectChat && messages.isEmpty())
                 stringResource(R.string.project_input_hint, projectOverview?.project?.title ?: "") else null,
             startRecordingRequest = recordRequest,
-            onStartRecordingHandled = onRecordRequestHandled
+            onStartRecordingHandled = onRecordRequestHandled,
+            menuSections = menuSections
         )
     }
 }
@@ -344,107 +365,42 @@ private fun PendingPromptBar(onResend: () -> Unit, onEdit: () -> Unit) {
     }
 }
 
+/** Calm top bar: menu · title · new chat. All other controls are in the + sheet at the bottom. */
 @Composable
 private fun ChatTopBar(
     title: String,
-    modelLabel: String,
-    providerLabel: String?,
-    templateLabel: String,
-    onPickTemplate: () -> Unit,
+    onTitleClick: (() -> Unit)?,
     onMenu: () -> Unit,
-    onPickModel: () -> Unit,
-    onNew: () -> Unit,
-    onOpenWiki: () -> Unit = {},
-    /** Project chats: a ⋮ menu with the project actions replaces the wiki icon. */
-    projectMenu: ProjectCallbacks? = null
+    onNew: () -> Unit
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
             .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
     ) {
-        // One row: menu · title with "template · model" underneath · wiki · new chat
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onMenu) {
-                Icon(Icons.Default.Menu, contentDescription = "menu",
-                    tint = MaterialTheme.colorScheme.onSurface)
+                Icon(Icons.Default.Menu, contentDescription = "menu", tint = MaterialTheme.colorScheme.onSurface)
             }
-            Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SubtitleLink(templateLabel, onPickTemplate, Modifier.weight(1f, fill = false), primary = true)
-                    SubtitleLink(modelLabel, onPickModel, Modifier.weight(1f, fill = false))
-                }
-            }
-            if (projectMenu == null) IconButton(onClick = onOpenWiki) {
-                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = stringResource(R.string.wiki),
-                    tint = MaterialTheme.colorScheme.onSurface)
-            } else Box {
-                IconButton(onClick = { menuOpen = true }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "more", tint = MaterialTheme.colorScheme.onSurface)
-                }
-                androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    val entries = listOf(
-                        stringResource(R.string.project_page) to projectMenu.onOpenPage,
-                        stringResource(R.string.item_add) to projectMenu.onAddItem,
-                        stringResource(R.string.wiki) to onOpenWiki,
-                        stringResource(R.string.rename) to projectMenu.onRename,
-                        stringResource(R.string.email_import_menu) to projectMenu.onImportEmail,
-                        stringResource(R.string.project_export) to projectMenu.onExport,
-                        stringResource(R.string.archive) to projectMenu.onArchive,
-                        stringResource(R.string.delete) to projectMenu.onDelete
-                    )
-                    entries.forEachIndexed { i, (label, action) ->
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = {
-                                Text(label, color = if (i == entries.lastIndex) MaterialTheme.colorScheme.error
-                                    else MaterialTheme.colorScheme.onSurface)
-                            },
-                            onClick = { menuOpen = false; action() }
-                        )
-                    }
-                }
-            }
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                    .then(if (onTitleClick != null) Modifier.clickable(onClick = onTitleClick) else Modifier)
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
+            )
             IconButton(onClick = onNew) {
-                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.new_chat_short),
+                Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.new_chat_short),
                     tint = MaterialTheme.colorScheme.onSurface)
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-    }
-}
-
-/** Tappable pill under the title (template / project, model): big enough to hit easily. */
-@Composable
-private fun SubtitleLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = false) {
-    val bg = if (primary) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-    val fg = if (primary) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-    Row(
-        modifier = modifier
-            .heightIn(min = 34.dp)
-            .clip(RoundedCornerShape(50))
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(start = 12.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = fg,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        Spacer(Modifier.width(2.dp))
-        Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp), tint = fg)
     }
 }
 

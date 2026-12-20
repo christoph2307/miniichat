@@ -19,8 +19,11 @@ Projects live in the side menu, under **Projects**, like folders of chats.
    "Saved in …" and **Undo**. Regenerating, discarding or deleting a reply undoes its changes as well.
 5. Later: *"Move the van to 10:30"*, *"Tape is done"*, *"What do I have this week?"*
 
-In a project chat the subtitle shows the project (tap it to get back to the start screen). The ⋮ menu has
-the project page, *Add entry*, rename, export, archive and delete. A new normal chat shows a small **Today** box
+In a project chat the title shows the project (tap it to get back to the start screen). The **+** button next to
+the input opens the chat menu (like the Claude app): camera, photos, files, recording, then the project actions
+(*Add entry*, *Import email*, project page, rename, export, archive, delete) and the chat settings (model, wiki).
+In the side menu each project is a folder: the arrow opens or closes its chats, and the *Projects* heading folds the
+whole section. A new normal chat shows a small **Today** box
 (up to three items) above the template chips, and the projects are offered as chips next to the templates.
 
 Side menu → **Today** shows appointments for today, what is due, what is still open from earlier,
@@ -32,7 +35,7 @@ right away). Whatever is said there is saved in *Inbox*. It is not yet sorted in
 
 - **Share** a mail (or an `.eml` file) from a mail app to MiniiChat. A dialog asks for the project, offers
   *New project from this email* (the subject becomes the title) or *Normal chat* (the mail becomes the draft).
-- **Project → ⋮ → Import email** picks an `.eml` or text file directly.
+- **Project → + → Import email** picks an `.eml` or text file directly.
 - The mail is saved as a note `✉️ <subject>` in the project folder (`type: email`), then sent in a new project
   chat with the instruction to add all tasks, appointments and deadlines and to update the project summary
   (the project description, at most 5 sentences). Changes show up in the usual change box with Undo.
@@ -107,7 +110,7 @@ Its frontmatter flags (`type: project`, `generated: true`, `project: <id>`) mark
   `:::warning` notices, block ids and `%% comments %%` are removed, links to blocks become plain note links,
   task emojis become readable dates ("· 14 Jan 2027, 08:00 (done 3 Jan 2027)"), and Dataview/Tasks queries are
   replaced by a short hint.
-- **Project → ⋮ → Export project** preselects the hub page and all project notes in the export screen.
+- **Project → + → Export project** preselects the hub page and all project notes in the export screen.
 
 ## How the model changes a project
 

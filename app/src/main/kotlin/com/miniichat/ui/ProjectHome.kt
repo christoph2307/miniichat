@@ -86,7 +86,7 @@ data class ProjectCallbacks(
 
 @Composable
 private fun SmallLabel(text: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
-    Row(modifier.fillMaxWidth().padding(top = 16.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(top = 20.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f))
         if (action != null) Text(action, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
@@ -100,28 +100,10 @@ private fun LinkRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(12.dp))
-        Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** "Next: …" card for the earliest open item with a date. */
-@Composable
-private fun NextCard(item: ProjectItem, onClick: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer).clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        val fg = MaterialTheme.colorScheme.onPrimaryContainer
-        Text(stringResource(R.string.project_next_label), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.7f))
-        Text(item.title, style = MaterialTheme.typography.titleMedium, color = fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(
-            ProjectActions.formatDate(item.localDate, item.time, Locale.getDefault()) +
-                (item.location.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
-            style = MaterialTheme.typography.bodyMedium, color = fg
-        )
+        Icon(icon, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(14.dp))
+        Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -138,15 +120,28 @@ fun ProjectOverviewContent(data: ProjectOverview, cb: ProjectCallbacks, modifier
     val chats = remember(data.chats) { data.chats.filter { it.messages.isNotEmpty() }.sortedByDescending { it.updatedAt } }
     val notes = remember(data.notes) { data.notes.sortedByDescending { it.updated } }
 
-    LazyColumn(modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 12.dp)) {
-        if (next != null) item(key = "next") { NextCard(next) { cb.onEditItem(next) } }
+    // chat and note titles repeat the project name ("📁 Moving · Call landlord"): show only the rest
+    val prefixes = listOf("${data.project.icon} ${data.project.title}", data.project.title)
+    fun short(t: String): String {
+        var r = t
+        prefixes.forEach { p -> if (r.startsWith(p)) r = r.removePrefix(p).trimStart(' ', '·', '-', ':') }
+        return r.ifBlank { t }
+    }
+
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
+        data.project.description.takeIf { it.isNotBlank() }?.let { d ->
+            item(key = "summary") {
+                Text(d.trim(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
+            }
+        }
         if (open.isEmpty() && done.isEmpty()) item(key = "hint") {
             Text(stringResource(R.string.project_chat_hint), style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 16.dp))
         }
         if (open.isNotEmpty()) {
-            item(key = "h-open") { SmallLabel(stringResource(R.string.project_open_label)) }
-            items(open, key = { "o-" + it.id }) { i -> ItemRow(i, null, { cb.onToggle(i) }, { cb.onEditItem(i) }) }
+            item(key = "h-open") { SmallLabel(stringResource(R.string.project_open_label) + " · " + open.size) }
+            items(open, key = { "o-" + it.id }) { i -> ItemRow(i, null, { cb.onToggle(i) }, { cb.onEditItem(i) }, next = i.id == next?.id) }
         }
         if (done.isNotEmpty()) {
             item(key = "h-done") {
@@ -157,14 +152,11 @@ fun ProjectOverviewContent(data: ProjectOverview, cb: ProjectCallbacks, modifier
         }
         if (chats.isNotEmpty()) {
             item(key = "h-chats") { SmallLabel(stringResource(R.string.project_recent_chats)) }
-            items(chats.take(3), key = { "c-" + it.id }) { c ->
-                val prefix = "${data.project.icon} ${data.project.title}"
-                LinkRow(Icons.Outlined.ChatBubbleOutline, c.title.removePrefix(prefix).removePrefix(" · ").ifBlank { c.title }) { cb.onOpenChat(c.id) }
-            }
+            items(chats.take(3), key = { "c-" + it.id }) { c -> LinkRow(Icons.Outlined.ChatBubbleOutline, short(c.title)) { cb.onOpenChat(c.id) } }
         }
         if (notes.isNotEmpty()) {
-            item(key = "h-notes") { SmallLabel(stringResource(R.string.project_notes), action = stringResource(R.string.project_page), onAction = cb.onOpenPage) }
-            items(notes.take(3), key = { "n-" + it.id }) { n -> LinkRow(Icons.Outlined.Description, n.title) { cb.onOpenNote(n.id) } }
+            item(key = "h-notes") { SmallLabel(stringResource(R.string.project_notes)) }
+            items(notes.take(3), key = { "n-" + it.id }) { n -> LinkRow(Icons.Outlined.Description, short(n.title)) { cb.onOpenNote(n.id) } }
         }
     }
 }
