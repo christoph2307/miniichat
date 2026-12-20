@@ -483,4 +483,6 @@
     <string name="settings_export_sub">Wohin exportiert wird</string>
     <string name="settings_wiki_save">Mit einer Seite speichern</string>
     <string name="settings_connections_note">Server und Mail-Konten werden auf einer Seite eingerichtet. Synchronisieren und Mail-Abruf startest du selbst – außerhalb des Firmennetzes passiert nichts.</string>
+    <string name="project_show_all">Alle zeigen</string>
+    <string name="mail_not_downloaded">%d noch nicht geladen</string>
 </resources>

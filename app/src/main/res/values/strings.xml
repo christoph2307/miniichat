@@ -577,4 +577,6 @@
     <string name="settings_export_sub">Where exports go</string>
     <string name="settings_wiki_save">Save with a page</string>
     <string name="settings_connections_note">Servers and mail accounts are set up on one screen. Syncing and mail fetching are started by hand, so nothing happens while you are not on the company network.</string>
+    <string name="project_show_all">Show all</string>
+    <string name="mail_not_downloaded">%d not downloaded yet</string>
 </resources>
