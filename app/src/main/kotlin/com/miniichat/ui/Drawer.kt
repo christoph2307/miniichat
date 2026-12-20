@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Today
+import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -86,6 +87,9 @@ fun GlassDrawer(
     /** Project of the open chat: its chats are listed under it. */
     activeProjectId: String? = null,
     onOpenToday: () -> Unit = {},
+    /** Shown when a mail account exists; badge = mails not assigned yet. */
+    onOpenMail: (() -> Unit)? = null,
+    mailBadge: Int = 0,
     onOpenProject: (String) -> Unit = {},
     onNewProjectByVoice: () -> Unit = {},
     onNewProject: (String) -> Unit = {}
@@ -169,6 +173,10 @@ fun GlassDrawer(
                 DrawerShortcut(Icons.Default.Today, stringResource(R.string.projects_today), onOpenToday, Modifier.weight(1f),
                     badge = todayCount.takeIf { it > 0 }?.toString())
                 DrawerShortcut(Icons.AutoMirrored.Filled.MenuBook, stringResource(R.string.wiki), onOpenWiki, Modifier.weight(1f))
+                onOpenMail?.let {
+                    DrawerShortcut(Icons.Default.Inbox, stringResource(R.string.mail_title), it, Modifier.weight(1f),
+                        badge = mailBadge.takeIf { n -> n > 0 }?.toString())
+                }
             }
             Spacer(Modifier.height(4.dp))
 

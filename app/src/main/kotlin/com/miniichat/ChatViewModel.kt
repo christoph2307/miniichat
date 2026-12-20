@@ -1862,6 +1862,332 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- Mail (IMAP / Exchange EWS) -----------------------------------------------------------
+    // "Fetch" lists only sender, subject and date. Mails are assigned to projects by hand; only
+    // assigned mails are downloaded (content + attachments) and stored as project notes, which makes
+    // them part of the project's AI context.
+
+    val mailbox = com.miniichat.mail.Mailbox(app)
+    val mailAccounts: StateFlow<List<com.miniichat.mail.MailAccount>> = mailbox.accounts
+    val mailHeaders: StateFlow<List<com.miniichat.mail.MailHeader>> = mailbox.headers
+    private val _mailBusy = MutableStateFlow<String?>(null)
+    /** What the mail module is doing right now ("fetch", "download"), null when idle. */
+    val mailBusy: StateFlow<String?> = _mailBusy.asStateFlow()
+
+    init { viewModelScope.launch { mailbox.load() } }
+
+    fun saveMailAccount(a: com.miniichat.mail.MailAccount) { viewModelScope.launch { mailbox.saveAccount(a) } }
+    fun deleteMailAccount(id: String) { viewModelScope.launch { mailbox.deleteAccount(id) } }
+
+    fun testMailAccount(a: com.miniichat.mail.MailAccount) {
+        viewModelScope.launch {
+            mailbox.test(a).fold(
+                { showToast("✓ ${a.label}") },
+                { showToast("${a.label}: ${com.miniichat.mail.Mailbox.describe(it)}") })
+        }
+    }
+
+    fun fetchMail(accountId: String? = null) {
+        if (_mailBusy.value != null) return
+        if (mailbox.accounts.value.isEmpty()) { showToast(getApplication<Application>().getString(R.string.mail_no_accounts)); return }
+        viewModelScope.launch {
+            _mailBusy.value = "fetch"
+            try {
+                val errors = mailbox.fetch(accountId)
+                if (errors.isNotEmpty()) showToast(errors.joinToString("\n"))
+            } finally { _mailBusy.value = null }
+        }
+    }
+
+    fun assignMail(keys: Set<String>, projectId: String?, download: Boolean = false) {
+        viewModelScope.launch {
+            mailbox.assign(keys, projectId)
+            if (download && projectId != null) downloadMails(projectId, keys)
+        }
+    }
+
+    fun clearUnassignedMail() { viewModelScope.launch { mailbox.clearUnassigned() } }
+
+    /** Download the assigned mails of a project that are not downloaded yet (or only [keys]). */
+    fun downloadProjectMail(projectId: String, keys: Set<String>? = null) {
+        viewModelScope.launch { downloadMails(projectId, keys) }
+    }
+
+    private suspend fun downloadMails(projectId: String, keys: Set<String>?) {
+        if (_mailBusy.value != null) { showToast(getApplication<Application>().getString(R.string.mail_busy)); return }
+        val p = projectStore.project(projectId) ?: return
+        val todo = mailbox.headers.value.filter { it.projectId == projectId && !it.downloaded && (keys == null || it.key in keys) }
+        if (todo.isEmpty()) return
+        _mailBusy.value = "download"
+        var ok = 0
+        val errors = mutableListOf<String>()
+        try {
+            for (h in todo) {
+                try {
+                    val email = mailbox.download(h)
+                    val note = saveMailNote(p, h, email)
+                    mailbox.markDownloaded(h.key, note.id)
+                    projectStore.appendLog(p.id, listOf("Email downloaded: [[${note.title}]]"))
+                    ok++
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e
+                } catch (e: Exception) {
+                    val msg = com.miniichat.mail.Mailbox.describe(e)
+                    mailbox.markDownloaded(h.key, null, msg)
+                    errors += "${h.subject.take(40)}: $msg"
+                }
+            }
+        } finally { _mailBusy.value = null }
+        val app = getApplication<Application>()
+        showToast(app.getString(R.string.mail_downloaded, ok) + (errors.firstOrNull()?.let { "\n$it" } ?: ""))
+    }
+
+    /** The mail as a project note: header, body, attachments stored as wiki files (text ones also inline). */
+    private suspend fun saveMailNote(p: com.miniichat.projects.Project, h: com.miniichat.mail.MailHeader, email: com.miniichat.email.Email): WikiNote {
+        val subject = email.subject.ifBlank { h.subject }.ifBlank { "Email" }
+        val files = email.files.map { f -> f to wikiStore.addAsset(java.io.ByteArrayInputStream(f.bytes), f.name) }
+        val body = buildString {
+            append("**From:** ").append(email.from.ifBlank { h.from }).append("  \n")
+            if (email.to.isNotBlank()) append("**To:** ").append(email.to).append("  \n")
+            append("**Date:** ").append(email.date.ifBlank {
+                java.time.Instant.ofEpochMilli(h.date).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().toString().take(16)
+            }).append("  \n")
+            append("\n").append(email.body.trim()).append("\n")
+            if (files.isNotEmpty()) {
+                append("\n## ").append(getApplication<Application>().getString(R.string.mail_attachments)).append("\n\n")
+                files.forEach { (_, name) -> append("- ![[").append(name).append("]]\n") }
+                files.forEach { (f, name) ->
+                    f.text()?.takeIf { it.isNotBlank() }?.let { t ->
+                        append("\n### ").append(name).append("\n\n```\n").append(t.replace("```", "ˋˋˋ")).append("\n```\n")
+                    }
+                }
+            }
+        }
+        return wikiStore.save(WikiNote(
+            id = WikiStore.newId(),
+            title = wikiStore.uniqueTitle(WikiNote.sanitizeTitle("✉️ $subject")),
+            folder = p.folder,
+            tags = listOf("email"),
+            source = "email",
+            extra = mapOf(com.miniichat.projects.ProjectHub.PROJECT_KEY to p.id, "type" to "email", "mail" to h.key),
+            body = body.trim()
+        ))
+    }
+
+    // ---- Task plan from all project sources ----------------------------------------------------
+    // The model proposes tasks, subtasks, dependencies and estimates from everything known about a
+    // project and matches them against existing tasks. Nothing is applied or pushed until the user
+    // has reviewed each task and pressed "Add to project" / "Push to Kaneo".
+
+    private val planStore = com.miniichat.plan.PlanStore(File(app.filesDir, "plans"))
+    private val _plan = MutableStateFlow<com.miniichat.plan.Plan?>(null)
+    val plan: StateFlow<com.miniichat.plan.Plan?> = _plan.asStateFlow()
+
+    data class PlanRun(val projectId: String, val phase: String, val sources: List<String> = emptyList(), val error: String? = null)
+    private val _planRun = MutableStateFlow<PlanRun?>(null)
+    val planRun: StateFlow<PlanRun?> = _planRun.asStateFlow()
+    private var planJob: kotlinx.coroutines.Job? = null
+
+    /** Show the stored plan of a project (null when there is none yet). */
+    fun loadPlan(projectId: String) {
+        val cur = _plan.value
+        if (cur?.projectId == projectId) return
+        _plan.value = planStore.load(projectId)
+        if (_planRun.value?.projectId != projectId) _planRun.value = null
+    }
+
+    fun hasPlan(projectId: String): Boolean =
+        _plan.value?.projectId == projectId || File(getApplication<Application>().filesDir, "plans/$projectId.json").exists()
+
+    fun cancelPlan() { planJob?.cancel(); _planRun.value = null }
+
+    fun discardPlan(projectId: String) {
+        planStore.delete(projectId)
+        if (_plan.value?.projectId == projectId) _plan.value = null
+    }
+
+    private fun updatePlan(f: (com.miniichat.plan.Plan) -> com.miniichat.plan.Plan) {
+        val p = _plan.value ?: return
+        val n = f(p)
+        _plan.value = n
+        planStore.save(n)
+    }
+
+    fun setPlanReview(key: String, review: com.miniichat.plan.Review) =
+        updatePlan { p -> p.copy(tasks = p.tasks.map { if (it.key == key) it.copy(review = review) else it }) }
+
+    /** Accept or reject a task together with its subtasks. */
+    fun setPlanReviewTree(key: String, review: com.miniichat.plan.Review) = updatePlan { p ->
+        val keys = mutableSetOf(key)
+        var grew = true
+        while (grew) { grew = false; p.tasks.forEach { if (it.parent in keys && keys.add(it.key)) grew = true } }
+        p.copy(tasks = p.tasks.map { if (it.key in keys && it.itemId == null && it.kaneoTaskId == null) it.copy(review = review) else it })
+    }
+
+    fun updatePlanTask(task: com.miniichat.plan.PlanTask) =
+        updatePlan { p -> p.copy(tasks = p.tasks.map { if (it.key == task.key) task else it }) }
+
+    fun setPlanSchedule(startDate: String?, hoursPerDay: Double) =
+        updatePlan { it.copy(startDate = startDate, hoursPerDay = hoursPerDay.coerceIn(0.5, 24.0)) }
+
+    /** Kaneo servers that can take a plan (signed in, workspace chosen). */
+    fun kaneoTargets() = connections.servers.value.filter {
+        it.enabled && it.kind == com.miniichat.mcp.McpKind.KANEO && it.kaneoWorkspaceId.isNotBlank()
+    }
+
+    fun generatePlan(projectId: String) {
+        val p = projectStore.project(projectId) ?: return
+        val target = resolveLlm() ?: return
+        planJob?.cancel()
+        planJob = viewModelScope.launch {
+            val app = getApplication<Application>()
+            val used = mutableListOf<String>()
+            _planRun.value = PlanRun(projectId, "gathering")
+            try {
+                // 1. existing tasks in the app (and which are linked to Kaneo)
+                val items = projectStore.items.value.filter { it.projectId == p.id }
+                val kaneoServers = kaneoTargets()
+                val states = kaneoServers.associate { it.id to com.miniichat.mcp.sync.FileSyncState(connections.stateFile(it.id)) }
+                val existing = items.map { i ->
+                    val linked = states.values.any { it.get("i:${i.id}") != null }
+                    com.miniichat.plan.ExistingTask("L:${i.id}", i.title + (i.list.takeIf { it.isNotBlank() }?.let { " (☑ $it)" } ?: ""),
+                        i.notes.take(500), !i.isOpen, if (linked) "app+Kaneo" else "app")
+                }.toMutableList()
+
+                // 2. notes: downloaded mails first, then the other notes of the project
+                val notes = projectNotes(p)
+                val (mails, other) = notes.partition { it.extra["type"] == "email" }
+                val sources = mutableListOf<com.miniichat.plan.PlanSource>()
+                mails.sortedByDescending { it.updated }.forEach {
+                    sources += com.miniichat.plan.PlanSource("Mail: " + it.title.removePrefix("✉️").trim(), com.miniichat.plan.PlanSources.noteText(it.body))
+                }
+                other.sortedByDescending { it.updated }.forEach {
+                    sources += com.miniichat.plan.PlanSource("Note: ${it.title}", com.miniichat.plan.PlanSources.noteText(it.body))
+                }
+                if (mails.isNotEmpty()) used += "${mails.size} ✉️"
+                if (other.isNotEmpty()) used += "${other.size} 📝"
+
+                // 3. project chats (newest first, last messages)
+                val chats = conversations.value.filter { it.projectId == p.id && it.messages.isNotEmpty() }.sortedByDescending { it.updatedAt }.take(8)
+                chats.forEach { c ->
+                    val text = c.messages.takeLast(12).joinToString("\n\n") { m -> (if (m.role == "user") "User: " else "Assistant: ") + m.content.take(3000) }
+                    sources += com.miniichat.plan.PlanSource("Chat: ${c.title}", text.takeLast(6000))
+                }
+                if (chats.isNotEmpty()) used += "${chats.size} 💬"
+                _planRun.value = PlanRun(projectId, "gathering", used.toList())
+
+                // 4. Kaneo (live, if reachable)
+                for (s in kaneoServers) {
+                    val st = states[s.id]!!
+                    val kp = st.get("p:${p.id}") ?: continue
+                    val r = kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                        runCatching {
+                            val conn = connections.connection(s)
+                            val caller = com.miniichat.mcp.sync.ToolCaller { n, a -> conn.client.callOk(n, a) }
+                            com.miniichat.mcp.sync.KaneoSync(caller, st, s.kaneoWorkspaceId).listTasks(kp)
+                        }
+                    }
+                    if (r?.isSuccess == true) {
+                        val tasks = r.getOrThrow()
+                        existing += com.miniichat.plan.PlanSources.kaneoExisting(tasks) { st.get("t:$it") != null }
+                        used += "${s.name} ✓ ${tasks.size}"
+                    } else used += "${s.name} ✗"
+                }
+                // 5. Outline search (if reachable), without the app's own synced pages
+                for (s in connections.servers.value.filter { it.enabled && it.kind == com.miniichat.mcp.McpKind.OUTLINE }) {
+                    val st = com.miniichat.mcp.sync.FileSyncState(connections.stateFile(s.id))
+                    val own = st.keys("d:").mapNotNull { st.get(it) }.toSet()
+                    val r = kotlinx.coroutines.withTimeoutOrNull(25_000) {
+                        runCatching {
+                            val conn = connections.connection(s)
+                            val caller = com.miniichat.mcp.sync.ToolCaller { n, a -> conn.client.callOk(n, a) }
+                            com.miniichat.plan.PlanSources.outline(caller, p.title, own)
+                        }
+                    }
+                    if (r?.isSuccess == true) { sources += r.getOrThrow(); used += "${s.name} ✓ ${r.getOrThrow().size}" }
+                    else used += "${s.name} ✗"
+                }
+                _planRun.value = PlanRun(projectId, "thinking", used.toList())
+
+                // 6. ask the model
+                val local = com.miniichat.llm.LocalLlm.isLocalProvider(target.first)
+                val prompt = com.miniichat.plan.PlanPrompt.build(p.title, p.description, java.time.LocalDate.now(), sources, existing,
+                    budget = if (local) 12_000 else 60_000)
+                val reply = client.complete(
+                    target.first, settings.value, target.second,
+                    listOf(ChatMessage("system", com.miniichat.plan.PlanPrompt.SYSTEM), ChatMessage("user", prompt)),
+                    temperature = com.miniichat.api.ModelCaps.effectiveTemperature(target.second, 0.2f, target.first.noTemperatureModels),
+                    onTemperatureRejected = { markNoTemperature(target.first, target.second) }
+                )
+                val plan = com.miniichat.plan.PlanParser.parse(reply, p.id, existing, System.currentTimeMillis())
+                    ?: throw IllegalStateException(app.getString(R.string.plan_parse_failed))
+                val withMeta = plan.copy(sourcesUsed = used.toList(),
+                    startDate = java.time.LocalDate.now().plusDays(1).toString().takeIf { plan.tasks.any { it.estimateHours != null } })
+                planStore.save(withMeta)
+                _plan.value = withMeta
+                _planRun.value = null
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) {
+                _planRun.value = PlanRun(projectId, "error", used.toList(), e.message ?: e.javaClass.simpleName)
+            }
+        }
+    }
+
+    /** Create / enhance the accepted tasks in the project (local). Returns the updated plan. */
+    private suspend fun applyPlanLocally(): com.miniichat.plan.Plan? {
+        val plan = _plan.value ?: return null
+        val slots = com.miniichat.plan.CriticalPath.compute(plan.tasks.filter { it.review != com.miniichat.plan.Review.REJECTED })
+        val items = projectStore.items.value.filter { it.projectId == plan.projectId }.associateBy { it.id }
+        val (save, applied) = com.miniichat.plan.PlanApply.apply(plan, items,
+            { k -> com.miniichat.projects.ProjectItem.newId(k) }, slots, System.currentTimeMillis())
+        save.forEach { projectStore.saveItem(it, (if (items.containsKey(it.id)) "✎ " else "+ ") + "📋 " + it.title) }
+        if (save.isNotEmpty()) projectStore.appendLog(plan.projectId, listOf("Task plan: ${save.size} tasks added or extended"))
+        planStore.save(applied)
+        _plan.value = applied
+        return applied
+    }
+
+    fun applyPlan() {
+        viewModelScope.launch {
+            val before = _plan.value?.tasks?.count { it.itemId != null } ?: 0
+            val p = applyPlanLocally() ?: return@launch
+            showToast(getApplication<Application>().getString(R.string.plan_applied, p.tasks.count { it.itemId != null } - before))
+        }
+    }
+
+    /** Push the accepted tasks to Kaneo (after adding them to the project). Only on the user's command. */
+    fun pushPlanToKaneo(serverId: String) {
+        viewModelScope.launch {
+            val s = connections.server(serverId) ?: return@launch
+            if (!syncLock.tryLock()) { showToast(getApplication<Application>().getString(R.string.sync_running)); return@launch }
+            _syncing.value = true
+            val state = com.miniichat.mcp.sync.FileSyncState(connections.stateFile(s.id))
+            try {
+                val plan = applyPlanLocally() ?: return@launch
+                val project = projectStore.project(plan.projectId) ?: return@launch
+                val accepted = plan.accepted
+                val slots = com.miniichat.plan.CriticalPath.compute(plan.tasks.filter { it.review != com.miniichat.plan.Review.REJECTED })
+                val items = projectStore.items.value.associateBy { it.id }
+                val push = accepted.map { t ->
+                    com.miniichat.mcp.sync.KaneoSync.PlanPush(t, t.itemId?.let { items[it] },
+                        com.miniichat.plan.Schedule.start(t, slots[t.key], plan))
+                }
+                val conn = connections.connection(s)
+                val caller = com.miniichat.mcp.sync.ToolCaller { n, a -> conn.client.callOk(n, a) }
+                val r = com.miniichat.mcp.sync.KaneoSync(caller, state, s.kaneoWorkspaceId).pushPlan(project, push)
+                updatePlan { p -> p.copy(tasks = p.tasks.map { t -> r.taskIds[t.key]?.let { t.copy(kaneoTaskId = it) } ?: t }) }
+                val line = "${s.name}: ${r.summary()}" + (r.errors.firstOrNull()?.let { " — $it" } ?: "")
+                projectStore.appendLog(project.id, listOf("Task plan → Kaneo: ${r.summary()}"))
+                showToast(line)
+            } catch (e: Exception) {
+                showToast(describeMcpError(s.name, e))
+            } finally {
+                runCatching { state.save() }
+                _syncing.value = false
+                syncLock.unlock()
+            }
+        }
+    }
+
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
         viewModelScope.launch { settingsRepo.update(transform) }
     }

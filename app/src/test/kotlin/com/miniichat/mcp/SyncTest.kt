@@ -30,6 +30,9 @@ class FakeKaneo : ToolCaller {
     val projects = mutableMapOf<String, String>()   // id → name
     val tasks = linkedMapOf<String, Task>()
     val calls = mutableListOf<String>()
+    /** (source, target, type) */
+    val relations = mutableListOf<Triple<String, String, String>>()
+    val extra = mutableMapOf<String, Map<String, String?>>()   // task id → startDate, priority
     private var n = 0
 
     private fun ok(e: kotlinx.serialization.json.JsonElement) = McpToolResult(e.toString(), false)
@@ -66,7 +69,8 @@ class FakeKaneo : ToolCaller {
             }
             "create_task" -> {
                 val t = Task("K${++n}", args.s("projectId")!!, args.s("title")!!, args.s("description")!!, args.s("status")!!, args.s("dueDate"))
-                tasks[t.id] = t; ok(buildJsonObject { put("id", t.id); put("number", n) })
+                tasks[t.id] = t; extra[t.id] = mapOf("startDate" to args.s("startDate"), "priority" to args.s("priority"))
+                ok(buildJsonObject { put("id", t.id); put("number", n) })
             }
             "update_task" -> {
                 val t = tasks[args.s("taskId")] ?: return McpToolResult("Task not found", true)
@@ -74,6 +78,11 @@ class FakeKaneo : ToolCaller {
                 args.s("status")?.let { t.status = it }
                 if (args.containsKey("dueDate")) t.dueDate = if (args["dueDate"] is JsonNull) null else args.s("dueDate")
                 ok(buildJsonObject { put("id", t.id) })
+            }
+            "create_task_relation" -> {
+                val r = Triple(args.s("sourceTaskId")!!, args.s("targetTaskId")!!, args.s("relationType")!!)
+                if (r.first !in tasks || r.second !in tasks) return McpToolResult("Task not found", true)
+                relations += r; ok(buildJsonObject { put("id", "R${relations.size}") })
             }
             "delete_task" -> { tasks.remove(args.s("taskId")); ok(buildJsonObject { put("success", true) }) }
             else -> McpToolResult("unknown tool $name", true)
@@ -219,5 +228,65 @@ class OutlineSyncTest {
         val o = FakeOutline(); o.collections["X"] = "miniichat"
         run(o, MemorySyncState(), listOf(OutlineDoc("p1", "p1", "A", "a", true)))
         assertEquals(1, o.collections.size)
+    }
+}
+
+class KaneoPlanPushTest {
+    private val zone = ZoneId.of("Europe/Berlin")
+    private val project = Project("p1", "Pumpe")
+
+    @Test fun pushesTasksRelationsAndEnhancements() = runBlocking {
+        val k = FakeKaneo()
+        val st = MemorySyncState()
+        val sync = KaneoSync(k, st, "ws", zone) { 1000L }
+        // a task that exists only in Kaneo and one that exists locally and was synced before
+        k.projects["P0"] = "Pumpe"
+        val existingItem = ProjectItem("T-old111", "p1", ItemKind.TASK, "Angebot einholen")
+        sync.sync(listOf(project), listOf(existingItem))
+        val oldTaskId = st.get("i:T-old111")!!
+        k.tasks["K50"] = FakeKaneo.Task("K50", "P0", "Kickoff", "Agenda", "to-do", null)   // created in Kaneo since
+
+        val parent = ProjectItem("T-par111", "p1", ItemKind.TASK, "Pumpe beschaffen", date = "2027-01-15")
+        val child = ProjectItem("D-chi111", "p1", ItemKind.TODO, "Datenblatt prüfen", list = "Pumpe beschaffen")
+        val enhanced = existingItem.copy(notes = "Frist: 10.01.")
+        val push = listOf(
+            KaneoSync.PlanPush(com.miniichat.plan.PlanTask("T2", "Datenblatt prüfen", parent = "T1", dependsOn = listOf("T3")), child),
+            KaneoSync.PlanPush(com.miniichat.plan.PlanTask("T1", "Pumpe beschaffen", priority = "high"), parent, java.time.LocalDate.of(2027, 1, 4)),
+            KaneoSync.PlanPush(com.miniichat.plan.PlanTask("T3", "Angebot einholen", match = com.miniichat.plan.MatchKind.ENHANCE,
+                existingRef = "L:T-old111", enhancement = "Frist: 10.01."), enhanced),
+            KaneoSync.PlanPush(com.miniichat.plan.PlanTask("T4", "Kickoff", match = com.miniichat.plan.MatchKind.ENHANCE,
+                existingRef = "K:K50", enhancement = "Termin 12.01.", dependsOn = listOf("T3")), null)
+        )
+        val r = sync.pushPlan(project, push)
+        assertEquals(r.errors.toString(), 0, r.errors.size)
+        assertEquals(2, r.created)
+        assertEquals(2, r.updated)
+        val parentId = st.get("i:T-par111")!!
+        val childId = st.get("i:D-chi111")!!
+        assertEquals("high", k.extra[parentId]!!["priority"])
+        assertEquals("2027-01-04T07:00:00Z", k.extra[parentId]!!["startDate"])
+        assertTrue(k.tasks[oldTaskId]!!.description.startsWith("Frist: 10.01."))
+        assertEquals("Agenda\n\nTermin 12.01.", k.tasks["K50"]!!.description)
+        assertEquals(setOf(
+            Triple(parentId, childId, "subtask"),
+            Triple(oldTaskId, childId, "blocks"),
+            Triple(oldTaskId, "K50", "blocks")
+        ), k.relations.toSet())
+
+        // pushing again adds nothing; a following sync does not duplicate the pushed tasks
+        val again = sync.pushPlan(project, push)
+        assertEquals("nothing to do", again.summary())
+        assertEquals(3, k.relations.size)
+        val before = k.tasks.size
+        val (rep, local) = sync.sync(listOf(project), listOf(enhanced, parent, child))
+        assertEquals(before, k.tasks.size)
+        assertEquals(0, rep.created)
+        // K50 was never linked to an item, so the sync brings it in as a new task
+        assertEquals(listOf("Kickoff"), local.save.map { it.title })
+    }
+
+    @Test fun appendKeepsFooterLast() {
+        assertEquals("Text\n\nNeu\n\n— MiniiChat T-1", KaneoSync.appendText("Text\n\n— MiniiChat T-1", "Neu"))
+        assertEquals("Neu", KaneoSync.appendText("", "Neu"))
     }
 }

@@ -81,7 +81,9 @@ fun ConnectionsScreen(
     servers: List<McpServerConfig>,
     syncing: Boolean,
     actions: ConnectionActions,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    /** Further sections below the servers (mail accounts). */
+    extra: @Composable () -> Unit = {}
 ) {
     var editing by remember { mutableStateOf<McpServerConfig?>(null) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -118,6 +120,7 @@ fun ConnectionsScreen(
                 OutlinedButton(onClick = { editing = newServer(McpKind.KANEO) }) { Text("Kaneo") }
                 OutlinedButton(onClick = { editing = newServer(McpKind.OTHER) }) { Text(stringResource(R.string.connections_other)) }
             }
+            extra()
         }
     }
     editing?.let { s ->

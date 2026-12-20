@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
@@ -64,7 +65,11 @@ data class ProjectOverview(
     val project: Project,
     val items: List<ProjectItem>,
     val notes: List<WikiNote>,
-    val chats: List<Conversation>
+    val chats: List<Conversation>,
+    /** Mails assigned to the project (downloaded or not). */
+    val mails: List<com.miniichat.mail.MailHeader> = emptyList(),
+    val hasPlan: Boolean = false,
+    val mailBusy: Boolean = false
 )
 
 /** Everything the project parts of the chat screen can do. */
@@ -80,6 +85,9 @@ data class ProjectCallbacks(
     val onRename: () -> Unit = {},
     val onExport: () -> Unit = {},
     val onImportEmail: () -> Unit = {},
+    val onOpenMail: () -> Unit = {},
+    val onDownloadMail: () -> Unit = {},
+    val onOpenPlan: () -> Unit = {},
     val onArchive: () -> Unit = {},
     val onDelete: () -> Unit = {}
 )
@@ -149,6 +157,20 @@ fun ProjectOverviewContent(data: ProjectOverview, cb: ProjectCallbacks, modifier
                     action = if (showDone) "▴" else "▾", onAction = { showDone = !showDone })
             }
             if (showDone) items(done.take(30), key = { "d-" + it.id }) { i -> ItemRow(i, null, { cb.onToggle(i) }, { cb.onEditItem(i) }) }
+        }
+        item(key = "plan") {
+            LinkRow(Icons.Default.AutoAwesome, stringResource(if (data.hasPlan) R.string.plan_open else R.string.plan_generate), cb.onOpenPlan)
+        }
+        if (data.mails.isNotEmpty()) {
+            val missing = data.mails.count { !it.downloaded }
+            item(key = "h-mails") {
+                SmallLabel(stringResource(R.string.mail_project_label, data.mails.size),
+                    action = if (missing > 0 && !data.mailBusy) stringResource(R.string.mail_download_n, missing) else null,
+                    onAction = cb.onDownloadMail)
+            }
+            items(data.mails.sortedByDescending { it.date }.take(8), key = { "m-" + it.key }) { h ->
+                ProjectMailRow(h) { h.noteId?.let(cb.onOpenNote) ?: cb.onDownloadMail() }
+            }
         }
         if (chats.isNotEmpty()) {
             item(key = "h-chats") { SmallLabel(stringResource(R.string.project_recent_chats)) }
