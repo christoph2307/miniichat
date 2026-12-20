@@ -4,6 +4,8 @@ import com.miniichat.mcp.McpProtocolError
 import com.miniichat.mcp.McpToolResult
 import com.miniichat.mcp.McpUnreachable
 import com.miniichat.mcp.McpAuthRequired
+import com.miniichat.plan.MatchKind
+import com.miniichat.plan.PlanTask
 import com.miniichat.projects.ItemKind
 import com.miniichat.projects.ItemStatus
 import com.miniichat.projects.Project
@@ -158,6 +160,109 @@ class KaneoSync(
         }
     }
 
+    // ── reviewed plan → Kaneo ──
+
+    /** One reviewed plan task: [item] is its task in the app (new or existing), null for a Kaneo-only task. */
+    data class PlanPush(val task: PlanTask, val item: ProjectItem?, val startDate: LocalDate? = null)
+
+    data class PlanPushReport(
+        var created: Int = 0, var updated: Int = 0, var relations: Int = 0,
+        val errors: MutableList<String> = mutableListOf(),
+        /** Plan key → Kaneo task id. */
+        val taskIds: MutableMap<String, String> = linkedMapOf()
+    ) {
+        fun summary() = buildList {
+            if (created > 0) add("$created created")
+            if (updated > 0) add("$updated updated")
+            if (relations > 0) add("$relations links")
+            if (errors.isNotEmpty()) add("${errors.size} errors")
+        }.joinToString(", ").ifEmpty { "nothing to do" }
+    }
+
+    /**
+     * Push reviewed plan tasks: creates missing tasks (linked like synced ones, so a later sync does not
+     * duplicate them), updates enhanced tasks, then adds "subtask" (parent → child) and "blocks"
+     * (dependency → task) relations. Pushing the same plan again only adds what is missing.
+     */
+    suspend fun pushPlan(project: Project, push: List<PlanPush>): PlanPushReport {
+        if (workspaceId.isBlank()) throw McpProtocolError("Choose a Kaneo workspace first")
+        val report = PlanPushReport()
+        val pid = state.get("p:${project.id}") ?: run {
+            val list = listProjects()
+            (list.firstOrNull { it.second.equals(project.title, ignoreCase = true) }?.first
+                ?: createProject(project, list.map { it.second })).also { state.put("p:${project.id}", it) }
+        }
+        val cols = columns(pid)
+        var remote: Map<String, RemoteTask>? = null
+        val byKey = push.associateBy { it.task.key }
+        fun depth(p: PlanPush): Int { var d = 0; var c = p.task.parent; while (c != null && d < 10) { d++; c = byKey[c]?.task?.parent }; return d }
+
+        for (p in push.sortedBy { depth(it) }) {
+            val t = p.task
+            try {
+                val item = p.item
+                val id: String? = when {
+                    item != null -> {
+                        val linked = state.get("i:${item.id}")
+                        if (linked != null) {
+                            val hash = itemHash(item)
+                            if (state.get("h:${item.id}") != hash) {
+                                updateTask(linked, item, null)
+                                remember(item, linked, hash, state.get("s:${item.id}") ?: cols.open)
+                                report.updated++
+                            }
+                            linked
+                        } else {
+                            createTask(pid, item, cols, p.startDate, t.priority).also {
+                                remember(item, it, itemHash(item), if (item.isOpen) cols.open else cols.done)
+                                report.created++
+                            }
+                        }
+                    }
+                    t.existingRef?.startsWith("K:") == true -> {
+                        val kid = t.existingRef.removePrefix("K:")
+                        val add = t.enhancement.trim()
+                        if (t.match == MatchKind.ENHANCE && add.isNotEmpty()) {
+                            val all = remote ?: listTasks(pid).associateBy { it.id }.also { remote = it }
+                            val cur = all[kid]?.description.orEmpty()
+                            if (!cur.contains(add)) {
+                                tools.call("update_task", buildJsonObject { put("taskId", kid); put("description", appendText(cur, add)) })
+                                report.updated++
+                            }
+                        }
+                        kid
+                    }
+                    else -> null
+                }
+                if (id != null) report.taskIds[t.key] = id
+            } catch (e: McpUnreachable) { throw e
+            } catch (e: McpAuthRequired) { throw e
+            } catch (e: Exception) { report.errors += "${t.title}: ${e.message}" }
+        }
+
+        suspend fun relate(source: String, target: String, type: String) {
+            val key = "r:$source>$target:$type"
+            if (state.get(key) != null || source == target) return
+            try {
+                tools.call("create_task_relation", buildJsonObject {
+                    put("sourceTaskId", source); put("targetTaskId", target); put("relationType", type)
+                })
+                report.relations++
+            } catch (e: McpUnreachable) { throw e
+            } catch (e: McpAuthRequired) { throw e
+            } catch (e: Exception) {
+                if (e.message?.contains("exist", ignoreCase = true) != true) { report.errors += "$type: ${e.message}"; return }
+            }
+            state.put(key, "1")
+        }
+        for (p in push) {
+            val child = report.taskIds[p.task.key] ?: continue
+            p.task.parent?.let { report.taskIds[it] }?.let { relate(it, child, "subtask") }
+            p.task.dependsOn.mapNotNull { report.taskIds[it] }.forEach { relate(it, child, "blocks") }
+        }
+        return report
+    }
+
     private fun remember(item: ProjectItem, taskId: String, hash: String, status: String) {
         state.put("i:${item.id}", taskId); state.put("t:$taskId", item.id); state.put("ip:${item.id}", item.projectId)
         state.put("h:${item.id}", hash); state.put("s:${item.id}", status)
@@ -230,13 +335,15 @@ class KaneoSync(
         return out.values.toList()
     }
 
-    private suspend fun createTask(projectId: String, item: ProjectItem, cols: Columns): String {
+    private suspend fun createTask(projectId: String, item: ProjectItem, cols: Columns, startDate: LocalDate? = null,
+                                   priority: String = "no-priority"): String {
         val r = tools.call("create_task", buildJsonObject {
             put("projectId", projectId)
             put("title", item.title.take(500))
             put("description", description(item))
-            put("priority", "no-priority")
+            put("priority", priority)
             put("status", if (item.isOpen) cols.open else cols.done)
+            startDate?.let { put("startDate", ZonedDateTime.of(it, LocalTime.of(8, 0), zone).toInstant().toString()) }
             dueDate(item)?.let { put("dueDate", it) }
         })
         return r.jsonValues().firstNotNullOfOrNull { findId(it) } ?: throw McpProtocolError("create_task: no id")
@@ -284,6 +391,14 @@ class KaneoSync(
 
         fun itemHash(i: ProjectItem): String = stableHash(listOf(i.title, i.notes, i.date, i.time, i.endTime, i.location, i.list,
             i.status.key, i.kind.key).joinToString("\u0001"))
+
+        /** Add text to a task description, above the MiniiChat footer if there is one. */
+        fun appendText(description: String, add: String): String {
+            val lines = description.trimEnd().lines()
+            val footer = lines.lastOrNull()?.takeIf { it.startsWith(FOOTER) }
+            val body = (if (footer != null) lines.dropLast(1) else lines).joinToString("\n").trimEnd()
+            return listOf(body, add.trim(), footer).filter { !it.isNullOrBlank() }.joinToString("\n\n")
+        }
 
         fun stripFooter(d: String): String = d.lines().filterNot { it.startsWith(FOOTER) }.joinToString("\n").trim()
 

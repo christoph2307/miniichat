@@ -14,8 +14,8 @@ android {
         applicationId = "com.miniichat.lab"
         minSdk = 26
         targetSdk = 34
-        versionCode = 31
-        versionName = "1.15.0-lab"
+        versionCode = 32
+        versionName = "1.16.0-lab"
         vectorDrawables { useSupportLibrary = true }
         // commit of this build (CI) — written to the engine log to match crash backtraces with symbols
         resValue("string", "build_sha", (System.getenv("GITHUB_SHA") ?: "local").take(7))
@@ -124,7 +124,9 @@ android {
                 "/META-INF/LICENSE",
                 "/META-INF/LICENSE.txt",
                 "/META-INF/NOTICE",
-                "/META-INF/NOTICE.txt"
+                "/META-INF/NOTICE.txt",
+                "/META-INF/LICENSE.md",
+                "/META-INF/NOTICE.md"
             )
         }
     }
@@ -159,6 +161,9 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.security:security-crypto:1.0.0")
+    // IMAP (Exchange uses EWS over OkHttp)
+    implementation("com.sun.mail:android-mail:1.6.7")
+    implementation("com.sun.mail:android-activation:1.6.7")
     implementation(project(":whisper-opt"))
     // on-device language models (llama.cpp, arm64 only)
     implementation(project(":llm-local"))

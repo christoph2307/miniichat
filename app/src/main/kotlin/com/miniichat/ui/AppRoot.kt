@@ -36,7 +36,7 @@ import com.miniichat.data.ProviderConfig
 import kotlinx.coroutines.launch
 
 private enum class Screen { Chat, Settings, Providers, ProviderEdit, Assistants, Speech, Wiki, Note, Export, ExportTargets,
-    Templates, Vocabulary, LocalModels, Today, Connections }
+    Templates, Vocabulary, LocalModels, Today, Connections, Mail, Plan }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -160,6 +160,27 @@ fun AppRoot(vm: ChatViewModel) {
         }
     }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Connections) { screen = Screen.Settings }
+    val mailAccounts by vm.mailAccounts.collectAsState()
+    val mailHeaders by vm.mailHeaders.collectAsState()
+    val mailBusy by vm.mailBusy.collectAsState()
+    val plan by vm.plan.collectAsState()
+    val planRun by vm.planRun.collectAsState()
+    var planProjectId by rememberSaveable { mutableStateOf<String?>(null) }
+    var mailReturn by rememberSaveable { mutableStateOf(Screen.Chat) }
+    fun openMail() { if (screen != Screen.Mail) mailReturn = screen; screen = Screen.Mail; scope.launch { drawerState.close() } }
+    fun openPlan(pid: String) { vm.loadPlan(pid); planProjectId = pid; screen = Screen.Plan }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Mail) { screen = mailReturn }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Plan) { screen = Screen.Chat }
+    val mailActions = MailActions(
+        onSave = { vm.saveMailAccount(it) },
+        onDelete = { vm.deleteMailAccount(it) },
+        onTest = { vm.testMailAccount(it) },
+        onFetch = { vm.fetchMail(it) },
+        onAssign = { keys, pid, dl -> vm.assignMail(keys, pid, dl) },
+        onClearUnassigned = { vm.clearUnassignedMail() },
+        onOpenNote = { openNote(it, Screen.Mail) },
+        onOpenAccounts = { screen = Screen.Connections }
+    )
     var emailTargetProject by rememberSaveable { mutableStateOf<String?>(null) }
     val emailPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
@@ -268,6 +289,8 @@ fun AppRoot(vm: ChatViewModel) {
                                 screen = Screen.Today
                                 scope.launch { drawerState.close() }
                             },
+                            onOpenMail = if (mailAccounts.isNotEmpty()) ({ openMail() }) else null,
+                            mailBadge = mailHeaders.count { it.projectId == null },
                             onOpenProject = { openProject(it) },
                             onNewProjectByVoice = {
                                 vm.newProjectByChat()
@@ -339,7 +362,10 @@ fun AppRoot(vm: ChatViewModel) {
                                 project = p,
                                 items = projectItems.filter { it.projectId == p.id },
                                 notes = activeProjectNotes,
-                                chats = conversations.filter { it.projectId == p.id }
+                                chats = conversations.filter { it.projectId == p.id },
+                                mails = mailHeaders.filter { it.projectId == p.id },
+                                hasPlan = remember(p.id, plan) { vm.hasPlan(p.id) },
+                                mailBusy = mailBusy != null
                             )
                         },
                         projectCallbacks = ProjectCallbacks(
@@ -371,6 +397,9 @@ fun AppRoot(vm: ChatViewModel) {
                                     emailPicker.launch(arrayOf("message/rfc822", "text/plain", "application/octet-stream", "*/*"))
                                 }
                             },
+                            onOpenMail = { openMail() },
+                            onDownloadMail = { activeProject?.let { vm.downloadProjectMail(it.id) } },
+                            onOpenPlan = { activeProject?.let { openPlan(it.id) } },
                             onArchive = { activeProject?.let { vm.setProjectArchived(it.id, !it.archived) } },
                             onDelete = { deletingProject = activeProject }
                         ),
@@ -533,8 +562,42 @@ fun AppRoot(vm: ChatViewModel) {
                         onSync = { vm.syncNow(it) },
                         onLoadWorkspaces = { id, cb -> vm.loadKaneoWorkspaces(id, cb) }
                     ),
-                    onBack = { screen = Screen.Settings }
+                    onBack = { screen = Screen.Settings },
+                    extra = { MailAccountsSection(mailAccounts, mailActions) }
                 )
+            }
+            Screen.Mail -> {
+                MailScreen(
+                    accounts = mailAccounts, headers = mailHeaders, projects = projects, busy = mailBusy,
+                    actions = mailActions, onBack = { screen = mailReturn }
+                )
+            }
+            Screen.Plan -> {
+                val pp = planProjectId?.let { id -> projects.firstOrNull { it.id == id } }
+                if (pp == null) { LaunchedEffect(Unit) { screen = Screen.Chat } } else {
+                    val run = planRun?.takeIf { it.projectId == pp.id }
+                    PlanScreen(
+                        project = pp,
+                        plan = plan?.takeIf { it.projectId == pp.id },
+                        phase = run?.phase,
+                        phaseSources = run?.sources.orEmpty(),
+                        error = run?.error,
+                        kaneo = remember(mcpServers) { vm.kaneoTargets() },
+                        busy = syncing,
+                        actions = PlanActions(
+                            onGenerate = { vm.generatePlan(pp.id) },
+                            onCancel = { vm.cancelPlan() },
+                            onDiscard = { vm.discardPlan(pp.id) },
+                            onReview = { k, r -> vm.setPlanReview(k, r) },
+                            onReviewTree = { k, r -> vm.setPlanReviewTree(k, r) },
+                            onEdit = { vm.updatePlanTask(it) },
+                            onSchedule = { d, h -> vm.setPlanSchedule(d, h) },
+                            onApply = { vm.applyPlan() },
+                            onPushKaneo = { vm.pushPlanToKaneo(it) }
+                        ),
+                        onBack = { screen = Screen.Chat }
+                    )
+                }
             }
             Screen.ExportTargets -> {
                 ExportTargetsScreen(store = vm.exportConfig, onBack = { screen = exportTargetsReturn })

@@ -10,8 +10,10 @@ data class Email(
     val to: String = "",
     val date: String = "",
     val body: String,
-    /** File names of attachments (content is not imported). */
-    val attachments: List<String> = emptyList()
+    /** File names of attachments. */
+    val attachments: List<String> = emptyList(),
+    /** Attachment contents (empty for shared mail text). */
+    val files: List<EmailAttachment> = emptyList()
 ) {
     /** The text sent to the model: headers, then the body (long mails are cut). */
     fun asText(maxBody: Int = 12_000): String = buildString {
@@ -23,6 +25,22 @@ data class Email(
         append('\n')
         val b = body.trim()
         append(if (b.length > maxBody) b.take(maxBody) + "\n[…]" else b)
+    }
+}
+
+/** One decoded attachment. */
+class EmailAttachment(val name: String, val mimeType: String, val bytes: ByteArray) {
+    /** Text-like attachments whose content can go to the model directly. */
+    val isText: Boolean get() = mimeType.startsWith("text/") || mimeType in TEXT_TYPES ||
+        name.substringAfterLast('.', "").lowercase() in TEXT_EXT
+
+    fun text(max: Int = 20_000): String? = if (!isText) null else
+        String(bytes, Charsets.UTF_8).let { if (mimeType == "text/html") EmailParser.htmlToText(it) else it }
+            .let { if (it.length > max) it.take(max) + "\n[…]" else it }
+
+    companion object {
+        private val TEXT_TYPES = setOf("application/json", "application/xml", "application/csv", "text/csv", "application/x-yaml")
+        private val TEXT_EXT = setOf("txt", "md", "csv", "json", "xml", "yaml", "yml", "log", "ics", "vcf", "html", "htm")
     }
 }
 
@@ -39,7 +57,7 @@ object EmailParser {
         val raw = String(bytes, LATIN1)  // byte-preserving; parts are decoded with their own charset
         val (headers, body) = split(raw)
         if (headers.isEmpty() || (headers["from"] == null && headers["subject"] == null && headers["date"] == null)) return null
-        val attachments = mutableListOf<String>()
+        val attachments = mutableListOf<EmailAttachment>()
         val text = partText(headers, body, attachments) ?: ""
         return Email(
             subject = decodeWords(headers["subject"].orEmpty()).trim(),
@@ -47,7 +65,8 @@ object EmailParser {
             to = decodeWords(headers["to"].orEmpty()).trim(),
             date = headers["date"].orEmpty().trim(),
             body = cleanBody(text),
-            attachments = attachments
+            attachments = attachments.map { it.name },
+            files = attachments
         )
     }
 
@@ -104,7 +123,7 @@ object EmailParser {
         param(contentType, "charset")?.let { runCatching { Charset.forName(it) }.getOrNull() } ?: Charsets.UTF_8
 
     /** Decode one leaf part into text (or null for attachments / non-text). */
-    private fun partText(headers: Map<String, String>, body: String, attachments: MutableList<String>): String? {
+    private fun partText(headers: Map<String, String>, body: String, attachments: MutableList<EmailAttachment>): String? {
         val ct = headers["content-type"].orEmpty().ifBlank { "text/plain" }
         val type = ct.substringBefore(';').trim().lowercase()
         if (type.startsWith("multipart/")) {
@@ -122,16 +141,21 @@ object EmailParser {
         }
         val disp = headers["content-disposition"].orEmpty()
         val fileName = param(disp, "filename") ?: param(ct, "name")
+        val bytes by lazy {
+            when (headers["content-transfer-encoding"].orEmpty().trim().lowercase()) {
+                "base64" -> runCatching { Base64.getMimeDecoder().decode(body.trim()) }.getOrElse { body.toByteArray(LATIN1) }
+                "quoted-printable" -> quotedPrintable(body)
+                else -> body.toByteArray(LATIN1)
+            }
+        }
         if (disp.lowercase().startsWith("attachment") || (fileName != null && !type.startsWith("text/"))) {
-            fileName?.let { attachments += decodeWords(it) }
+            val name = fileName?.let { decodeWords(it) }?.substringAfterLast('/')?.substringAfterLast('\\')
+                ?.ifBlank { null } ?: "attachment-${attachments.size + 1}"
+            val data = if (type.startsWith("text/")) String(bytes, charsetOf(ct)).toByteArray(Charsets.UTF_8) else bytes
+            attachments += EmailAttachment(name, type, data)
             return null
         }
         if (!type.startsWith("text/") && type != "message/rfc822") return null
-        val bytes = when (headers["content-transfer-encoding"].orEmpty().trim().lowercase()) {
-            "base64" -> runCatching { Base64.getMimeDecoder().decode(body.trim()) }.getOrElse { body.toByteArray(LATIN1) }
-            "quoted-printable" -> quotedPrintable(body)
-            else -> body.toByteArray(LATIN1)
-        }
         if (type == "message/rfc822") return parse(bytes)?.asText()
         val text = String(bytes, charsetOf(ct))
         return if (type == "text/html") htmlToText(text) else text

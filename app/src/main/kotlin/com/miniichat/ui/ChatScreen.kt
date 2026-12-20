@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AttachFile
@@ -211,6 +212,7 @@ fun ChatScreen(
                 template?.let { "${it.icon} ${it.name}" } ?: stringResource(R.string.template_none), onClick = onPickTemplate) else null,
             ChatMenuEntry(Icons.Default.AutoAwesome, stringResource(R.string.menu_model), modelLabel, onClick = onPickModel),
             ChatMenuEntry(Icons.AutoMirrored.Filled.MenuBook, stringResource(R.string.wiki), onClick = onOpenWiki),
+            if (!isProjectChat) ChatMenuEntry(Icons.Default.Inbox, stringResource(R.string.mail_title), onClick = projectCallbacks.onOpenMail) else null,
             onSyncNow?.let { ChatMenuEntry(Icons.Default.Sync, stringResource(R.string.sync_now),
                 if (syncing) stringResource(R.string.sync_running) else stringResource(R.string.sync_targets), onClick = it) }
         ))
@@ -219,6 +221,8 @@ fun ChatScreen(
             listOfNotNull(
                 if (messages.isNotEmpty()) ChatMenuEntry(Icons.Default.Folder, stringResource(R.string.menu_project_overview), onClick = onOpenProject) else null,
                 ChatMenuEntry(Icons.Default.Add, stringResource(R.string.item_add), onClick = projectCallbacks.onAddItem),
+                ChatMenuEntry(Icons.Default.AutoAwesome, stringResource(R.string.plan_title), onClick = projectCallbacks.onOpenPlan),
+                ChatMenuEntry(Icons.Default.Inbox, stringResource(R.string.mail_title), onClick = projectCallbacks.onOpenMail),
                 ChatMenuEntry(Icons.Default.Email, stringResource(R.string.email_import_menu), onClick = projectCallbacks.onImportEmail),
                 ChatMenuEntry(Icons.Default.Description, stringResource(R.string.project_page), onClick = projectCallbacks.onOpenPage),
                 ChatMenuEntry(Icons.Default.Edit, stringResource(R.string.rename), onClick = projectCallbacks.onRename),
