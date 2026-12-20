@@ -148,6 +148,7 @@ fun AppRoot(vm: ChatViewModel) {
     val projectItems by vm.projectItems.collectAsState()
     val openProjectRequest by vm.openProject.collectAsState()
     val pendingEmail by vm.pendingEmail.collectAsState()
+    val pendingBundle by vm.pendingBundle.collectAsState()
     val mcpServers by vm.mcpServers.collectAsState()
     val syncing by vm.syncing.collectAsState()
     val toolApproval by vm.toolApproval.collectAsState()
@@ -189,6 +190,19 @@ fun AppRoot(vm: ChatViewModel) {
         val pid = emailTargetProject
         emailTargetProject = null
         if (uri != null && pid != null) { vm.importEmailUri(uri, pid); screen = Screen.Chat }
+    }
+    // Outline export (zip / textpack): "" = into the wiki, else the project id
+    var bundleTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    val bundlePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val target = bundleTarget
+        bundleTarget = null
+        if (uri != null && target != null) vm.importOutline(uri, target.ifBlank { null })
+    }
+    fun pickBundle(target: String) {
+        bundleTarget = target
+        bundlePicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*"))
     }
     LaunchedEffect(openProjectRequest) {
         openProjectRequest?.let { id ->
@@ -398,6 +412,7 @@ fun AppRoot(vm: ChatViewModel) {
                                     emailPicker.launch(arrayOf("message/rfc822", "text/plain", "application/octet-stream", "*/*"))
                                 }
                             },
+                            onImportOutline = { activeProject?.let { pickBundle(it.id) } },
                             onOpenMail = { openMail() },
                             onDownloadMail = { activeProject?.let { vm.downloadProjectMail(it.id) } },
                             onOpenPlan = { activeProject?.let { openPlan(it.id) } },
@@ -493,7 +508,8 @@ fun AppRoot(vm: ChatViewModel) {
                     onMoveNote = { id, f -> vm.moveNote(id, f) },
                     onDeleteNote = { vm.deleteNote(it) },
                     onAutoLinkAll = { vm.autoLinkAll() },
-                    onExport = { exportPreselect = emptyList(); exportReturn = Screen.Wiki; screen = Screen.Export }
+                    onExport = { exportPreselect = emptyList(); exportReturn = Screen.Wiki; screen = Screen.Export },
+                    onImportOutline = { pickBundle("") }
                 )
             }
             Screen.Note -> {
@@ -716,6 +732,15 @@ fun AppRoot(vm: ChatViewModel) {
         )
     }
 
+    pendingBundle?.let { uri ->
+        BundleImportDialog(
+            name = remember(uri) { vm.displayName(uri) ?: "Outline" },
+            projects = projects.filter { !it.archived },
+            onPick = { pid -> vm.importOutline(uri, pid) },
+            onDismiss = { vm.dismissBundle() }
+        )
+    }
+
     if (showTemplatePicker) {
         TemplatePickerSheet(
             templates = templates,
@@ -767,6 +792,37 @@ fun AppRoot(vm: ChatViewModel) {
             text = { Text(msg) }
         )
     }
+}
+
+/** "Where should this Outline export go?" — shown when a zip / textpack is shared or opened. */
+@Composable
+private fun BundleImportDialog(
+    name: String,
+    projects: List<com.miniichat.projects.Project>,
+    onPick: (String?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onClick = { onPick(null) }) { Text(stringResource(R.string.outline_import_wiki)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        title = { Text(stringResource(R.string.outline_import_title)) },
+        text = {
+            androidx.compose.foundation.layout.Column(
+                Modifier.heightIn(max = 420.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())
+            ) {
+                Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                Text(stringResource(R.string.outline_import_hint), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
+                projects.forEach { p ->
+                    TextButton(onClick = { onPick(p.id) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("${p.icon} ${p.title}", modifier = Modifier.fillMaxWidth(), maxLines = 1)
+                    }
+                }
+            }
+        }
+    )
 }
 
 /** "Which project does this email belong to?" — shown when an email is shared into the app. */

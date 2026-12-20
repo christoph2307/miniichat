@@ -98,3 +98,26 @@ files/wiki/folders.txt       explicitly created (empty) virtual folders
 Folders are **virtual**: a note's folder is just its `folder:` value, so moving a note never
 renames a file and never breaks a link. Renaming a note rewrites `[[Old]]` → `[[New]]` in
 every other note, the way Obsidian does.
+
+## Importing an Outline export
+
+Outline can export a collection or a document as a zip of **TextBundles**
+(`Collection/Page.textbundle/text.markdown` + `assets/` + `info.json`). Single
+`.textpack` files work too, and so do zips that contain `.textpack` files.
+
+How to import:
+- **Wiki** → ⋮ → *Import Outline export (zip)*: the pages go to the `Outline/` folder.
+- **Project chat** → + → *Import Outline export (zip)*: the pages go to the project's
+  folder and are linked to the project, so the AI and the task plan use them.
+- **Share or open** a zip from another app (file manager, browser): the app asks
+  whether it goes into the wiki or into a project.
+
+What happens:
+- Every page becomes a wiki note. The folder structure of the export (collection,
+  nested pages) is kept as sub-folders.
+- Images and files from `assets/` become wiki files (`![[file]]`).
+- Links between the exported pages become wiki links (`[[Page title|label]]`).
+- The note remembers the page's Outline URL (`outline:` in the frontmatter, taken from
+  `info.json`). Importing the same export again updates those notes instead of
+  creating duplicates.
+- Limit: 300 MB of unpacked content per import.

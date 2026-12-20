@@ -87,6 +87,7 @@ data class ProjectCallbacks(
     val onRename: () -> Unit = {},
     val onExport: () -> Unit = {},
     val onImportEmail: () -> Unit = {},
+    val onImportOutline: () -> Unit = {},
     val onOpenMail: () -> Unit = {},
     val onDownloadMail: () -> Unit = {},
     val onOpenPlan: () -> Unit = {},

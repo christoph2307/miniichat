@@ -421,6 +421,14 @@
     <string name="speech_delete_after_reply_hint">Once the reply has been generated, the audio file is removed. The transcript stays in the chat.</string>
     <string name="back_again_to_exit">Press back again to close</string>
     <string name="email_import_menu">Import email</string>
+    <string name="outline_import_menu">Import Outline export (zip)</string>
+    <string name="outline_import_title">Import Outline export</string>
+    <string name="outline_import_hint">Pages become wiki notes (with images, files and links). Into a project, they are also used by the AI and the task plan. Importing again updates them.</string>
+    <string name="outline_import_wiki">Into the wiki</string>
+    <string name="outline_import_done">Outline import: %1$d new, %2$d updated, %3$d files</string>
+    <string name="outline_import_none">No Outline pages (TextBundle / Markdown) found in this file</string>
+    <string name="outline_import_too_large">The export is too large (over 300 MB)</string>
+    <string name="outline_import_failed">Outline import failed</string>
     <string name="email_import_title">Import email into…</string>
     <string name="email_import_new_project">New project from this email</string>
     <string name="email_import_normal_chat">Normal chat</string>

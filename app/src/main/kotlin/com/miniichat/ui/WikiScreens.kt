@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
@@ -126,7 +127,8 @@ fun WikiScreen(
     onMoveNote: (String, String) -> Unit,
     onDeleteNote: (String) -> Unit,
     onAutoLinkAll: () -> Unit,
-    onExport: () -> Unit
+    onExport: () -> Unit,
+    onImportOutline: () -> Unit = {}
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var newNoteDialog by remember { mutableStateOf(false) }
@@ -173,6 +175,11 @@ fun WikiScreen(
                             text = { Text(stringResource(R.string.wiki_autolink_all)) },
                             leadingIcon = { Icon(Icons.Default.Link, null) },
                             onClick = { menuOpen = false; onAutoLinkAll() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.outline_import_menu)) },
+                            leadingIcon = { Icon(Icons.Default.Unarchive, null) },
+                            onClick = { menuOpen = false; onImportOutline() }
                         )
                     }
                 }
