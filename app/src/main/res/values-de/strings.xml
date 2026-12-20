@@ -334,4 +334,12 @@
     <string name="email_import_saved_as">Gespeichert als</string>
     <string name="email_import_message">✉️ Importierte E-Mail</string>
     <string name="email_import_instruction">Übernimm alle Aufgaben, Termine und Fristen aus dieser E-Mail ins Projekt (nichts doppelt anlegen) und aktualisiere die Projektzusammenfassung mit op \"project\" und \"description\" (höchstens 5 Sätze). Antworte kurz.</string>
+    <string name="menu_camera">Kamera</string>
+    <string name="menu_photos">Fotos</string>
+    <string name="menu_files">Dateien</string>
+    <string name="menu_more">Mehr</string>
+    <string name="menu_chat_section">Chat</string>
+    <string name="menu_template">Vorlage</string>
+    <string name="menu_model">Modell</string>
+    <string name="menu_project_overview">Projektübersicht</string>
 </resources>

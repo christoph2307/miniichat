@@ -44,6 +44,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -117,7 +118,9 @@ private fun SectionTitle(text: String) {
 
 /** One task / appointment / to-do: large checkbox, title, when. */
 @Composable
-internal fun ItemRow(item: ProjectItem, project: Project? = null, onToggle: () -> Unit, onClick: () -> Unit, compact: Boolean = false) {
+internal fun ItemRow(item: ProjectItem, project: Project? = null, onToggle: () -> Unit, onClick: () -> Unit, compact: Boolean = false,
+                     /** The next thing due in the project: the date is shown in the accent colour. */
+                     next: Boolean = false) {
     val locale = Locale.getDefault()
     val box = if (compact) 40.dp else 48.dp
     Row(
@@ -126,13 +129,17 @@ internal fun ItemRow(item: ProjectItem, project: Project? = null, onToggle: () -
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (item.kind == ItemKind.APPOINTMENT) {
-            Box(Modifier.size(box), contentAlignment = Alignment.Center) { Text("📅", fontSize = if (compact) 18.sp else 22.sp) }
+            Box(Modifier.size(box), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Event, contentDescription = null,
+                    modifier = Modifier.size(if (compact) 20.dp else 22.dp), tint = MaterialTheme.colorScheme.primary)
+            }
         } else {
             Checkbox(checked = !item.isOpen, onCheckedChange = { onToggle() }, modifier = Modifier.size(box))
         }
         Column(Modifier.weight(1f).padding(start = 4.dp)) {
             Text(
-                item.title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = if (compact) 15.sp else 17.sp,
+                item.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = if (compact) 15.sp else 16.sp,
                     textDecoration = if (item.isOpen) null else TextDecoration.LineThrough),
                 color = if (item.isOpen) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -142,8 +149,9 @@ internal fun ItemRow(item: ProjectItem, project: Project? = null, onToggle: () -
                 item.repeat.takeIf { it != Repeat.NONE }?.let { "🔁" },
                 project?.let { if (compact) it.icon else "${it.icon} ${it.title}" }
             ).joinToString(" · ")
-            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall,
+                color = if (next) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

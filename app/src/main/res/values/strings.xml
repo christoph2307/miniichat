@@ -428,4 +428,12 @@
     <string name="email_import_saved_as">Saved as</string>
     <string name="email_import_message">✉️ Imported email</string>
     <string name="email_import_instruction">Add every task, appointment and deadline from this email to the project (skip ones that are already listed) and update the project summary with op \"project\" and \"description\" (at most 5 sentences). Reply briefly.</string>
+    <string name="menu_camera">Camera</string>
+    <string name="menu_photos">Photos</string>
+    <string name="menu_files">Files</string>
+    <string name="menu_more">More</string>
+    <string name="menu_chat_section">Chat</string>
+    <string name="menu_template">Template</string>
+    <string name="menu_model">Model</string>
+    <string name="menu_project_overview">Project overview</string>
 </resources>
