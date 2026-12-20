@@ -17,7 +17,9 @@ class EwsClient(
     private val url: String,
     private val user: String,
     private val password: String,
-    private val http: McpHttp
+    private val http: McpHttp,
+    /** Send Basic credentials with every request. Off when the transport answers the server's challenge (NTLM). */
+    private val preemptiveBasic: Boolean = false
 ) : MailSource {
 
     override suspend fun list(limit: Int): List<MailHeader> {
@@ -31,18 +33,19 @@ class EwsClient(
     }
 
     private suspend fun post(body: String, action: String): String {
-        val auth = "Basic " + Base64.getEncoder().encodeToString("$user:$password".toByteArray(Charsets.UTF_8))
+        val headers = buildMap {
+            if (preemptiveBasic) put("Authorization", "Basic " + Base64.getEncoder().encodeToString("$user:$password".toByteArray(Charsets.UTF_8)))
+        }
         val r = try {
-            http.request("POST", url, mapOf(
-                "Authorization" to auth,
+            http.request("POST", url, headers + mapOf(
                 "SOAPAction" to "\"http://schemas.microsoft.com/exchange/services/2006/messages/$action\"",
                 "Accept" to "text/xml"
             ), body, "text/xml; charset=utf-8")
         } catch (e: Exception) {
             throw MailUnreachable(e.message ?: e.javaClass.simpleName, e)
         }
-        if (r.code == 401 || r.code == 403) throw MailAuthFailed(
-            if (r.header("WWW-Authenticate")?.contains("Basic", true) == false) "Server does not offer Basic login (NTLM/Kerberos only)" else "Login failed")
+        if (r.code == 401 || r.code == 403) throw MailAuthFailed(Ntlm.describeFailure(
+            r.headers.entries.filter { it.key.equals("WWW-Authenticate", true) }.flatMap { it.value }))
         if (!r.ok && !r.body.contains("Envelope")) throw MailUnreachable("HTTP ${r.code}")
         fault(r.body)?.let { throw MailUnreachable(it) }
         return r.body

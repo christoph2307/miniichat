@@ -80,6 +80,8 @@ anything is changed. See [docs/CONNECTIONS.md](docs/CONNECTIONS.md).
 
 **1.16.0** — Mail from Exchange (EWS) and IMAP: fetch sender and subject only, assign mails to projects, download content and attachments into the project. AI task plans from all project sources (tasks, mails, notes, chats, Kaneo, Outline) with subtasks, dependencies, critical path, optional times and matching against existing tasks; every task is reviewed by hand before it is added to the project or pushed to Kaneo. See [docs/MAIL_AND_PLANS.md](docs/MAIL_AND_PLANS.md).
 
+**1.17.0** — Exchange login with NTLMv2 (also inside Negotiate) for servers without Basic login. Settings regrouped into seven categories with a search box; larger touch targets, whole-row switches and screen-reader labels.
+
 **In-app update (1.10.0):** every push to `dictaphone-whisper` publishes the GitHub release `v<versionName>`
 with the signed release APKs (CI step *Publish app release for in-app update*). The app checks this repository's
 releases at most once a day (Settings → About, can be switched off), downloads the APK for the phone's CPU and opens

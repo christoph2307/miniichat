@@ -401,7 +401,7 @@
     <string name="mail_last_fetch">Abgerufen %s</string>
     <string name="mail_fetch">Abrufen</string>
     <string name="mail_ews_server">Exchange-Server</string>
-    <string name="mail_ews_hint">Host oder volle …/EWS/Exchange.asmx-URL; Basic-Login</string>
+    <string name="mail_ews_hint">Host oder volle …/EWS/Exchange.asmx-URL; Anmeldung per NTLM (DOMÄNE\\benutzer) oder Basic</string>
     <string name="mail_host">IMAP-Server</string>
     <string name="mail_folder">Ordner</string>
     <string name="mail_user">Benutzername</string>
@@ -462,4 +462,25 @@
     <string name="plan_schedule_on">Termine planen</string>
     <string name="plan_start">Start (JJJJ-MM-TT)</string>
     <string name="plan_hours_per_day">Arbeitsstunden pro Tag</string>
+    <string name="back">Zurück</string>
+    <string name="settings_search">Einstellungen durchsuchen</string>
+    <string name="settings_no_results">Keine Einstellung gefunden</string>
+    <string name="settings_group_assistant">Assistent</string>
+    <string name="settings_group_work">Arbeit</string>
+    <string name="settings_group_app">App</string>
+    <string name="settings_cat_ai">KI &amp; Modelle</string>
+    <string name="settings_cat_speech">Sprache &amp; Diktat</string>
+    <string name="settings_cat_projects">Projekte &amp; Erinnerungen</string>
+    <string name="settings_cat_wiki">Wiki, Vorlagen &amp; Export</string>
+    <string name="settings_cat_connections">Verbindungen &amp; Mail</string>
+    <string name="settings_cat_connections_sub">Outline, Kaneo, MCP-Server, Mail-Konten</string>
+    <string name="settings_cat_appearance">Darstellung &amp; Sprache</string>
+    <string name="settings_cat_about">Info &amp; Updates</string>
+    <string name="settings_local_count">%d auf dem Handy</string>
+    <string name="settings_reminders_on">Erinnerungen an</string>
+    <string name="settings_reminders_off">Erinnerungen aus</string>
+    <string name="settings_models">Modelle</string>
+    <string name="settings_export_sub">Wohin exportiert wird</string>
+    <string name="settings_wiki_save">Mit einer Seite speichern</string>
+    <string name="settings_connections_note">Server und Mail-Konten werden auf einer Seite eingerichtet. Synchronisieren und Mail-Abruf startest du selbst – außerhalb des Firmennetzes passiert nichts.</string>
 </resources>

@@ -53,6 +53,7 @@ fun AppRoot(vm: ChatViewModel) {
     androidx.activity.compose.BackHandler(enabled = showModelPicker) {
         showModelPicker = false
     }
+    var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Settings) {
         screen = Screen.Chat
     }
@@ -429,7 +430,10 @@ fun AppRoot(vm: ChatViewModel) {
                     onOpenLocalModels = { openSub(Screen.LocalModels, Screen.Settings) },
                     templateCount = templates.size,
                     vocabCount = vocabulary.size,
-                    localModels = localModels.sorted()
+                    localModels = localModels.sorted(),
+                    connectionsSummary = (mcpServers.map { it.name } + mailAccounts.map { it.label }).joinToString(" · "),
+                    page = settingsPage,
+                    onPage = { settingsPage = it }
                 )
             }
             Screen.Templates -> {

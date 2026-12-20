@@ -495,7 +495,7 @@
     <string name="mail_last_fetch">Fetched %s</string>
     <string name="mail_fetch">Fetch</string>
     <string name="mail_ews_server">Exchange server</string>
-    <string name="mail_ews_hint">Host or full …/EWS/Exchange.asmx URL; Basic login</string>
+    <string name="mail_ews_hint">Host or full …/EWS/Exchange.asmx URL; login with NTLM (DOMAIN\\user) or Basic</string>
     <string name="mail_host">IMAP server</string>
     <string name="mail_folder">Folder</string>
     <string name="mail_user">User name</string>
@@ -556,4 +556,25 @@
     <string name="plan_schedule_on">Plan dates</string>
     <string name="plan_start">Start (yyyy-mm-dd)</string>
     <string name="plan_hours_per_day">Working hours per day</string>
+    <string name="back">Back</string>
+    <string name="settings_search">Search settings</string>
+    <string name="settings_no_results">No setting found</string>
+    <string name="settings_group_assistant">Assistant</string>
+    <string name="settings_group_work">Work</string>
+    <string name="settings_group_app">App</string>
+    <string name="settings_cat_ai">AI &amp; models</string>
+    <string name="settings_cat_speech">Speech &amp; dictation</string>
+    <string name="settings_cat_projects">Projects &amp; reminders</string>
+    <string name="settings_cat_wiki">Wiki, templates &amp; export</string>
+    <string name="settings_cat_connections">Connections &amp; mail</string>
+    <string name="settings_cat_connections_sub">Outline, Kaneo, MCP servers, mail accounts</string>
+    <string name="settings_cat_appearance">Appearance &amp; language</string>
+    <string name="settings_cat_about">About &amp; updates</string>
+    <string name="settings_local_count">%d on the phone</string>
+    <string name="settings_reminders_on">Reminders on</string>
+    <string name="settings_reminders_off">Reminders off</string>
+    <string name="settings_models">Models</string>
+    <string name="settings_export_sub">Where exports go</string>
+    <string name="settings_wiki_save">Save with a page</string>
+    <string name="settings_connections_note">Servers and mail accounts are set up on one screen. Syncing and mail fetching are started by hand, so nothing happens while you are not on the company network.</string>
 </resources>

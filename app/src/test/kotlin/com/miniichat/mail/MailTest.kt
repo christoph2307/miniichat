@@ -59,7 +59,7 @@ class EwsTest {
                 return HttpResponse(200, emptyMap(), resp)
             }
         }
-        val bytes = EwsClient("https://mail.firma.de/EWS/Exchange.asmx", "dom\\user", "pw", http).download("AAA=")
+        val bytes = EwsClient("https://mail.firma.de/EWS/Exchange.asmx", "dom\\user", "pw", http, preemptiveBasic = true).download("AAA=")
         assertEquals("Hallo", EmailParser.parse(bytes)?.subject)
         assertEquals("Basic " + Base64.getEncoder().encodeToString("dom\\user:pw".toByteArray()), sent!!.first["Authorization"])
         assertTrue(sent!!.second!!.contains("<t:ItemId Id=\"AAA=\"/>"))
@@ -69,11 +69,11 @@ class EwsTest {
     @Test fun authFailure() {
         val http = object : McpHttp {
             override suspend fun request(method: String, url: String, headers: Map<String, String>, body: String?, contentType: String?) =
-                HttpResponse(401, mapOf("WWW-Authenticate" to listOf("NTLM")), "")
+                HttpResponse(401, mapOf("WWW-Authenticate" to listOf("Negotiate")), "")
         }
         val e = runCatching { runBlocking { EwsClient("https://x/EWS/Exchange.asmx", "u", "p", http).list(10) } }.exceptionOrNull()
         assertTrue(e is MailAuthFailed)
-        assertTrue(e!!.message!!.contains("NTLM"))
+        assertTrue(e!!.message!!.contains("Kerberos"))
     }
 
     @Test fun endpointFromHost() {
