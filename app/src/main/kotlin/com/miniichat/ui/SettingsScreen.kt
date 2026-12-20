@@ -14,6 +14,21 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -59,6 +74,14 @@ import com.miniichat.data.AppSettings
 import com.miniichat.data.Assistant
 import com.miniichat.data.ProviderConfig
 
+/** Settings categories; each opens its own page. */
+enum class SettingsPage { AI, SPEECH, PROJECTS, WIKI, CONNECTIONS, APPEARANCE, ABOUT }
+
+/**
+ * Settings: a short list of categories (with the current state as subtitle) and a search box;
+ * each category opens one page. [page] is kept by the caller, so returning from a sub screen
+ * (providers, speech, …) lands on the same page.
+ */
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
@@ -76,19 +99,17 @@ fun SettingsScreen(
     onOpenLocalModels: () -> Unit = {},
     templateCount: Int = 0,
     vocabCount: Int = 0,
-    localModels: List<String> = emptyList()
+    localModels: List<String> = emptyList(),
+    connectionsSummary: String = "",
+    page: SettingsPage? = null,
+    onPage: (SettingsPage?) -> Unit = {}
 ) {
-    // Local state seeded once; LaunchedEffect resyncs only when external settings change.
-    var system by rememberSaveable { mutableStateOf(settings.systemPrompt) }
-    var temperature by rememberSaveable { mutableStateOf(settings.temperature) }
-    val stream = settings.stream
-
-    androidx.compose.runtime.LaunchedEffect(settings.systemPrompt) {
-        if (settings.systemPrompt != system) system = settings.systemPrompt
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val version = remember {
+        (runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?") +
+            " (" + ctx.getString(R.string.build_sha) + ")"
     }
-    androidx.compose.runtime.LaunchedEffect(settings.temperature) {
-        if (settings.temperature != temperature) temperature = settings.temperature
-    }
+    androidx.activity.compose.BackHandler(enabled = page != null) { onPage(null) }
 
     Column(
         modifier = Modifier
@@ -96,312 +117,388 @@ fun SettingsScreen(
             .background(MaterialTheme.colorScheme.background)
             .padding(WindowInsets.statusBars.asPaddingValues())
     ) {
-        SettingsTopBar(title = stringResource(R.string.settings), onBack = onBack)
+        if (page == null) {
+            SettingsTopBar(title = stringResource(R.string.settings), onBack = onBack)
+            SettingsHub(
+                settings, providers, localModels, templateCount, connectionsSummary, version,
+                onOpen = onPage
+            )
+            return@Column
+        }
+        SettingsTopBar(title = stringResource(page.titleRes), onBack = { onPage(null) })
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.dp)
+                .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Spacer(Modifier.height(4.dp))
-
-            // ── AI models ──
-            SectionHeader(stringResource(R.string.section_ai_models))
-            SectionCard {
-                Column {
-                    NavEntry(Icons.Default.Storage, stringResource(R.string.providers),
-                        stringResource(R.string.providers_sub, providers.size), onOpenProviders)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-                    NavEntry(Icons.Default.PhoneAndroid, stringResource(R.string.local_models),
-                        if (localModels.isEmpty()) stringResource(R.string.local_models_sub)
-                        else localModels.joinToString { com.miniichat.llm.LocalModels.label(it) }, onOpenLocalModels)
+            when (page) {
+                SettingsPage.AI -> AiPage(settings, providers, assistants, localModels, onChange,
+                    onOpenProviders, onOpenLocalModels, onOpenAssistants)
+                SettingsPage.SPEECH -> SpeechPage(settings, localModels, vocabCount, onChange, onOpenSpeech, onOpenVocabulary)
+                SettingsPage.PROJECTS -> ProjectsPage(settings, onChange)
+                SettingsPage.WIKI -> WikiPage(settings, templateCount, onChange, onOpenTemplates, onOpenExportTargets)
+                SettingsPage.CONNECTIONS -> {
+                    SectionCard {
+                        NavEntry(Icons.Default.Hub, stringResource(R.string.connections_title),
+                            stringResource(R.string.connections_settings_hint), onOpenConnections)
+                    }
+                    Text(stringResource(R.string.settings_connections_note), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
                 }
-            }
-
-            // ── Documents ──
-            SectionHeader(stringResource(R.string.section_documents))
-            SectionCard {
-                Column {
-                    NavEntry(Icons.Default.Description, stringResource(R.string.templates),
-                        stringResource(R.string.templates_count, templateCount), onOpenTemplates)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-                    val active = assistants.firstOrNull { it.id == settings.activeAssistantId }
-                    NavEntry(Icons.Default.Person, stringResource(R.string.assistants),
-                        active?.let { "${it.avatar}  ${it.name}" } ?: "${assistants.size} assistants", onOpenAssistants)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-                    NavEntry(Icons.Default.Spellcheck, stringResource(R.string.vocabulary),
-                        if (vocabCount == 0) stringResource(R.string.vocabulary_sub)
-                        else stringResource(R.string.vocabulary_count, vocabCount), onOpenVocabulary)
-                }
-            }
-
-            // ── Dictation ──
-            SectionHeader(stringResource(R.string.section_dictation))
-            SectionCard {
-                Column {
-                    NavEntry(Icons.Default.Mic, stringResource(R.string.speech_recognition),
-                        settings.whisperModel.removePrefix("ggml-").removeSuffix(".bin")
-                            .ifBlank { stringResource(R.string.speech_no_model) }, onOpenSpeech)
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        WikiToggle(stringResource(R.string.dictation_cleanup), stringResource(R.string.dictation_cleanup_hint),
-                            settings.transcriptCleanup) { v -> onChange { it.copy(transcriptCleanup = v) } }
-                        Spacer(Modifier.height(8.dp))
-                        Text(stringResource(R.string.dictation_organize), style = MaterialTheme.typography.bodyLarge)
-                        Text(stringResource(R.string.dictation_organize_hint), style = MaterialTheme.typography.bodySmall,
+                SettingsPage.APPEARANCE -> AppearancePage(settings, onChange)
+                SettingsPage.ABOUT -> SectionCard {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        Text(stringResource(R.string.about_text), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(6.dp))
-                        SegmentedRow(
-                            options = listOf(
-                                "off" to stringResource(R.string.dictation_organize_off),
-                                "auto" to stringResource(R.string.dictation_organize_auto),
-                                "always" to stringResource(R.string.dictation_organize_always)
-                            ),
-                            selectedKey = settings.organizeMode,
-                            onSelect = { k -> onChange { it.copy(organizeMode = k) } }
-                        )
-                        if (settings.organizeMode != "off") {
-                            Spacer(Modifier.height(8.dp))
-                            Text(stringResource(R.string.dictation_organize_engine), style = MaterialTheme.typography.labelLarge)
-                            Spacer(Modifier.height(4.dp))
-                            SegmentedRow(
-                                options = listOf(
-                                    "main" to stringResource(R.string.dictation_engine_main),
-                                    "local" to stringResource(R.string.dictation_engine_local)
-                                ),
-                                selectedKey = settings.organizeEngine,
-                                onSelect = { k -> onChange { it.copy(organizeEngine = k) } }
-                            )
-                            if (settings.organizeEngine == "local") {
-                                Text(
-                                    if (localModels.isEmpty()) stringResource(R.string.dictation_engine_local_none)
-                                    else com.miniichat.llm.LocalModels.label(
-                                        settings.organizeLocalModel.takeIf { it in localModels } ?: localModels.first()),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (localModels.isEmpty()) MaterialTheme.colorScheme.error
-                                            else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Behavior
-            SectionHeader(stringResource(R.string.section_behavior))
-            SectionCard {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Text(stringResource(R.string.setting_system),
-                        style = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedFieldBox {
-                        BasicTextField(
-                            value = system,
-                            onValueChange = {
-                                system = it
-                                onChange { s -> s.copy(systemPrompt = it) }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            textStyle = LocalTextStyle.current.copy(
-                                color = LocalContentColor.current,
-                                fontSize = 14.sp,
-                                lineHeight = 20.sp
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            minLines = 2,
-                            maxLines = 5
-                        )
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.setting_send_temperature),
-                                style = MaterialTheme.typography.bodyLarge)
-                            Text(stringResource(R.string.setting_send_temperature_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(
-                            checked = settings.sendTemperature,
-                            onCheckedChange = { v -> onChange { s -> s.copy(sendTemperature = v) } }
-                        )
-                    }
-                    if (settings.sendTemperature) {
-                        Text(
-                            "${stringResource(R.string.setting_temperature)}: ${"%.2f".format(temperature)}",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                        Slider(
-                            value = temperature,
-                            onValueChange = {
-                                temperature = it
-                                onChange { s -> s.copy(temperature = it) }
-                            },
-                            valueRange = 0f..2f,
-                            steps = 19
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.setting_stream),
-                                style = MaterialTheme.typography.bodyLarge)
-                            Text("Server-Sent Events",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(
-                            checked = stream,
-                            onCheckedChange = {
-                                onChange { s -> s.copy(stream = it) }
-                            }
-                        )
-                    }
-                }
-            }
-
-            // Wiki & export
-            SectionHeader(stringResource(R.string.section_wiki_export))
-            SectionCard {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    WikiToggle(stringResource(R.string.wiki_set_context), stringResource(R.string.wiki_set_context_hint),
-                        settings.wikiContextInChat) { v -> onChange { it.copy(wikiContextInChat = v) } }
-                    WikiToggle(stringResource(R.string.wiki_set_autolink), stringResource(R.string.wiki_set_autolink_hint),
-                        settings.wikiAutoLinkOnSave) { v -> onChange { it.copy(wikiAutoLinkOnSave = v) } }
-                    WikiToggle(stringResource(R.string.wiki_set_images), "",
-                        settings.wikiSaveImages) { v -> onChange { it.copy(wikiSaveImages = v) } }
-                    WikiToggle(stringResource(R.string.wiki_set_audio), "",
-                        settings.wikiSaveAudio) { v -> onChange { it.copy(wikiSaveAudio = v) } }
-                    WikiToggle(stringResource(R.string.wiki_set_transcript), "",
-                        settings.wikiSaveTranscript) { v -> onChange { it.copy(wikiSaveTranscript = v) } }
-                    Spacer(Modifier.height(10.dp))
-                    var defFolder by rememberSaveable { mutableStateOf(settings.wikiDefaultFolder) }
-                    androidx.compose.material3.OutlinedTextField(
-                        value = defFolder,
-                        onValueChange = { v -> defFolder = v; onChange { it.copy(wikiDefaultFolder = v) } },
-                        label = { Text(stringResource(R.string.wiki_set_default_folder)) },
-                        singleLine = true, modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    androidx.compose.material3.TextButton(onClick = onOpenExportTargets) {
-                        Text(stringResource(R.string.export_targets))
-                    }
-                }
-            }
-
-            // Projects & reminders
-            // Connections: Outline, Kaneo and other MCP servers
-            SectionHeader(stringResource(R.string.connections_title))
-            SectionCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenConnections).padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.connections_title), style = MaterialTheme.typography.bodyLarge)
-                        Text(stringResource(R.string.connections_settings_hint), style = MaterialTheme.typography.bodySmall,
+                        Text("Version $version", style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(12.dp))
+                        UpdateSection()
                     }
-                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-
-            SectionHeader(stringResource(R.string.section_projects))
-            SectionCard {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    WikiToggle(stringResource(R.string.set_project_autosend), stringResource(R.string.set_project_autosend_hint),
-                        settings.projectAutoSend) { v -> onChange { it.copy(projectAutoSend = v) } }
-                    WikiToggle(stringResource(R.string.set_reminders), stringResource(R.string.set_reminders_hint),
-                        settings.remindersEnabled) { v -> onChange { it.copy(remindersEnabled = v) } }
-                    Spacer(Modifier.height(10.dp))
-                    var digest by rememberSaveable { mutableStateOf(settings.digestTime) }
-                    val digestOk = digest.isBlank() || com.miniichat.projects.Dates.normTime(digest) != null
-                    androidx.compose.material3.OutlinedTextField(
-                        value = digest,
-                        onValueChange = { v ->
-                            digest = v
-                            val t = if (v.isBlank()) "" else com.miniichat.projects.Dates.normTime(v)
-                            if (t != null) onChange { it.copy(digestTime = t) }
-                        },
-                        label = { Text(stringResource(R.string.set_digest_time)) },
-                        supportingText = { Text(stringResource(R.string.set_digest_hint)) },
-                        isError = !digestOk,
-                        singleLine = true, modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
-            // Appearance
-            SectionHeader(stringResource(R.string.setting_appearance))
-            SectionCard {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.setting_dynamic_color),
-                                style = MaterialTheme.typography.bodyLarge)
-                            Text(stringResource(R.string.setting_dynamic_color_hint),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(
-                            checked = settings.dynamicColor,
-                            onCheckedChange = { v ->
-                                onChange { s -> s.copy(dynamicColor = v) }
-                            }
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Text(stringResource(R.string.setting_theme_mode),
-                        style = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.height(6.dp))
-                    SegmentedRow(
-                        options = listOf(
-                            "system" to stringResource(R.string.setting_theme_system),
-                            "light" to stringResource(R.string.setting_theme_light),
-                            "dark" to stringResource(R.string.setting_theme_dark)
-                        ),
-                        selectedKey = settings.themeMode,
-                        onSelect = { k -> onChange { s -> s.copy(themeMode = k) } }
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(stringResource(R.string.setting_language),
-                        style = MaterialTheme.typography.labelLarge)
-                    Spacer(Modifier.height(6.dp))
-                    SegmentedRow(
-                        options = listOf(
-                            "system" to stringResource(R.string.setting_language_system),
-                            "en" to stringResource(R.string.setting_language_en),
-                            "de" to "Deutsch",
-                            "zh" to stringResource(R.string.setting_language_zh)
-                        ),
-                        selectedKey = settings.language,
-                        onSelect = { k -> onChange { s -> s.copy(language = k) } }
-                    )
-                }
-            }
-
-            SectionHeader(stringResource(R.string.section_about))
-            SectionCard {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Text(stringResource(R.string.about_text),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val ctx = androidx.compose.ui.platform.LocalContext.current
-                    val version = remember {
-                        (runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?") +
-                            " (" + ctx.getString(R.string.build_sha) + ")"
-                    }
-                    Text("Version $version",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(12.dp))
-                    UpdateSection()
-                }
-            }
-
             Spacer(Modifier.height(40.dp))
+        }
+    }
+}
+
+private val SettingsPage.titleRes: Int get() = when (this) {
+    SettingsPage.AI -> R.string.settings_cat_ai
+    SettingsPage.SPEECH -> R.string.settings_cat_speech
+    SettingsPage.PROJECTS -> R.string.settings_cat_projects
+    SettingsPage.WIKI -> R.string.settings_cat_wiki
+    SettingsPage.CONNECTIONS -> R.string.settings_cat_connections
+    SettingsPage.APPEARANCE -> R.string.settings_cat_appearance
+    SettingsPage.ABOUT -> R.string.settings_cat_about
+}
+
+private val SettingsPage.icon: androidx.compose.ui.graphics.vector.ImageVector get() = when (this) {
+    SettingsPage.AI -> Icons.Default.AutoAwesome
+    SettingsPage.SPEECH -> Icons.Default.Mic
+    SettingsPage.PROJECTS -> Icons.Default.Folder
+    SettingsPage.WIKI -> Icons.AutoMirrored.Filled.MenuBook
+    SettingsPage.CONNECTIONS -> Icons.Default.Hub
+    SettingsPage.APPEARANCE -> Icons.Default.Palette
+    SettingsPage.ABOUT -> Icons.Default.Info
+}
+
+/** Overview: search box, then the categories in three groups. */
+@Composable
+private fun SettingsHub(
+    settings: AppSettings,
+    providers: List<ProviderConfig>,
+    localModels: List<String>,
+    templateCount: Int,
+    connectionsSummary: String,
+    version: String,
+    onOpen: (SettingsPage) -> Unit
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val summaries = mapOf(
+        SettingsPage.AI to listOfNotNull(
+            settings.activeModel.takeIf { it.isNotBlank() },
+            stringResource(R.string.providers_sub, providers.size),
+            localModels.size.takeIf { it > 0 }?.let { stringResource(R.string.settings_local_count, it) }
+        ).joinToString(" · "),
+        SettingsPage.SPEECH to settings.whisperModel.removePrefix("ggml-").removeSuffix(".bin")
+            .ifBlank { stringResource(R.string.speech_no_model) },
+        SettingsPage.PROJECTS to if (settings.remindersEnabled)
+            stringResource(R.string.settings_reminders_on) + (settings.digestTime.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+            else stringResource(R.string.settings_reminders_off),
+        SettingsPage.WIKI to stringResource(R.string.templates_count, templateCount) + " · " + stringResource(R.string.export_targets),
+        SettingsPage.CONNECTIONS to connectionsSummary.ifBlank { stringResource(R.string.settings_cat_connections_sub) },
+        SettingsPage.APPEARANCE to listOf(
+            when (settings.themeMode) { "light" -> stringResource(R.string.setting_theme_light); "dark" -> stringResource(R.string.setting_theme_dark)
+                else -> stringResource(R.string.setting_theme_system) },
+            when (settings.language) { "en" -> stringResource(R.string.setting_language_en); "de" -> "Deutsch"
+                "zh" -> stringResource(R.string.setting_language_zh); else -> stringResource(R.string.setting_language_system) }
+        ).joinToString(" · "),
+        SettingsPage.ABOUT to "Version $version"
+    )
+    // every setting by name, for the search box
+    val index = listOf(
+        SettingsPage.AI to listOf(R.string.providers, R.string.local_models, R.string.assistants, R.string.setting_system,
+            R.string.setting_send_temperature, R.string.setting_temperature, R.string.setting_stream),
+        SettingsPage.SPEECH to listOf(R.string.speech_recognition, R.string.vocabulary, R.string.dictation_cleanup,
+            R.string.dictation_organize, R.string.dictation_organize_engine, R.string.speech_delete_after_reply),
+        SettingsPage.PROJECTS to listOf(R.string.set_project_autosend, R.string.set_reminders, R.string.set_digest_time),
+        SettingsPage.WIKI to listOf(R.string.templates, R.string.wiki_set_context, R.string.wiki_set_autolink,
+            R.string.wiki_set_images, R.string.wiki_set_audio, R.string.wiki_set_transcript, R.string.wiki_set_default_folder,
+            R.string.export_targets),
+        SettingsPage.CONNECTIONS to listOf(R.string.connections_title, R.string.mail_accounts, R.string.sync_now),
+        SettingsPage.APPEARANCE to listOf(R.string.setting_dynamic_color, R.string.setting_theme_mode, R.string.setting_language),
+        SettingsPage.ABOUT to listOf(R.string.section_about)
+    ).flatMap { (p, ids) -> ids.map { p to stringResource(it) } + (p to stringResource(p.titleRes)) }
+    val q = query.trim()
+    val hits = if (q.isEmpty()) emptyList() else index.filter { it.second.contains(q, ignoreCase = true) }.distinctBy { it.second }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)
+            .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Spacer(Modifier.height(4.dp))
+        androidx.compose.material3.OutlinedTextField(
+            value = query, onValueChange = { query = it },
+            placeholder = { Text(stringResource(R.string.settings_search)) },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, stringResource(R.string.cancel)) }
+            },
+            singleLine = true, shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (q.isNotEmpty()) {
+            if (hits.isEmpty()) Text(stringResource(R.string.settings_no_results), style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+            else SectionCard {
+                Column {
+                    hits.forEachIndexed { i, (p, title) ->
+                        if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+                        NavEntry(p.icon, title, stringResource(p.titleRes)) { query = ""; onOpen(p) }
+                    }
+                }
+            }
+            return@Column
+        }
+        val groups = listOf(
+            R.string.settings_group_assistant to listOf(SettingsPage.AI, SettingsPage.SPEECH),
+            R.string.settings_group_work to listOf(SettingsPage.PROJECTS, SettingsPage.WIKI, SettingsPage.CONNECTIONS),
+            R.string.settings_group_app to listOf(SettingsPage.APPEARANCE, SettingsPage.ABOUT)
+        )
+        groups.forEach { (title, pages) ->
+            SectionHeader(stringResource(title).uppercase())
+            SectionCard {
+                Column {
+                    pages.forEachIndexed { i, p ->
+                        if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+                        NavEntry(p.icon, stringResource(p.titleRes), summaries[p].orEmpty()) { onOpen(p) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiPage(
+    settings: AppSettings, providers: List<ProviderConfig>, assistants: List<Assistant>, localModels: List<String>,
+    onChange: ((AppSettings) -> AppSettings) -> Unit,
+    onOpenProviders: () -> Unit, onOpenLocalModels: () -> Unit, onOpenAssistants: () -> Unit
+) {
+    // local state seeded once; resynced only when the stored value changes
+    var system by rememberSaveable { mutableStateOf(settings.systemPrompt) }
+    var temperature by rememberSaveable { mutableStateOf(settings.temperature) }
+    androidx.compose.runtime.LaunchedEffect(settings.systemPrompt) { if (settings.systemPrompt != system) system = settings.systemPrompt }
+    androidx.compose.runtime.LaunchedEffect(settings.temperature) { if (settings.temperature != temperature) temperature = settings.temperature }
+
+    SectionHeader(stringResource(R.string.settings_models).uppercase())
+    SectionCard {
+        Column {
+            NavEntry(Icons.Default.Storage, stringResource(R.string.providers),
+                stringResource(R.string.providers_sub, providers.size), onOpenProviders)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+            NavEntry(Icons.Default.PhoneAndroid, stringResource(R.string.local_models),
+                if (localModels.isEmpty()) stringResource(R.string.local_models_sub)
+                else localModels.joinToString { com.miniichat.llm.LocalModels.label(it) }, onOpenLocalModels)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+            val active = assistants.firstOrNull { it.id == settings.activeAssistantId }
+            NavEntry(Icons.Default.Person, stringResource(R.string.assistants),
+                active?.let { "${it.avatar}  ${it.name}" } ?: "${assistants.size}", onOpenAssistants)
+        }
+    }
+    SectionHeader(stringResource(R.string.section_behavior).uppercase())
+    SectionCard {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(stringResource(R.string.setting_system), style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(8.dp))
+            OutlinedFieldBox {
+                BasicTextField(
+                    value = system,
+                    onValueChange = { system = it; onChange { s -> s.copy(systemPrompt = it) } },
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = LocalTextStyle.current.copy(color = LocalContentColor.current, fontSize = 14.sp, lineHeight = 20.sp),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    minLines = 2, maxLines = 5
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            WikiToggle(stringResource(R.string.setting_send_temperature), stringResource(R.string.setting_send_temperature_hint),
+                settings.sendTemperature) { v -> onChange { s -> s.copy(sendTemperature = v) } }
+            if (settings.sendTemperature) {
+                Text("${stringResource(R.string.setting_temperature)}: ${"%.2f".format(temperature)}", style = MaterialTheme.typography.labelLarge)
+                Slider(value = temperature, onValueChange = { temperature = it; onChange { s -> s.copy(temperature = it) } },
+                    valueRange = 0f..2f, steps = 19)
+            }
+            WikiToggle(stringResource(R.string.setting_stream), "Server-Sent Events", settings.stream) { v -> onChange { s -> s.copy(stream = v) } }
+        }
+    }
+}
+
+@Composable
+private fun SpeechPage(
+    settings: AppSettings, localModels: List<String>, vocabCount: Int,
+    onChange: ((AppSettings) -> AppSettings) -> Unit, onOpenSpeech: () -> Unit, onOpenVocabulary: () -> Unit
+) {
+    SectionCard {
+        Column {
+            NavEntry(Icons.Default.Mic, stringResource(R.string.speech_recognition),
+                settings.whisperModel.removePrefix("ggml-").removeSuffix(".bin").ifBlank { stringResource(R.string.speech_no_model) }, onOpenSpeech)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+            NavEntry(Icons.Default.Spellcheck, stringResource(R.string.vocabulary),
+                if (vocabCount == 0) stringResource(R.string.vocabulary_sub) else stringResource(R.string.vocabulary_count, vocabCount), onOpenVocabulary)
+        }
+    }
+    SectionHeader(stringResource(R.string.section_dictation))
+    SectionCard {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            WikiToggle(stringResource(R.string.dictation_cleanup), stringResource(R.string.dictation_cleanup_hint),
+                settings.transcriptCleanup) { v -> onChange { it.copy(transcriptCleanup = v) } }
+            Spacer(Modifier.height(8.dp))
+            Text(stringResource(R.string.dictation_organize), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.dictation_organize_hint), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            SegmentedRow(
+                options = listOf(
+                    "off" to stringResource(R.string.dictation_organize_off),
+                    "auto" to stringResource(R.string.dictation_organize_auto),
+                    "always" to stringResource(R.string.dictation_organize_always)
+                ),
+                selectedKey = settings.organizeMode,
+                onSelect = { k -> onChange { it.copy(organizeMode = k) } }
+            )
+            if (settings.organizeMode != "off") {
+                Spacer(Modifier.height(10.dp))
+                Text(stringResource(R.string.dictation_organize_engine), style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(4.dp))
+                SegmentedRow(
+                    options = listOf(
+                        "main" to stringResource(R.string.dictation_engine_main),
+                        "local" to stringResource(R.string.dictation_engine_local)
+                    ),
+                    selectedKey = settings.organizeEngine,
+                    onSelect = { k -> onChange { it.copy(organizeEngine = k) } }
+                )
+                if (settings.organizeEngine == "local") {
+                    Text(
+                        if (localModels.isEmpty()) stringResource(R.string.dictation_engine_local_none)
+                        else com.miniichat.llm.LocalModels.label(settings.organizeLocalModel.takeIf { it in localModels } ?: localModels.first()),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (localModels.isEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProjectsPage(settings: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit) {
+    SectionCard {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            WikiToggle(stringResource(R.string.set_project_autosend), stringResource(R.string.set_project_autosend_hint),
+                settings.projectAutoSend) { v -> onChange { it.copy(projectAutoSend = v) } }
+            WikiToggle(stringResource(R.string.set_reminders), stringResource(R.string.set_reminders_hint),
+                settings.remindersEnabled) { v -> onChange { it.copy(remindersEnabled = v) } }
+            Spacer(Modifier.height(10.dp))
+            var digest by rememberSaveable { mutableStateOf(settings.digestTime) }
+            val digestOk = digest.isBlank() || com.miniichat.projects.Dates.normTime(digest) != null
+            androidx.compose.material3.OutlinedTextField(
+                value = digest,
+                onValueChange = { v ->
+                    digest = v
+                    val t = if (v.isBlank()) "" else com.miniichat.projects.Dates.normTime(v)
+                    if (t != null) onChange { it.copy(digestTime = t) }
+                },
+                label = { Text(stringResource(R.string.set_digest_time)) },
+                supportingText = { Text(stringResource(R.string.set_digest_hint)) },
+                isError = !digestOk,
+                singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun WikiPage(
+    settings: AppSettings, templateCount: Int, onChange: ((AppSettings) -> AppSettings) -> Unit,
+    onOpenTemplates: () -> Unit, onOpenExportTargets: () -> Unit
+) {
+    SectionCard {
+        Column {
+            NavEntry(Icons.Default.Description, stringResource(R.string.templates),
+                stringResource(R.string.templates_count, templateCount), onOpenTemplates)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
+            NavEntry(Icons.Default.CloudUpload, stringResource(R.string.export_targets),
+                stringResource(R.string.settings_export_sub), onOpenExportTargets)
+        }
+    }
+    SectionHeader(stringResource(R.string.wiki).uppercase())
+    SectionCard {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            WikiToggle(stringResource(R.string.wiki_set_context), stringResource(R.string.wiki_set_context_hint),
+                settings.wikiContextInChat) { v -> onChange { it.copy(wikiContextInChat = v) } }
+            WikiToggle(stringResource(R.string.wiki_set_autolink), stringResource(R.string.wiki_set_autolink_hint),
+                settings.wikiAutoLinkOnSave) { v -> onChange { it.copy(wikiAutoLinkOnSave = v) } }
+            Spacer(Modifier.height(10.dp))
+            var defFolder by rememberSaveable { mutableStateOf(settings.wikiDefaultFolder) }
+            androidx.compose.material3.OutlinedTextField(
+                value = defFolder,
+                onValueChange = { v -> defFolder = v; onChange { it.copy(wikiDefaultFolder = v) } },
+                label = { Text(stringResource(R.string.wiki_set_default_folder)) },
+                singleLine = true, modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+    SectionHeader(stringResource(R.string.settings_wiki_save).uppercase())
+    SectionCard {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            WikiToggle(stringResource(R.string.wiki_set_images), "", settings.wikiSaveImages) { v -> onChange { it.copy(wikiSaveImages = v) } }
+            WikiToggle(stringResource(R.string.wiki_set_audio), "", settings.wikiSaveAudio) { v -> onChange { it.copy(wikiSaveAudio = v) } }
+            WikiToggle(stringResource(R.string.wiki_set_transcript), "", settings.wikiSaveTranscript) { v -> onChange { it.copy(wikiSaveTranscript = v) } }
+        }
+    }
+}
+
+@Composable
+private fun AppearancePage(settings: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit) {
+    SectionCard {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(stringResource(R.string.setting_theme_mode), style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(6.dp))
+            SegmentedRow(
+                options = listOf(
+                    "system" to stringResource(R.string.setting_theme_system),
+                    "light" to stringResource(R.string.setting_theme_light),
+                    "dark" to stringResource(R.string.setting_theme_dark)
+                ),
+                selectedKey = settings.themeMode,
+                onSelect = { k -> onChange { s -> s.copy(themeMode = k) } }
+            )
+            Spacer(Modifier.height(10.dp))
+            WikiToggle(stringResource(R.string.setting_dynamic_color), stringResource(R.string.setting_dynamic_color_hint),
+                settings.dynamicColor) { v -> onChange { s -> s.copy(dynamicColor = v) } }
+            Spacer(Modifier.height(10.dp))
+            Text(stringResource(R.string.setting_language), style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(6.dp))
+            SegmentedRow(
+                options = listOf(
+                    "system" to stringResource(R.string.setting_language_system),
+                    "en" to stringResource(R.string.setting_language_en),
+                    "de" to "Deutsch",
+                    "zh" to stringResource(R.string.setting_language_zh)
+                ),
+                selectedKey = settings.language,
+                onSelect = { k -> onChange { s -> s.copy(language = k) } }
+            )
         }
     }
 }
@@ -409,11 +506,16 @@ fun SettingsScreen(
 @Composable
 private fun NavEntry(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
+            .clickable(onClickLabel = title, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.width(12.dp))
+        Box(
+            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp)) }
+        Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -435,6 +537,7 @@ private fun SegmentedRow(
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(3.dp)
+            .selectableGroup()
     ) {
         options.forEach { (key, label) ->
             val selected = key == selectedKey
@@ -446,7 +549,8 @@ private fun SegmentedRow(
                         if (selected) MaterialTheme.colorScheme.surface
                         else androidx.compose.ui.graphics.Color.Transparent
                     )
-                    .clickable { onSelect(key) }
+                    .selectable(selected = selected, role = androidx.compose.ui.semantics.Role.RadioButton) { onSelect(key) }
+                    .heightIn(min = 44.dp)
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -503,13 +607,13 @@ fun SettingsTopBar(title: String, onBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "back")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
             }
             Text(
                 title,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).semantics { heading() }
             )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
@@ -518,12 +622,19 @@ fun SettingsTopBar(title: String, onBack: () -> Unit) {
 
 @Composable
 private fun WikiToggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(modifier = Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    // the whole row toggles, and screen readers announce it as one switch
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp))
+            .toggleable(value = checked, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = null)
     }
 }

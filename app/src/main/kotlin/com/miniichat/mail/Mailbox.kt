@@ -6,7 +6,6 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
 import com.miniichat.email.Email
 import com.miniichat.email.EmailParser
-import com.miniichat.mcp.OkHttpTransport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,7 +25,6 @@ class Mailbox(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val accSer = ListSerializer(MailAccount.serializer())
     private val headSer = ListSerializer(MailHeader.serializer())
-    private val http = OkHttpTransport(connectTimeoutSec = 8, readTimeoutSec = 90)
     private val lock = Mutex()
     private val headersFile get() = File(context.filesDir, "mail/headers.json")
 
@@ -80,7 +78,7 @@ class Mailbox(private val context: Context) {
 
     private fun source(a: MailAccount): MailSource = when (a.kind) {
         MailKind.IMAP -> ImapSource(a)
-        MailKind.EWS -> EwsClient(MailAccount.ewsEndpoint(a.ewsUrl), a.user, a.password, http)
+        MailKind.EWS -> EwsClient(MailAccount.ewsEndpoint(a.ewsUrl), a.user, a.password, EwsTransport(a.user, a.password))
     }
 
     /** List the newest mails of every account (or one): sender and subject only. Returns errors per account. */

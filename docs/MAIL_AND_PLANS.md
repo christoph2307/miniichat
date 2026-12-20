@@ -5,8 +5,10 @@
 Settings → Connections → **Mail accounts**:
 
 - **Exchange (EWS)**: on-premises Exchange over Exchange Web Services. Enter the host (`mail.firma.de`) or the full
-  `https://…/EWS/Exchange.asmx` URL, user (`DOMAIN\user` or `user@firma.de`) and password. Login uses HTTP Basic;
-  servers that only offer NTLM/Kerberos are reported as such. Microsoft 365 (OAuth) is not supported.
+  `https://…/EWS/Exchange.asmx` URL, user (`DOMAIN\user`, or `user@firma.de`) and password. The app answers whatever
+  the server asks for: **NTLMv2** (also inside `Negotiate`, which Windows servers accept) or Basic. Pure Kerberos
+  (NTLM disabled by domain policy) cannot work from a phone that is not in the domain; the app says so. Microsoft 365
+  (OAuth) is not supported.
 - **IMAP**: host, port (993 SSL / 143 STARTTLS), folder (default `INBOX`).
 
 Passwords are stored in encrypted preferences on the phone.
