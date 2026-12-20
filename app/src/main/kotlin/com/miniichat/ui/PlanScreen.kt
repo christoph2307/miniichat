@@ -92,6 +92,7 @@ data class PlanActions(
  * Review screen of a generated task plan. Every task starts as "to review"; only accepted tasks are
  * added to the project or pushed to Kaneo, and only when the user presses the button.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlanScreen(
     project: Project,
