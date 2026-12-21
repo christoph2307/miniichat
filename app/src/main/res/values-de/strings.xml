@@ -560,7 +560,7 @@
     <string name="inbox">Eingang</string>
     <string name="home_inbox_sub">Schnelle Chats und Notizen, noch nicht einsortiert · %1$d Chats</string>
     <string name="home_active">Aktiv</string>
-    <string name="home_no_projects">Noch keine Projekte. Leg unten eins an oder chatte einfach im Eingang.</string>
+    <string name="home_no_projects">Noch keine Projekte. Leg unten eins an.</string>
     <string name="new_project">Neues Projekt</string>
     <string name="home_archived">Archiviert · %1$d</string>
     <string name="home_open_count">%1$d offen</string>
@@ -580,4 +580,9 @@
     <string name="settings_cat_mcp">Tools und Sync (MCP)</string>
     <string name="settings_cat_mcp_sub">Outline, Kaneo, weitere MCP-Server</string>
     <string name="connections_no_mail">E-Mail-Konten sind nicht hier: Einstellungen → E-Mail-Konten.</string>
+    <string name="connections_via">Verbinden über</string>
+    <string name="connections_via_api">REST-API (API-Schlüssel)</string>
+    <string name="connections_api_key">API-Schlüssel</string>
+    <string name="connections_kaneo_key_hint">Kaneo → Einstellungen → API-Schlüssel → Erstellen</string>
+    <string name="connections_api_no_chat">Über die REST-API wird der Server nur zum Synchronisieren genutzt; Werkzeuge im Chat brauchen MCP.</string>
 </resources>

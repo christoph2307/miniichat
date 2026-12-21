@@ -476,7 +476,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun testServer(id: String) {
         viewModelScope.launch {
             val r = connections.test(id)
-            showToast(r.fold({ t -> "✓ ${connections.server(id)?.name}: ${t.size} tools" }, { e -> describeMcpError(connections.server(id)?.name, e) }))
+            val srv = connections.server(id)
+            showToast(r.fold({ t -> if (srv?.useApi == true) "✓ ${srv.name}: ${srv.lastStatus}" else "✓ ${srv?.name}: ${t.size} tools" },
+                { e -> describeMcpError(srv?.name, e) }))
         }
     }
 
@@ -541,7 +543,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val state = com.miniichat.mcp.sync.FileSyncState(connections.stateFile(s.id))
                 val conn = connections.connection(s)
-                val engine = com.miniichat.mcp.sync.KaneoSync(com.miniichat.mcp.sync.ToolCaller { n, a -> conn.client.callOk(n, a) }, state, s.kaneoWorkspaceId)
+                val engine = com.miniichat.mcp.sync.KaneoSync(conn.caller, state, s.kaneoWorkspaceId)
                 val review = engine.compare(projectStore.projects.value, projectStore.items.value)
                 kaneoSession = engine to state
                 connections.update(s.id) { it.copy(lastReachable = System.currentTimeMillis()) }
@@ -602,7 +604,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val state = com.miniichat.mcp.sync.FileSyncState(connections.stateFile(s.id))
         return try {
             val conn = connections.connection(s)
-            val caller = com.miniichat.mcp.sync.ToolCaller { n, a -> conn.client.callOk(n, a) }
+            val caller = conn.caller
             val report = when (s.kind) {
                 com.miniichat.mcp.McpKind.KANEO -> return null   // see startKaneoReview
                 com.miniichat.mcp.McpKind.OUTLINE -> {
@@ -2190,7 +2192,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     val r = kotlinx.coroutines.withTimeoutOrNull(20_000) {
                         runCatching {
                             val conn = connections.connection(s)
-                            val caller = com.miniichat.mcp.sync.ToolCaller { n, a -> conn.client.callOk(n, a) }
+                            val caller = conn.caller
                             com.miniichat.mcp.sync.KaneoSync(caller, st, s.kaneoWorkspaceId).listTasks(kp)
                         }
                     }
@@ -2207,7 +2209,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     val r = kotlinx.coroutines.withTimeoutOrNull(25_000) {
                         runCatching {
                             val conn = connections.connection(s)
-                            val caller = com.miniichat.mcp.sync.ToolCaller { n, a -> conn.client.callOk(n, a) }
+                            val caller = conn.caller
                             com.miniichat.plan.PlanSources.outline(caller, p.title, own)
                         }
                     }
@@ -2280,7 +2282,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         com.miniichat.plan.Schedule.start(t, slots[t.key], plan))
                 }
                 val conn = connections.connection(s)
-                val caller = com.miniichat.mcp.sync.ToolCaller { n, a -> conn.client.callOk(n, a) }
+                val caller = conn.caller
                 val r = com.miniichat.mcp.sync.KaneoSync(caller, state, s.kaneoWorkspaceId).pushPlan(project, push)
                 updatePlan { p -> p.copy(tasks = p.tasks.map { t -> r.taskIds[t.key]?.let { t.copy(kaneoTaskId = it) } ?: t }) }
                 val line = "${s.name}: ${r.summary()}" + (r.errors.firstOrNull()?.let { " — $it" } ?: "")

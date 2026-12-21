@@ -155,7 +155,7 @@ class McpClient(
         if (resp.code == 404 && sessionId != null && method != "initialize") throw SessionExpired()
         checkStatus(resp)
         resp.header("Mcp-Session-Id")?.let { sessionId = it }
-        val msg = parseResponse(resp, id) ?: throw McpProtocolError(noAnswer(method, resp))
+        val msg = parseResponse(resp, id) ?: throw McpProtocolError(noAnswer(method, resp, url))
         (msg["error"] as? JsonObject)?.let { e ->
             throw McpProtocolError("${e["message"]?.jsonPrimitive?.contentOrNull ?: "error"} (${e["code"]})")
         }
@@ -190,6 +190,8 @@ class McpClient(
 
     companion object {
         const val PROTOCOL_VERSION = "2025-06-18"
+        /** Set by the transport when redirects were followed: the address that finally answered. */
+        const val FINAL_URL_HEADER = "X-Mcp-Final-Url"
 
         /** The JSON-RPC message answering [id], from a JSON or SSE body. */
         fun parseResponse(resp: HttpResponse, id: Int): JsonObject? {
@@ -204,13 +206,19 @@ class McpClient(
         }
 
         /** Why a 2xx reply held no JSON-RPC answer, in words the user can act on. */
-        fun noAnswer(method: String, resp: HttpResponse): String {
+        fun noAnswer(method: String, resp: HttpResponse, url: String = ""): String {
             val type = resp.header("Content-Type").orEmpty().substringBefore(';').trim()
             val body = resp.body.trim()
             val looksHtml = type.contains("html") || body.startsWith("<!doctype", true) || body.startsWith("<html", true)
+            val finalUrl = resp.header(FINAL_URL_HEADER)
+            val title = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                .find(body)?.groupValues?.get(1)?.replace(Regex("\\s+"), " ")?.trim()?.take(80)
             return when {
-                looksHtml -> "No answer to $method: the address returns a web page, not an MCP endpoint. " +
-                    "Check the server address and MCP path (HTTP ${resp.code})."
+                looksHtml -> "No answer to $method: a web page came back" +
+                    (title?.takeIf { it.isNotEmpty() }?.let { " (\"$it\")" } ?: "") + ", not the MCP endpoint" +
+                    (if (finalUrl != null) ". The request to $url was redirected to $finalUrl: a sign-in page or proxy " +
+                        "in front of the server, or a different address." else " from $url. Check the address and MCP path; " +
+                        "a sign-in page or proxy in front of the server shows the same.") + " (HTTP ${resp.code})"
                 body.isEmpty() -> "No answer to $method: the server replied HTTP ${resp.code} with an empty body" +
                     (if (type.isNotEmpty()) " ($type)" else "") + ". It may only speak the older SSE transport " +
                     "or the MCP path is wrong."

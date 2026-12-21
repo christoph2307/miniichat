@@ -80,6 +80,11 @@ class Connections(private val context: Context) {
     suspend fun test(id: String): Result<List<McpTool>> {
         val s = server(id) ?: return Result.failure(IllegalStateException("unknown server"))
         return runCatching {
+            connection(s).rest?.let { api ->
+                val info = api.check()
+                update(id) { it.copy(lastReachable = System.currentTimeMillis(), lastStatus = "API · $info") }
+                return@runCatching emptyList()
+            }
             val tools = connection(s).client.listTools()
             update(id) { it.copy(toolCache = encodeTools(tools), lastReachable = System.currentTimeMillis()) }
             tools
@@ -132,7 +137,7 @@ class Connections(private val context: Context) {
 
     suspend fun kaneoWorkspaces(id: String): List<Pair<String, String>> {
         val s = server(id) ?: return emptyList()
-        val r = connection(s).client.callOk("list_workspaces", JsonObject(emptyMap()))
+        val r = connection(s).caller.call("list_workspaces", JsonObject(emptyMap()))
         return r.jsonValues().flatMap { com.miniichat.mcp.sync.KaneoSync.objects(it) }.mapNotNull { o ->
             val wid = o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
             wid to (o["name"]?.jsonPrimitive?.contentOrNull ?: wid)
@@ -147,7 +152,7 @@ class Connections(private val context: Context) {
     suspend fun chatTools(projectChat: Boolean): List<ChatTool> {
         val out = mutableListOf<ChatTool>()
         for (s in _servers.value) {
-            if (!s.enabled || !s.signedIn) continue
+            if (!s.enabled || !s.signedIn || s.useApi) continue
             if (s.chatScope == ChatScope.OFF || (s.chatScope == ChatScope.PROJECTS && !projectChat)) continue
             var tools = decodeTools(s.toolCache)
             if (tools.isEmpty()) tools = withTimeoutOrNull(6_000) { test(s.id).getOrNull() }.orEmpty()

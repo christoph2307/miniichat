@@ -165,6 +165,10 @@ class McpOAuthTest {
     @Test fun missingAnswerSaysWhatCameBack() {
         val html = HttpResponse(200, mapOf("Content-Type" to listOf("text/html")), "<!DOCTYPE html><html></html>")
         assertTrue(McpClient.noAnswer("initialize", html).contains("web page"))
+        val login = HttpResponse(200, mapOf("Content-Type" to listOf("text/html"), McpClient.FINAL_URL_HEADER to listOf("https://sso.firma.de/login")),
+            "<html><head><title>Sign in</title></head></html>")
+        val m = McpClient.noAnswer("initialize", login, "https://k.firma.de/api/mcp")
+        assertTrue(m, m.contains("\"Sign in\"") && m.contains("https://sso.firma.de/login"))
         val empty = HttpResponse(202, emptyMap(), "")
         assertTrue(McpClient.noAnswer("initialize", empty).contains("empty body"))
         assertTrue(McpClient.isRpcAnswer("""{"jsonrpc":"2.0","id":1,"result":{}}"""))

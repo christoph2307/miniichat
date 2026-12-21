@@ -149,8 +149,6 @@ fun ProjectsHome(
         projects.filter { !it.archived && it.id != INBOX_ID }.sortedByDescending { stats[it.id]?.lastActive ?: 0L }
     }
     val archived = remember(projects) { projects.filter { it.archived && it.id != INBOX_ID }.sortedBy { it.title.lowercase() } }
-    val inboxChats = stats[INBOX_ID]?.chats ?: chats.count { it.projectId == INBOX_ID && !it.archived }
-    val todayList = remember(items, projects) { todayEntries(items, projects) }
     val byId = remember(projects) { projects.associateBy { it.id } }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -178,7 +176,7 @@ fun ProjectsHome(
 
             if (searching && query.isNotBlank()) {
                 val q = query.trim().lowercase()
-                val ps = projects.filter { it.title.lowercase().contains(q) }
+                val ps = projects.filter { it.id != INBOX_ID && it.title.lowercase().contains(q) }
                 val cs = chats.filter { c ->
                     c.title.lowercase().contains(q) || c.messages.any { it.content.lowercase().contains(q) }
                 }.sortedByDescending { it.updatedAt }.take(50)
@@ -200,24 +198,6 @@ fun ProjectsHome(
                 }
             } else {
                 LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp)) {
-                    if (todayList.isNotEmpty()) item { Spacer(Modifier.height(6.dp)); TodayBox(todayList, cb) }
-                    item {
-                        Spacer(Modifier.height(12.dp))
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                                .clickable(onClick = onOpenInbox).padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconTile(byId[INBOX_ID]?.icon ?: "📥")
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(byId[INBOX_ID]?.title ?: stringResource(R.string.inbox), style = MaterialTheme.typography.titleMedium)
-                                Text(stringResource(R.string.home_inbox_sub, inboxChats), style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
                     item { HomeLabel(stringResource(R.string.home_active)) }
                     if (active.isEmpty()) item {
                         Text(stringResource(R.string.home_no_projects), style = MaterialTheme.typography.bodyMedium,
@@ -284,8 +264,6 @@ private fun ProjectRow(p: Project, s: ProjectStats?, today: LocalDate, onClick: 
     val fmt = remember { DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()) }
     val parts = buildList {
         if (s != null) {
-            add(stringResource(R.string.home_open_count, s.open))
-            s.next?.let { add(stringResource(R.string.home_next, if (it == today) stringResource(R.string.projects_today) else it.format(fmt))) }
             add(stringResource(R.string.home_chat_count, s.chats))
         }
     }
@@ -301,8 +279,6 @@ private fun ProjectRow(p: Project, s: ProjectStats?, today: LocalDate, onClick: 
             if (parts.isNotEmpty()) Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (s != null && s.dueNow) Pill(stringResource(R.string.projects_today), true)
-        else if (s != null && s.open > 0) Pill(s.open.toString(), false)
     }
 }
 

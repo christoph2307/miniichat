@@ -199,7 +199,7 @@ private fun ServerEditDialog(
     var address by remember { mutableStateOf(initial.url) }
     var workspaces by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
-    fun result() = s.copy(url = McpServerConfig.endpointFor(s.kind, address).takeIf { address.isNotBlank() } ?: "",
+    fun result() = s.copy(url = McpServerConfig.endpointFor(s.kind, address, s.useApi).takeIf { address.isNotBlank() } ?: "",
         name = s.name.ifBlank { address.substringAfter("://").substringBefore('/') })
 
     AlertDialog(
@@ -209,15 +209,25 @@ private fun ServerEditDialog(
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(s.name, { s = s.copy(name = it) }, label = { Text(stringResource(R.string.connections_name)) },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
+                // Outline and Kaneo: MCP, or their normal REST API with an API key
+                if (s.kind != McpKind.OTHER) {
+                    Label(stringResource(R.string.connections_via))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = !s.useApi, onClick = { s = s.copy(useApi = false) }, label = { Text("MCP") })
+                        FilterChip(selected = s.useApi, onClick = { s = s.copy(useApi = true, auth = McpAuthType.BEARER) },
+                            label = { Text(stringResource(R.string.connections_via_api)) })
+                    }
+                }
                 OutlinedTextField(address, { address = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     label = { Text(stringResource(if (s.kind == McpKind.OTHER) R.string.connections_url else R.string.connections_address)) },
                     placeholder = { Text(when (s.kind) { McpKind.OUTLINE -> "https://wiki.firma.de"; McpKind.KANEO -> "https://kaneo.firma.de"
                         McpKind.OTHER -> "https://server/mcp" }) },
-                    supportingText = if (s.kind != McpKind.OTHER && address.isNotBlank()) ({ Text("→ " + McpServerConfig.endpointFor(s.kind, address)) }) else null,
+                    supportingText = if (s.kind != McpKind.OTHER && address.isNotBlank()) ({
+                        Text("→ " + McpServerConfig.endpointFor(s.kind, address, s.useApi) + if (s.useApi) "/api/…" else "") }) else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
 
-                Label(stringResource(R.string.connections_auth))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!s.useApi) Label(stringResource(R.string.connections_auth))
+                if (!s.useApi) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(McpAuthType.BEARER to R.string.connections_auth_token, McpAuthType.OAUTH to R.string.connections_auth_oauth,
                         McpAuthType.HEADER to R.string.connections_auth_header, McpAuthType.NONE to R.string.connections_auth_none).forEach { (a, l) ->
                         FilterChip(selected = s.auth == a, onClick = { s = s.copy(auth = a) }, label = { Text(stringResource(l)) })
@@ -228,8 +238,13 @@ private fun ServerEditDialog(
                         if (s.auth == McpAuthType.HEADER) OutlinedTextField(s.headerName, { s = s.copy(headerName = it) }, singleLine = true,
                             label = { Text(stringResource(R.string.connections_header_name)) }, placeholder = { Text("X-Api-Key") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(s.token, { s = s.copy(token = it) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                            label = { Text(stringResource(R.string.connections_token)) }, visualTransformation = PasswordVisualTransformation(),
-                            supportingText = if (s.kind == McpKind.OUTLINE) ({ Text(stringResource(R.string.connections_outline_token_hint)) }) else null)
+                            label = { Text(stringResource(if (s.useApi) R.string.connections_api_key else R.string.connections_token)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            supportingText = when {
+                                s.kind == McpKind.OUTLINE -> ({ Text(stringResource(R.string.connections_outline_token_hint)) })
+                                s.kind == McpKind.KANEO && s.useApi -> ({ Text(stringResource(R.string.connections_kaneo_key_hint)) })
+                                else -> null
+                            })
                     }
                     McpAuthType.OAUTH -> Text(stringResource(R.string.connections_oauth_hint), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -257,8 +272,10 @@ private fun ServerEditDialog(
                     }
                 }
 
-                Label(stringResource(R.string.connections_chat_scope))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (s.useApi) Text(stringResource(R.string.connections_api_no_chat), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!s.useApi) Label(stringResource(R.string.connections_chat_scope))
+                if (!s.useApi) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(ChatScope.OFF to R.string.connections_scope_off, ChatScope.PROJECTS to R.string.connections_scope_projects,
                         ChatScope.ALL to R.string.connections_scope_all).forEach { (c, l) ->
                         FilterChip(selected = s.chatScope == c, onClick = { s = s.copy(chatScope = c) }, label = { Text(stringResource(l)) })
