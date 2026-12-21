@@ -9,16 +9,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -36,26 +33,27 @@ import com.miniichat.data.ProviderConfig
 import kotlinx.coroutines.launch
 
 private enum class Screen { Chat, Settings, Providers, ProviderEdit, Assistants, Speech, Wiki, Note, Export, ExportTargets,
-    Templates, Vocabulary, LocalModels, Today, Connections, Mail, Plan, Project, KaneoSync }
+    Templates, Vocabulary, LocalModels, Today, Connections, Mail, Plan, Project, KaneoSync, Home, MailAccounts }
+
+/** The top-level tabs; everything else opens over them. */
+private val TabScreens = setOf(Screen.Home, Screen.Today, Screen.Mail, Screen.Wiki)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(vm: ChatViewModel) {
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    var screen by rememberSaveable { mutableStateOf(Screen.Chat) }
+    var screen by rememberSaveable { mutableStateOf(Screen.Home) }
     var showModelPicker by rememberSaveable { mutableStateOf(false) }
     var editingProvider by remember { mutableStateOf<ProviderConfig?>(null) }
 
-    androidx.activity.compose.BackHandler(enabled = drawerState.isOpen) {
-        scope.launch { drawerState.close() }
-    }
     androidx.activity.compose.BackHandler(enabled = showModelPicker) {
         showModelPicker = false
     }
     var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    var settingsBack by rememberSaveable { mutableStateOf(Screen.Home) }
+    fun openSettings() { if (screen != Screen.Settings) settingsBack = screen; settingsPage = null; screen = Screen.Settings }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Settings) {
-        screen = Screen.Chat
+        screen = settingsBack
     }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Providers) {
         screen = Screen.Settings
@@ -95,7 +93,7 @@ fun AppRoot(vm: ChatViewModel) {
         if (prev != null) { noteBackStack = noteBackStack.dropLast(1); noteId = prev }
         else screen = noteReturn
     }
-    androidx.activity.compose.BackHandler(enabled = screen == Screen.Wiki) { screen = Screen.Chat }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Wiki) { screen = Screen.Home }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Note) { closeNote() }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Export) { screen = exportReturn }
 
@@ -107,17 +105,16 @@ fun AppRoot(vm: ChatViewModel) {
     // a project opens its own screen: Tasks · Chats · Files, with a chat bar at the bottom
     var projectScreenId by rememberSaveable { mutableStateOf<String?>(null) }
     var projectTab by rememberSaveable { mutableStateOf(ProjectTab.TASKS) }
-    var projectReturn by rememberSaveable { mutableStateOf(Screen.Chat) }
+    var projectReturn by rememberSaveable { mutableStateOf(Screen.Home) }
     fun openProject(id: String, tab: ProjectTab? = null) {
-        if (screen != Screen.Project) projectReturn = if (screen == Screen.Today) Screen.Today else Screen.Chat
+        if (screen != Screen.Project) projectReturn = if (screen in TabScreens) screen else Screen.Home
         if (projectScreenId != id) projectTab = ProjectTab.TASKS
         tab?.let { projectTab = it }
         projectScreenId = id
         screen = Screen.Project
-        scope.launch { drawerState.close() }
     }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Project) { screen = projectReturn }
-    androidx.activity.compose.BackHandler(enabled = screen == Screen.Today) { screen = Screen.Chat }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Today) { screen = Screen.Home }
 
     // ── back in the chat: return to where the chat was opened from, otherwise ask for a second press ──
     var chatReturn by rememberSaveable { mutableStateOf<Screen?>(null) }
@@ -129,14 +126,23 @@ fun AppRoot(vm: ChatViewModel) {
     }
     var exitArmed by remember { mutableStateOf(false) }
     val backCtx = androidx.compose.ui.platform.LocalContext.current
-    androidx.activity.compose.BackHandler(enabled = screen == Screen.Chat && !drawerState.isOpen && !showModelPicker && !exitArmed) {
+    // back in a chat: where it was opened from, otherwise its project's chats
+    fun chatBack() {
         val back = chatReturn
-        if (back != null) { chatReturn = null; screen = back }
-        else {
-            exitArmed = true
-            vm.showToast(backCtx.getString(R.string.back_again_to_exit))
-            scope.launch { kotlinx.coroutines.delay(2500); exitArmed = false }
+        chatReturn = null
+        val pid = vm.conversations.value.firstOrNull { it.id == vm.activeId.value }?.projectId
+        when {
+            back != null -> screen = back
+            pid != null -> { openProject(pid, ProjectTab.CHATS); projectReturn = Screen.Home }
+            else -> screen = Screen.Home
         }
+    }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Chat && !showModelPicker) { chatBack() }
+    // on the Projects tab, back twice leaves the app
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Home && !exitArmed) {
+        exitArmed = true
+        vm.showToast(backCtx.getString(R.string.back_again_to_exit))
+        scope.launch { kotlinx.coroutines.delay(2500); exitArmed = false }
     }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.ExportTargets) { screen = exportTargetsReturn }
 
@@ -175,15 +181,17 @@ fun AppRoot(vm: ChatViewModel) {
         }
     }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Connections) { screen = Screen.Settings }
+    var mailAccountsReturn by rememberSaveable { mutableStateOf(Screen.Settings) }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.MailAccounts) { screen = mailAccountsReturn }
     val mailAccounts by vm.mailAccounts.collectAsState()
     val mailHeaders by vm.mailHeaders.collectAsState()
     val mailBusy by vm.mailBusy.collectAsState()
     val plan by vm.plan.collectAsState()
     val planRun by vm.planRun.collectAsState()
     var planProjectId by rememberSaveable { mutableStateOf<String?>(null) }
-    var mailReturn by rememberSaveable { mutableStateOf(Screen.Chat) }
-    fun openMail() { if (screen != Screen.Mail) mailReturn = screen; screen = Screen.Mail; scope.launch { drawerState.close() } }
-    var planReturn by rememberSaveable { mutableStateOf(Screen.Chat) }
+    var mailReturn by rememberSaveable { mutableStateOf(Screen.Home) }
+    fun openMail() { if (screen != Screen.Mail) mailReturn = if (screen in TabScreens) Screen.Home else screen; screen = Screen.Mail }
+    var planReturn by rememberSaveable { mutableStateOf(Screen.Home) }
     fun openPlan(pid: String) { vm.loadPlan(pid); planProjectId = pid; planReturn = screen; screen = Screen.Plan }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Mail) { screen = mailReturn }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Plan) { screen = planReturn }
@@ -195,7 +203,7 @@ fun AppRoot(vm: ChatViewModel) {
         onAssign = { keys, pid, dl -> vm.assignMail(keys, pid, dl) },
         onClearUnassigned = { vm.clearUnassignedMail() },
         onOpenNote = { openNote(it, Screen.Mail) },
-        onOpenAccounts = { screen = Screen.Connections }
+        onOpenAccounts = { mailAccountsReturn = screen; screen = Screen.MailAccounts }
     )
     var emailTargetProject by rememberSaveable { mutableStateOf<String?>(null) }
     val emailPicker = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -266,7 +274,7 @@ fun AppRoot(vm: ChatViewModel) {
     val recordRequest by vm.recordRequest.collectAsState()
     // Kaneo sync review: opens over whatever screen started it and returns there
     val kaneoReview by vm.kaneoReview.collectAsState()
-    var kaneoReturn by rememberSaveable { mutableStateOf(Screen.Chat) }
+    var kaneoReturn by rememberSaveable { mutableStateOf(Screen.Home) }
     LaunchedEffect(kaneoReview != null) {
         if (kaneoReview != null && screen != Screen.KaneoSync) { kaneoReturn = screen; screen = Screen.KaneoSync }
         else if (kaneoReview == null && screen == Screen.KaneoSync) screen = kaneoReturn
@@ -322,6 +330,36 @@ fun AppRoot(vm: ChatViewModel) {
     val activeProvider = allProviders.firstOrNull { it.id == settings.activeProviderId }
     val assistants by vm.assistants.collectAsState()
 
+    // new chat / new project / chat menu dialogs
+    var showNewChat by rememberSaveable { mutableStateOf(false) }
+    var newProjectPrompt by rememberSaveable { mutableStateOf(0) }   // 0 none, 1 open its screen, 2 start a chat in it
+    var renamingChat by remember { mutableStateOf<com.miniichat.data.Conversation?>(null) }
+    var movingChat by rememberSaveable { mutableStateOf<String?>(null) }
+    var deletingChat by remember { mutableStateOf<com.miniichat.data.Conversation?>(null) }
+    val todayCount = remember(projectItems, projects) { todayEntries(projectItems, projects).size }
+    val mailCount = mailHeaders.count { it.projectId == null }
+
+    @Composable
+    fun Tabbed(content: @Composable () -> Unit) {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalInTabs provides true) { content() }
+            }
+            HomeBottomBar(
+                tab = when (screen) { Screen.Today -> HomeTab.TODAY; Screen.Mail -> HomeTab.MAIL; Screen.Wiki -> HomeTab.WIKI; else -> HomeTab.PROJECTS },
+                todayCount = todayCount,
+                mailCount = mailCount
+            ) { t ->
+                screen = when (t) {
+                    HomeTab.PROJECTS -> Screen.Home
+                    HomeTab.TODAY -> Screen.Today
+                    HomeTab.MAIL -> { mailReturn = Screen.Home; Screen.Mail }
+                    HomeTab.WIKI -> Screen.Wiki
+                }
+            }
+        }
+    }
+
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(toast) {
         toast?.let {
@@ -337,67 +375,20 @@ fun AppRoot(vm: ChatViewModel) {
     ) {
         when (screen) {
             Screen.Chat -> {
-                ModalNavigationDrawer(
-                    drawerState = drawerState,
-                    drawerContent = {
-                        GlassDrawer(
-                            conversations = conversations,
-                            activeId = activeId,
-                            onSelect = { id ->
-                                vm.selectConversation(id)
-                                scope.launch { drawerState.close() }
-                            },
-                            onNew = {
-                                vm.newConversation()
-                                scope.launch { drawerState.close() }
-                            },
-                            onDelete = { vm.deleteConversation(it) },
-                            onRename = { id, t -> vm.renameConversation(id, t) },
-                            onOpenSettings = {
-                                screen = Screen.Settings
-                                scope.launch { drawerState.close() }
-                            },
-                            onOpenWiki = {
-                                screen = Screen.Wiki
-                                scope.launch { drawerState.close() }
-                            },
-                            onArchive = { id, a -> vm.archiveConversation(id, a) },
-                            projects = projects,
-                            projectItems = projectItems,
-                            activeProjectId = activeConv?.projectId,
-                            onOpenToday = {
-                                screen = Screen.Today
-                                scope.launch { drawerState.close() }
-                            },
-                            onOpenMail = if (mailAccounts.isNotEmpty()) ({ openMail() }) else null,
-                            mailBadge = mailHeaders.count { it.projectId == null },
-                            onOpenProject = { openProject(it) },
-                            onNewProjectByVoice = {
-                                vm.newProjectByChat()
-                                scope.launch { drawerState.close() }
-                            },
-                            onNewProject = { t ->
-                                vm.createProject(t)
-                                scope.launch { drawerState.close() }
-                            }
-                        )
-                    }
-                ) {
                     ChatScreen(
                         conversation = activeConv,
                         settings = settings,
                         activeProvider = activeProvider,
                         isStreaming = isStreaming,
                         streamingOverlay = streamingOverlay,
-                        onMenu = { scope.launch { drawerState.open() } },
+                        onBack = { chatBack() },
                         onSend = { text, atts -> vm.sendMessage(text, atts) },
                         onStop = { vm.stopStreaming() },
                         onRegenerate = { vm.regenerate() },
                         onRegenerateFrom = { msgId -> vm.regenerateFrom(msgId) },
                         onDeleteMessage = { msgId -> vm.deleteMessage(msgId) },
                         onEditMessage = { msgId, newText -> vm.editMessage(msgId, newText) },
-                        onNew = { vm.newConversation() },
-                        onOpenSettings = { screen = Screen.Settings },
+                        onOpenSettings = { openSettings() },
                         onPickModel = {
                             if (allProviders.isEmpty()) {
                                 editingProvider = null
@@ -454,29 +445,52 @@ fun AppRoot(vm: ChatViewModel) {
                         syncing = syncing,
                         chipProjects = remember(projects) { projects.filter { !it.archived } },
                         recordRequest = recordRequest,
-                        onRecordRequestHandled = { vm.consumeRecordRequest() }
+                        onRecordRequestHandled = { vm.consumeRecordRequest() },
+                        onMoveChat = activeConv?.let { c -> { movingChat = c.id } },
+                        onRenameChat = activeConv?.let { c -> { renamingChat = c } },
+                        onArchiveChat = activeConv?.let { c -> { vm.archiveConversation(c.id); chatBack() } },
+                        onDeleteChat = activeConv?.let { c -> { deletingChat = c } },
+                        isInbox = activeConv?.projectId == com.miniichat.projects.INBOX_ID
                     )
-                }
+            }
+            Screen.Home -> Tabbed {
+                ProjectsHome(
+                    projects = projects,
+                    items = projectItems,
+                    chats = conversations,
+                    cb = projectCallbacks(null, Screen.Home),
+                    onOpenProject = { openProject(it) },
+                    onOpenInbox = { openProject(com.miniichat.projects.INBOX_ID, ProjectTab.CHATS) },
+                    onOpenChat = { chatReturn = Screen.Home; vm.openConversation(it); screen = Screen.Chat },
+                    onNewProject = { newProjectPrompt = 1 },
+                    onNewChat = { showNewChat = true },
+                    onOpenSettings = { openSettings() }
+                )
+            }
+            Screen.MailAccounts -> {
+                MailAccountsScreen(mailAccounts, mailActions, onBack = { screen = mailAccountsReturn })
             }
             Screen.Settings -> {
                 SettingsScreen(
                     settings = settings,
                     providers = providers,
                     assistants = assistants,
-                    onBack = { screen = Screen.Chat },
+                    onBack = { screen = settingsBack },
                     onChange = { vm.updateSettings(it) },
                     onOpenProviders = { screen = Screen.Providers },
                     onOpenAssistants = { screen = Screen.Assistants },
                     onOpenSpeech = { screen = Screen.Speech },
                     onOpenExportTargets = { exportTargetsReturn = Screen.Settings; screen = Screen.ExportTargets },
                     onOpenConnections = { screen = Screen.Connections },
+                    onOpenMailAccounts = { mailAccountsReturn = Screen.Settings; screen = Screen.MailAccounts },
                     onOpenTemplates = { openSub(Screen.Templates, Screen.Settings) },
                     onOpenVocabulary = { openSub(Screen.Vocabulary, Screen.Settings) },
                     onOpenLocalModels = { openSub(Screen.LocalModels, Screen.Settings) },
                     templateCount = templates.size,
                     vocabCount = vocabulary.size,
                     localModels = localModels.sorted(),
-                    connectionsSummary = (mcpServers.map { it.name } + mailAccounts.map { it.label }).joinToString(" · "),
+                    connectionsSummary = mcpServers.joinToString(" · ") { it.name },
+                    mailSummary = mailAccounts.joinToString(" · ") { it.label },
                     page = settingsPage,
                     onPage = { settingsPage = it }
                 )
@@ -521,7 +535,7 @@ fun AppRoot(vm: ChatViewModel) {
                     onUnload = { vm.unloadLocalModel() }
                 )
             }
-            Screen.Wiki -> {
+            Screen.Wiki -> Tabbed {
                 WikiScreen(
                     index = wikiIndex,
                     explicitFolders = wikiFolders,
@@ -529,7 +543,7 @@ fun AppRoot(vm: ChatViewModel) {
                     onFolderChange = { wikiFolder = it },
                     query = wikiQuery,
                     onQueryChange = { wikiQuery = it },
-                    onBack = { screen = Screen.Chat },
+                    onBack = { screen = Screen.Home },
                     onOpenNote = { openNote(it, Screen.Wiki) },
                     onCreateNote = { t, f -> vm.createNote(t, f) },
                     onCreateFolder = { vm.createFolder(it) },
@@ -613,11 +627,11 @@ fun AppRoot(vm: ChatViewModel) {
                     )
                 }
             }
-            Screen.Today -> {
+            Screen.Today -> Tabbed {
                 TodayScreen(
                     projects = projects,
                     items = projectItems,
-                    onBack = { screen = Screen.Chat },
+                    onBack = { screen = Screen.Home },
                     onToggle = { vm.toggleItem(it) },
                     onEditItem = { editingItem = it; editingIsNew = false },
                     onAdd = { record -> vm.openInbox(record); chatReturn = Screen.Today; screen = Screen.Chat }
@@ -647,11 +661,10 @@ fun AppRoot(vm: ChatViewModel) {
                         onSync = { vm.syncNow(it) },
                         onLoadWorkspaces = { id, cb -> vm.loadKaneoWorkspaces(id, cb) }
                     ),
-                    onBack = { screen = Screen.Settings },
-                    extra = { MailAccountsSection(mailAccounts, mailActions) }
+                    onBack = { screen = Screen.Settings }
                 )
             }
-            Screen.Mail -> {
+            Screen.Mail -> Tabbed {
                 MailScreen(
                     accounts = mailAccounts, headers = mailHeaders, projects = projects, busy = mailBusy,
                     actions = mailActions, onBack = { screen = mailReturn }
@@ -659,7 +672,7 @@ fun AppRoot(vm: ChatViewModel) {
             }
             Screen.Plan -> {
                 val pp = planProjectId?.let { id -> projects.firstOrNull { it.id == id } }
-                if (pp == null) { LaunchedEffect(Unit) { screen = Screen.Chat } } else {
+                if (pp == null) { LaunchedEffect(Unit) { screen = Screen.Home } } else {
                     val run = planRun?.takeIf { it.projectId == pp.id }
                     PlanScreen(
                         project = pp,
@@ -747,7 +760,7 @@ fun AppRoot(vm: ChatViewModel) {
     // in-app update: check GitHub releases at most every 20 h, offer the update on the chat screen
     val updateCtx = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.runtime.LaunchedEffect(Unit) { com.miniichat.update.AppUpdater.check(updateCtx, manual = false) }
-    if (screen == Screen.Chat) UpdateDialog()
+    if (screen == Screen.Chat || screen == Screen.Home) UpdateDialog()
 
     editingItem?.let { item ->
         ItemEditDialog(
@@ -772,13 +785,68 @@ fun AppRoot(vm: ChatViewModel) {
         AlertDialog(
             onDismissRequest = { deletingProject = null },
             confirmButton = {
-                TextButton(onClick = { deletingProject = null; vm.deleteProject(p.id); vm.newConversation() }) {
+                TextButton(onClick = {
+                    deletingProject = null; vm.deleteProject(p.id)
+                    if (screen == Screen.Project || screen == Screen.Chat) screen = Screen.Home
+                }) {
                     Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = { TextButton(onClick = { deletingProject = null }) { Text(stringResource(R.string.cancel)) } },
             title = { Text(stringResource(R.string.delete)) },
             text = { Text(stringResource(R.string.project_delete_confirm, p.title)) }
+        )
+    }
+
+    if (showNewChat) NewChatSheet(
+        projects = projects,
+        chats = conversations,
+        onPick = { pid -> showNewChat = false; vm.startProjectChat(pid); chatReturn = null; screen = Screen.Chat },
+        onNewProject = { showNewChat = false; newProjectPrompt = 2 },
+        onDismiss = { showNewChat = false }
+    )
+    if (newProjectPrompt != 0) {
+        val mode = newProjectPrompt
+        TextPromptDialog(stringResource(R.string.new_project), stringResource(R.string.project_title_hint), "",
+            onDismiss = { newProjectPrompt = 0 }) { t ->
+            newProjectPrompt = 0
+            if (t.isNotBlank()) {
+                vm.createProject(t, startChat = mode == 2)
+                if (mode == 2) { chatReturn = null; screen = Screen.Chat }
+            }
+        }
+    }
+    renamingChat?.let { c ->
+        TextPromptDialog(stringResource(R.string.rename), stringResource(R.string.chat_title_hint), c.title,
+            onDismiss = { renamingChat = null }) { t -> renamingChat = null; if (t.isNotBlank()) vm.renameConversation(c.id, t) }
+    }
+    movingChat?.let { id ->
+        MoveChatDialog(
+            projects = projects,
+            currentId = conversations.firstOrNull { it.id == id }?.projectId,
+            onPick = { pid -> movingChat = null; vm.moveConversation(id, pid) },
+            onDismiss = { movingChat = null }
+        )
+    }
+    deletingChat?.let { c ->
+        AlertDialog(
+            onDismissRequest = { deletingChat = null },
+            confirmButton = {
+                TextButton(onClick = {
+                    deletingChat = null
+                    val pid = c.projectId
+                    vm.deleteConversation(c.id)
+                    if (screen == Screen.Chat) {
+                        val back = chatReturn; chatReturn = null
+                        if (back != null) screen = back
+                        else if (pid != null) { openProject(pid, ProjectTab.CHATS); projectReturn = Screen.Home }
+                        else screen = Screen.Home
+                    }
+                }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deletingChat = null }) { Text(stringResource(R.string.cancel)) } },
+            title = { Text(stringResource(R.string.delete)) },
+            text = { Text(stringResource(R.string.chat_delete_confirm, c.title)) }
         )
     }
 

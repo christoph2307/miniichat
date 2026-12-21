@@ -101,7 +101,8 @@ private fun RequestNotificationPermission() {
 private fun ScreenTopBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
     Column(Modifier.padding(WindowInsets.statusBars.asPaddingValues())) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "back") }
+            if (LocalInTabs.current) Spacer(Modifier.width(16.dp))
+            else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "back") }
             Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             actions()
@@ -182,7 +183,7 @@ fun TodayScreen(
         ) { todayContent(projects, items, today, onToggle, onEditItem) }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
         Row(
-            Modifier.fillMaxWidth().padding(WindowInsets.navigationBars.asPaddingValues())
+            Modifier.fillMaxWidth().padding(bottom = navBarBottom())
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

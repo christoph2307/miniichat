@@ -2,7 +2,7 @@
 
 ## Mail accounts
 
-Settings → Connections → **Mail accounts**:
+Settings → **Email accounts** (or the account button on the Mail tab):
 
 - **Exchange (EWS)**: on-premises Exchange over Exchange Web Services. Enter the host (`mail.firma.de`) or the full
   `https://…/EWS/Exchange.asmx` URL, user (`DOMAIN\user`, or `user@firma.de`) and password. The app answers whatever
@@ -15,7 +15,7 @@ Passwords are stored in encrypted preferences on the phone.
 
 ## Mail inbox
 
-Drawer → **Mail** (or the + menu): **Fetch** lists the newest mails with sender, subject and date only. Nothing else is
+The **Mail** tab at the bottom: **Fetch** lists the newest mails with sender, subject and date only. Nothing else is
 downloaded. Select mails and **Assign to project**; with "Download content now" (or later from the project's
 **Emails** section → *Download*) the whole mail is fetched:
 

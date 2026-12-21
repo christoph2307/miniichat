@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -85,6 +86,28 @@ data class MailActions(
 )
 
 // ───────────────────────── accounts (in Connections) ─────────────────────────
+
+/** Settings → Email accounts: Exchange and IMAP accounts on their own screen. */
+@Composable
+fun MailAccountsScreen(accounts: List<MailAccount>, actions: MailActions, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) }
+            Text(stringResource(R.string.settings_cat_mail_accounts), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.weight(1f))
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp)
+                .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp)
+        ) {
+            MailAccountsSection(accounts, actions)
+        }
+    }
+}
 
 @Composable
 fun MailAccountsSection(accounts: List<MailAccount>, actions: MailActions) {
@@ -232,7 +255,8 @@ fun MailScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (selected.isEmpty()) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) }
+                if (LocalInTabs.current) Spacer(Modifier.width(16.dp))
+                else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) }
                 Text(stringResource(R.string.mail_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     modifier = Modifier.weight(1f))
                 if (busy != null) CircularProgressIndicator(Modifier.size(22.dp).padding(end = 4.dp), strokeWidth = 2.dp)
@@ -240,6 +264,9 @@ fun MailScreen(
                     Icon(Icons.Default.Refresh, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.mail_fetch))
+                }
+                IconButton(onClick = actions.onOpenAccounts) {
+                    Icon(Icons.Default.ManageAccounts, contentDescription = stringResource(R.string.settings_cat_mail_accounts))
                 }
             } else {
                 IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Default.Close, null) }
@@ -258,8 +285,8 @@ fun MailScreen(
             return@Column
         }
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(filter == 0, { filter = 0; selected = emptySet() }, { Text(stringResource(R.string.mail_unassigned)) })
-            FilterChip(filter == 2, { filter = 2; selected = emptySet() }, { Text(stringResource(R.string.mail_assigned)) })
+            FilterChip(filter == 0, { filter = 0; selected = emptySet() }, { Text(stringResource(R.string.mail_unassigned) + " · " + headers.count { it.projectId == null }) })
+            FilterChip(filter == 2, { filter = 2; selected = emptySet() }, { Text(stringResource(R.string.mail_assigned) + " · " + headers.count { it.projectId != null }) })
             FilterChip(filter == 1, { filter = 1; selected = emptySet() }, { Text(stringResource(R.string.mail_all)) })
         }
         if (shown.isEmpty()) {
@@ -310,7 +337,7 @@ fun MailScreen(
         if (selected.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                    .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+                    .padding(bottom = navBarBottom()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (headers.any { it.key in selected && it.projectId != null }) OutlinedButton(onClick = {
@@ -320,7 +347,7 @@ fun MailScreen(
             }
         } else if (filter == 0 && shown.isNotEmpty()) {
             TextButton(onClick = actions.onClearUnassigned, modifier = Modifier.padding(start = 8.dp)
-                .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())) {
+                .padding(bottom = navBarBottom())) {
                 Text(stringResource(R.string.mail_clear_unassigned))
             }
         }

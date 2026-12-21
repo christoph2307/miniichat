@@ -8,14 +8,20 @@ MiniiChat talks to servers through the **Model Context Protocol** (Streamable HT
 | **Kaneo** | Source of truth for tasks: manual sync with a reviewed diff. | Browser sign-in (OAuth with PKCE; Kaneo's HTTP MCP needs it) |
 | **Other MCP server** | Its tools can be used by the chat model. | API key / token, custom header, browser sign-in or none |
 
-Set them up in **Settings → Connections (MCP)**. For Outline and Kaneo you only enter the server address; the app
-adds the MCP path (`/mcp` for Outline, `/api/mcp` for Kaneo).
+Set them up in **Settings → Tools and sync (MCP)**. For Outline and Kaneo you only enter the server address; the app
+adds the MCP path (`/mcp` for Outline, `/api/mcp` for Kaneo). Email accounts are a separate entry:
+**Settings → Email accounts**.
+
+**"No answer to initialize"**: the server replied, but not with an MCP answer. The message now says what came
+back: *a web page* means the address or MCP path is wrong (the web app answered instead of its MCP endpoint);
+*an empty body* usually means a server that only speaks the older SSE transport, or a wrong path. Answers that
+stream (SSE) are read until the reply arrives, so servers that keep the stream open no longer hang.
 
 ## Manual sync by default
 
 Company servers are often only reachable on the company Wi-Fi or VPN, so **nothing runs in the background**:
 
-- **Sync now** is in *Settings → Connections* and in the chat's **+** menu.
+- **Sync now** is in *Settings → Tools and sync (MCP)* and in the chat's **+** menu.
 - If a server cannot be reached, the sync stops quickly (5 s connect timeout) with "not reachable — are you on the
   company network?". Nothing is lost: what changed in the meantime is sent with the next sync, because the app
   compares against what it sent last time (ids and content hashes in `files/mcp/<server>.json`).
@@ -24,7 +30,7 @@ Company servers are often only reachable on the company Wi-Fi or VPN, so **nothi
 ## Kaneo sync: Kaneo is the source of truth
 
 Kaneo always wins; the phone follows it. Kaneo is synced **only by hand** (chat **+** → *Sync now*, project screen
-**⋮** → *Sync with Kaneo*, or *Sync* in Settings → Connections). There is no automatic Kaneo sync.
+**⋮** → *Sync with Kaneo*, or *Sync* in Settings → Tools and sync (MCP)). There is no automatic Kaneo sync.
 
 A sync has two steps:
 

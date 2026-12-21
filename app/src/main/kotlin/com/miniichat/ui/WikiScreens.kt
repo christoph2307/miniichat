@@ -96,7 +96,8 @@ fun WikiTopBar(title: String, onBack: () -> Unit, actions: @Composable () -> Uni
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "back") }
+            if (LocalInTabs.current) Spacer(Modifier.width(16.dp))
+            else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "back") }
             Text(
                 title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -249,7 +250,7 @@ fun WikiScreen(
         FloatingActionButton(
             onClick = { newNoteDialog = true },
             modifier = Modifier.align(Alignment.BottomEnd)
-                .padding(WindowInsets.navigationBars.asPaddingValues()).padding(20.dp)
+                .padding(bottom = navBarBottom()).padding(20.dp)
         ) { Icon(Icons.AutoMirrored.Filled.NoteAdd, contentDescription = stringResource(R.string.wiki_new_note)) }
     }
 

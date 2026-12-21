@@ -8,7 +8,7 @@
 3. Decide on the reply in the bar under it:
    - **Accept → Wiki**: saves it (as below), adds a link back to the chat in a collapsed
      `> [!info]- Source` callout, **archives the chat** so the chat list stays short, and opens the note.
-     Archived chats live under *Archived chats* in the drawer. Tapping the source link reopens them.
+     Archived chats live under *Archived chats* in the project's Chats tab. Tapping the source link reopens them.
    - **Reject**: deletes the answer and regenerates it automatically from the same prompt.
      The ✎ button rejects **with feedback**. Your note is added to the prompt for this one request only.
    - (**Save to wiki** under any older reply saves without archiving.)

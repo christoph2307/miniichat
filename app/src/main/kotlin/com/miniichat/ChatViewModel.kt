@@ -409,11 +409,37 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** Things said on the Today screen go into this project (created on first use). */
     fun openInbox(record: Boolean = false) {
         viewModelScope.launch {
-            if (projectStore.project(com.miniichat.projects.INBOX_ID) == null) {
-                projectStore.saveProject(com.miniichat.projects.Project(id = com.miniichat.projects.INBOX_ID, title = "Inbox", icon = "📥"))
-                projectStore.appendLog(com.miniichat.projects.INBOX_ID, listOf("Project created: Inbox"))
-            }
+            ensureInbox()
             openProjectHome(com.miniichat.projects.INBOX_ID, record)
+        }
+    }
+
+    /** The Inbox project: where chats go that have no other project yet. */
+    private suspend fun ensureInbox(): com.miniichat.projects.Project =
+        projectStore.project(com.miniichat.projects.INBOX_ID) ?: projectStore.saveProject(
+            com.miniichat.projects.Project(id = com.miniichat.projects.INBOX_ID, title = "Inbox", icon = "📥")
+        ).also { projectStore.appendLog(com.miniichat.projects.INBOX_ID, listOf("Project created: Inbox")) }
+
+    /** Every chat belongs to a project: chats from before that rule move into the Inbox. */
+    private suspend fun moveLooseChatsToInbox() {
+        val loose = store.snapshot().filter { it.projectId == null }
+        if (loose.isEmpty()) return
+        val inbox = ensureInbox()
+        store.save(store.snapshot().map { if (it.projectId == null) it.copy(projectId = inbox.id) else it })
+        projectStore.appendLog(inbox.id, listOf("${loose.size} chats without a project moved here"))
+    }
+
+    /** Move a chat to another project; its title prefix follows. */
+    fun moveConversation(id: String, projectId: String) {
+        viewModelScope.launch {
+            val to = projectStore.project(projectId) ?: return@launch
+            store.update(id) { c ->
+                val from = c.projectId?.let { projectStore.project(it) }
+                val oldPrefix = from?.let { "${it.icon} ${it.title}" }
+                val rest = if (oldPrefix != null && c.title.startsWith(oldPrefix)) c.title.removePrefix(oldPrefix).trimStart(' ', '·') else c.title
+                c.copy(projectId = to.id, title = if (rest.isBlank()) "${to.icon} ${to.title}" else "${to.icon} ${to.title} · $rest")
+            }
+            showToast(getApplication<Application>().getString(R.string.chat_moved_to, "${to.icon} ${to.title}"))
         }
     }
 
@@ -437,6 +463,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             connections.load()
             wikiLoaded.await()
             projectStore.load()
+            moveLooseChatsToInbox()
             // Kaneo is never synced by itself: its changes are reviewed first
             val auto = connections.servers.value.filter { it.enabled && it.autoSync && it.syncs && it.signedIn && it.kind != com.miniichat.mcp.McpKind.KANEO }
             if (auto.isNotEmpty()) syncServers(auto.map { it.id }, quiet = true)
@@ -764,8 +791,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** "Normal chat": the email becomes the draft of a new chat. */
     fun emailToNewChat(email: com.miniichat.email.Email) {
         _pendingEmail.value = null
-        _activeId.value = null
-        updateDraft(com.miniichat.data.DraftStore.NEW_CHAT) { d -> d.copy(text = (d.text + "\n\n" + email.asText(8000)).trim()) }
+        val id = newConversation()   // in the Inbox
+        updateDraft(draftKey(id)) { d -> d.copy(text = (d.text + "\n\n" + email.asText(8000)).trim()) }
     }
 
     private fun cleanSubject(s: String) =
@@ -808,10 +835,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** Delete project, items and hub page. Knowledge notes stay in the wiki (folder unchanged). */
     fun deleteProject(projectId: String) {
         viewModelScope.launch {
+            if (projectId == com.miniichat.projects.INBOX_ID) return@launch   // the Inbox stays
             projectStore.deleteProject(projectId)
             wikiStore.delete(projectId)
+            ensureInbox()
             store.snapshot().filter { it.projectId == projectId }.forEach { c ->
-                if (c.messages.isEmpty()) store.delete(c.id) else store.update(c.id) { it.copy(projectId = null) }
+                if (c.messages.isEmpty()) store.delete(c.id) else store.update(c.id) { it.copy(projectId = com.miniichat.projects.INBOX_ID) }
             }
         }
     }
@@ -1026,7 +1055,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val note = wikiStore.get(noteId) ?: return
         viewModelScope.launch {
             val id = newId()
-            store.upsert(Conversation(id = id, title = "↻ ${note.title}", updatesNoteId = note.id, wikiNoteId = note.id))
+            val pid = note.extra[com.miniichat.projects.ProjectHub.PROJECT_KEY]?.takeIf { projectStore.project(it) != null } ?: ensureInbox().id
+            store.upsert(Conversation(id = id, title = "↻ ${note.title}", updatesNoteId = note.id, wikiNoteId = note.id, projectId = pid))
             _activeId.value = id
         }
     }
@@ -1264,9 +1294,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectConversation(id: String?) { _activeId.value = id }
 
-    fun newConversation(): String {
+    /** A new chat goes into the Inbox (every chat belongs to a project). */
+    fun newConversation(templateId: String = ""): String {
         val id = newId()
         _activeId.value = id
+        viewModelScope.launch {
+            val inbox = ensureInbox()
+            if (store.snapshot().none { it.id == id })
+                store.upsert(Conversation(id = id, title = "${inbox.icon} ${inbox.title}", projectId = inbox.id, templateId = templateId))
+        }
         return id
     }
 
@@ -1312,7 +1348,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Start a new chat that writes into [templateId]. */
     fun newConversationWithTemplate(templateId: String) {
-        newConversation()
+        newConversation(templateId)
         viewModelScope.launch { settingsRepo.update { it.copy(activeTemplateId = templateId) } }
     }
 
@@ -1549,7 +1585,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
         val activeConv = conversations.value.firstOrNull { it.id == _activeId.value }
         val project = activeConv?.projectId?.let { projectStore.project(it) }
-        val updatingNote = if (project != null) null else activeConv?.updatesNoteId?.let { wikiStore.get(it) }
+        val updatingNote = activeConv?.updatesNoteId?.let { wikiStore.get(it) }
         val template = if (project != null && activeConv?.templateId.isNullOrBlank()) null else templateFor(activeConv)
         val vocab = vocabulary.value
         // Small on-device models: short context and weak at long instructions → no wiki index,
@@ -1585,7 +1621,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val assistantPlaceholder = Message(id = assistantId, role = "assistant", content = "")
 
             val updated = (existing ?: Conversation(id = activeId, title = baseTitle, messages = emptyList(),
-                    templateId = current.activeTemplateId.ifBlank { null }))
+                    templateId = current.activeTemplateId.ifBlank { null },
+                    projectId = project?.id ?: ensureInbox().id))
                 .let { conv ->
                     conv.copy(
                         title = when {
