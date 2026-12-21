@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
@@ -288,8 +289,9 @@ fun InputBar(
                         .clickable { focus.clearFocus(); attachMenuOpen = true },
                     contentAlignment = Alignment.Center
                 ) {
+                    // a grid, not a "+": the sheet holds attachments, template, model, wiki and sync
                     Icon(
-                        Icons.Default.Add,
+                        Icons.Default.Apps,
                         contentDescription = stringResource(R.string.menu_more),
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(22.dp)

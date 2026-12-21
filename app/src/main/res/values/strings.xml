@@ -511,7 +511,7 @@
     <string name="mail_fetch_limit">Mails per fetch</string>
     <string name="mail_delete_account">Remove the account %s? Downloaded mails stay in their projects.</string>
     <string name="mail_selected">%d selected</string>
-    <string name="mail_unassigned">Not assigned</string>
+    <string name="mail_unassigned">To sort</string>
     <string name="mail_assigned">Assigned</string>
     <string name="mail_all">All</string>
     <string name="mail_empty_fetch">Press Fetch to list your newest mails (sender and subject only).</string>
@@ -679,4 +679,11 @@
     <string name="connections_api_key">API key</string>
     <string name="connections_kaneo_key_hint">Kaneo → Settings → API keys → Create</string>
     <string name="connections_api_no_chat">Over the REST API the server is used for syncing only; its tools in chat need MCP.</string>
+    <string name="error_log">Error log</string>
+    <string name="error_log_sub">Messages, errors and crashes, to share for bug fixing</string>
+    <string name="error_log_empty">Nothing logged yet.</string>
+    <string name="error_log_share">Share</string>
+    <string name="error_log_clear">Clear the log</string>
+    <string name="mail_ignore">Ignore</string>
+    <string name="mail_ignored">%1$d mails hidden</string>
 </resources>

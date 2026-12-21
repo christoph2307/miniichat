@@ -99,16 +99,7 @@ private fun RequestNotificationPermission() {
 
 @Composable
 private fun ScreenTopBar(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
-    Column(Modifier.padding(WindowInsets.statusBars.asPaddingValues())) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (LocalInTabs.current) Spacer(Modifier.width(16.dp))
-            else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "back") }
-            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            actions()
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-    }
+    Column(Modifier.padding(WindowInsets.statusBars.asPaddingValues())) { AppTopBar(title, onBack, actions) }
 }
 
 @Composable

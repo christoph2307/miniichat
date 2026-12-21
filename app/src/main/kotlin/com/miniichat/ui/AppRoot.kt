@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
@@ -33,7 +35,7 @@ import com.miniichat.data.ProviderConfig
 import kotlinx.coroutines.launch
 
 private enum class Screen { Chat, Settings, Providers, ProviderEdit, Assistants, Speech, Wiki, Note, Export, ExportTargets,
-    Templates, Vocabulary, LocalModels, Today, Connections, Mail, Plan, Project, KaneoSync, Home, MailAccounts }
+    Templates, Vocabulary, LocalModels, Today, Connections, Mail, Plan, Project, KaneoSync, Home, MailAccounts, ErrorLog }
 
 /** The top-level tabs; everything else opens over them. */
 private val TabScreens = setOf(Screen.Home, Screen.Today, Screen.Mail, Screen.Wiki)
@@ -202,6 +204,7 @@ fun AppRoot(vm: ChatViewModel) {
         onFetch = { vm.fetchMail(it) },
         onAssign = { keys, pid, dl -> vm.assignMail(keys, pid, dl) },
         onClearUnassigned = { vm.clearUnassignedMail() },
+        onIgnore = { vm.ignoreMail(it) },
         onOpenNote = { openNote(it, Screen.Mail) },
         onOpenAccounts = { mailAccountsReturn = screen; screen = Screen.MailAccounts }
     )
@@ -337,7 +340,7 @@ fun AppRoot(vm: ChatViewModel) {
     var movingChat by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingChat by remember { mutableStateOf<com.miniichat.data.Conversation?>(null) }
     val todayCount = remember(projectItems, projects) { todayEntries(projectItems, projects).size }
-    val mailCount = mailHeaders.count { it.projectId == null }
+    val mailCount = mailHeaders.count { it.projectId == null && !it.ignored }
 
     @Composable
     fun Tabbed(content: @Composable () -> Unit) {
@@ -368,6 +371,32 @@ fun AppRoot(vm: ChatViewModel) {
         }
     }
 
+    // quick menu: swipe in from the left edge on the main screens
+    val quickMenu = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
+    androidx.activity.compose.BackHandler(enabled = quickMenu.isOpen) { scope.launch { quickMenu.close() } }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.ErrorLog) { screen = Screen.Settings }
+    fun go(target: Screen) {
+        scope.launch { quickMenu.close() }
+        if (target == Screen.Mail) mailReturn = Screen.Home
+        if (target == Screen.Settings) openSettings() else screen = target
+    }
+    androidx.compose.material3.ModalNavigationDrawer(
+        drawerState = quickMenu,
+        gesturesEnabled = quickMenu.isOpen || screen in TabScreens || screen == Screen.Chat || screen == Screen.Project,
+        drawerContent = {
+            QuickMenu(
+                current = screen.name,
+                todayCount = todayCount,
+                mailCount = mailCount,
+                onProjects = { go(Screen.Home) },
+                onToday = { go(Screen.Today) },
+                onMail = { go(Screen.Mail) },
+                onWiki = { go(Screen.Wiki) },
+                onNewChat = { scope.launch { quickMenu.close() }; showNewChat = true },
+                onSettings = { go(Screen.Settings) }
+            )
+        }
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -467,6 +496,7 @@ fun AppRoot(vm: ChatViewModel) {
                     onOpenSettings = { openSettings() }
                 )
             }
+            Screen.ErrorLog -> ErrorLogScreen(onBack = { screen = Screen.Settings })
             Screen.MailAccounts -> {
                 MailAccountsScreen(mailAccounts, mailActions, onBack = { screen = mailAccountsReturn })
             }
@@ -483,6 +513,7 @@ fun AppRoot(vm: ChatViewModel) {
                     onOpenExportTargets = { exportTargetsReturn = Screen.Settings; screen = Screen.ExportTargets },
                     onOpenConnections = { screen = Screen.Connections },
                     onOpenMailAccounts = { mailAccountsReturn = Screen.Settings; screen = Screen.MailAccounts },
+                    onOpenErrorLog = { screen = Screen.ErrorLog },
                     onOpenTemplates = { openSub(Screen.Templates, Screen.Settings) },
                     onOpenVocabulary = { openSub(Screen.Vocabulary, Screen.Settings) },
                     onOpenLocalModels = { openSub(Screen.LocalModels, Screen.Settings) },
@@ -754,7 +785,15 @@ fun AppRoot(vm: ChatViewModel) {
             }
         }
 
-        SnackbarHost(hostState = snackbar, modifier = Modifier.fillMaxSize())
+        // messages stay inside the app: above the system navigation bar, the tab bar and the keyboard
+        SnackbarHost(
+            hostState = snackbar,
+            modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+                .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)
+                .padding(bottom = when (screen) { in TabScreens -> 80.dp; Screen.Chat, Screen.Project, Screen.Today -> 64.dp; else -> 8.dp })
+                .padding(horizontal = 8.dp)
+        )
+    }
     }
 
     // in-app update: check GitHub releases at most every 20 h, offer the update on the chat screen

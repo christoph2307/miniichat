@@ -88,7 +88,7 @@ fun KaneoSyncScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
             }
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.kaneo_sync_title), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                Text(stringResource(R.string.kaneo_sync_title), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
                     modifier = Modifier.semantics { heading() })
                 Text(ui.serverName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

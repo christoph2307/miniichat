@@ -81,6 +81,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.miniichat.util.AppLog.init(filesDir,
+            runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?")
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIntent(intent)
         setContent {

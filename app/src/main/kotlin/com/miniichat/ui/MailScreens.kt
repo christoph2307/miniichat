@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -81,6 +82,8 @@ data class MailActions(
     /** keys, project (null = remove), download right away */
     val onAssign: (Set<String>, String?, Boolean) -> Unit = { _, _, _ -> },
     val onClearUnassigned: () -> Unit = {},
+    /** Hide mails that belong to no project. */
+    val onIgnore: (Set<String>) -> Unit = {},
     val onOpenNote: (String) -> Unit = {},
     val onOpenAccounts: () -> Unit = {}
 )
@@ -91,14 +94,8 @@ data class MailActions(
 @Composable
 fun MailAccountsScreen(accounts: List<MailAccount>, actions: MailActions, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Row(
-            Modifier.fillMaxWidth().padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) }
-            Text(stringResource(R.string.settings_cat_mail_accounts), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.weight(1f))
+        Box(Modifier.padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())) {
+            AppTopBar(stringResource(R.string.settings_cat_mail_accounts), onBack)
         }
         Column(
             Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp)
@@ -243,36 +240,31 @@ fun MailScreen(
     var selected by remember { mutableStateOf(setOf<String>()) }
     var picking by remember { mutableStateOf(false) }
     val byProject = remember(projects) { projects.associateBy { it.id } }
-    val shown = remember(headers, filter) {
-        when (filter) { 0 -> headers.filter { it.projectId == null }; 2 -> headers.filter { it.projectId != null }; else -> headers }
+    // ignored mails are hidden everywhere
+    val visible = remember(headers) { headers.filter { !it.ignored } }
+    val shown = remember(visible, filter) {
+        when (filter) { 0 -> visible.filter { it.projectId == null }; 2 -> visible.filter { it.projectId != null }; else -> visible }
     }
     val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Row(
-            Modifier.fillMaxWidth().padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (selected.isEmpty()) {
-                if (LocalInTabs.current) Spacer(Modifier.width(16.dp))
-                else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) }
-                Text(stringResource(R.string.mail_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    modifier = Modifier.weight(1f))
+        Box(Modifier.padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())) {
+            if (selected.isEmpty()) AppTopBar(stringResource(R.string.mail_title), onBack) {
                 if (busy != null) CircularProgressIndicator(Modifier.size(22.dp).padding(end = 4.dp), strokeWidth = 2.dp)
-                TextButton(onClick = { actions.onFetch(null) }, enabled = busy == null && accounts.isNotEmpty()) {
-                    Icon(Icons.Default.Refresh, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.mail_fetch))
+                IconButton(onClick = { actions.onFetch(null) }, enabled = busy == null && accounts.isNotEmpty()) {
+                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.mail_fetch))
                 }
                 IconButton(onClick = actions.onOpenAccounts) {
                     Icon(Icons.Default.ManageAccounts, contentDescription = stringResource(R.string.settings_cat_mail_accounts))
                 }
-            } else {
+            } else Row(
+                Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Default.Close, null) }
-                Text(stringResource(R.string.mail_selected, selected.size), style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f))
-                TextButton(onClick = { selected = shown.map { it.key }.toSet() }) { Text(stringResource(R.string.select_all)) }
+                Text(stringResource(R.string.mail_selected, selected.size), style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f), maxLines = 1)
+                TextButton(onClick = { selected = shown.map { it.key }.toSet() }) { Text(stringResource(R.string.select_all), maxLines = 1) }
             }
         }
         if (accounts.isEmpty()) {
@@ -284,10 +276,14 @@ fun MailScreen(
             }
             return@Column
         }
-        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(filter == 0, { filter = 0; selected = emptySet() }, { Text(stringResource(R.string.mail_unassigned) + " · " + headers.count { it.projectId == null }) })
-            FilterChip(filter == 2, { filter = 2; selected = emptySet() }, { Text(stringResource(R.string.mail_assigned) + " · " + headers.count { it.projectId != null }) })
-            FilterChip(filter == 1, { filter = 1; selected = emptySet() }, { Text(stringResource(R.string.mail_all)) })
+        // one line, scrolls sideways instead of squeezing the labels (long German words)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            @Composable fun chip(f: Int, label: String) = FilterChip(filter == f, { filter = f; selected = emptySet() },
+                { Text(label, maxLines = 1, softWrap = false) })
+            chip(0, stringResource(R.string.mail_unassigned) + " · " + visible.count { it.projectId == null })
+            chip(2, stringResource(R.string.mail_assigned) + " · " + visible.count { it.projectId != null })
+            chip(1, stringResource(R.string.mail_all) + " · " + visible.size)
         }
         if (shown.isEmpty()) {
             Text(stringResource(if (headers.isEmpty()) R.string.mail_empty_fetch else R.string.mail_empty_filter),
@@ -342,8 +338,11 @@ fun MailScreen(
             ) {
                 if (headers.any { it.key in selected && it.projectId != null }) OutlinedButton(onClick = {
                     actions.onAssign(selected, null, false); selected = emptySet()
-                }) { Text(stringResource(R.string.mail_unassign)) }
-                Button(onClick = { picking = true }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.mail_assign)) }
+                }) { Text(stringResource(R.string.mail_unassign), maxLines = 1, softWrap = false) }
+                else OutlinedButton(onClick = { actions.onIgnore(selected); selected = emptySet() }) {
+                    Text(stringResource(R.string.mail_ignore), maxLines = 1, softWrap = false)
+                }
+                Button(onClick = { picking = true }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.mail_assign), maxLines = 1, softWrap = false) }
             }
         } else if (filter == 0 && shown.isNotEmpty()) {
             TextButton(onClick = actions.onClearUnassigned, modifier = Modifier.padding(start = 8.dp)

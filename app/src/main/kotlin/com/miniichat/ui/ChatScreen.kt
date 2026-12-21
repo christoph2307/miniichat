@@ -404,25 +404,24 @@ private fun ChatTopBar(
             .background(MaterialTheme.colorScheme.background)
             .padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
     ) {
+        // same bar as every other screen: back · title (left) · actions; the project link sits under the title
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 4.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "back", tint = MaterialTheme.colorScheme.onSurface)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back), tint = MaterialTheme.colorScheme.onSurface)
             }
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
                     .then(if (projectLabel != null) Modifier.clickable(onClick = onOpenProject) else Modifier)
-                    .padding(horizontal = 8.dp, vertical = if (projectLabel != null) 2.dp else 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
             ) {
                 Text(
                     title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 // "📁 Moving ›" under the title: the way back to the project's tasks, chats and files
                 if (projectLabel != null) Text(
