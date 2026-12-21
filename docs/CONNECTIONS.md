@@ -43,6 +43,19 @@ Company servers are often only reachable on the company Wi-Fi or VPN, so **nothi
   compares against what it sent last time (ids and content hashes in `files/mcp/<server>.json`).
 - Outline can also sync when the app opens (**Also sync when the app opens**; only when the server answers). Kaneo never syncs by itself.
 
+## Company network: certificates and errors
+
+- **Client certificate.** If the company servers ask for a device certificate (the browser asks you to pick one),
+  choose it once under *Connections → Client certificate*. Every MCP and API connection then presents it, also the
+  token exchange after the browser sign-in. Certificate authorities installed on the phone are trusted, as in Chrome.
+- **One connection per host.** Requests use HTTP/1.1 with their own connection pool, and IPv4 addresses are tried
+  first. Over HTTP/2, one connection was shared by every host with the same IP address and wildcard certificate; a
+  proxy that routes by TLS SNI then sent Kaneo requests to Outline or the other way round, and the answer was a 404.
+- **Errors name who answered.** An HTTP error shows the URL, the IP address and `Server` header that answered, and
+  the start of the reply. Kaneo and Outline never answer 404 on their MCP path or for a wrong API key (that is 401),
+  so a 404 means another machine answered: often the app is not routed through the VPN (per-app or split-tunnel VPN).
+  Outline's own 404 (`not_found`) means MCP is switched off for the workspace.
+
 ## Kaneo sync: Kaneo is the source of truth
 
 Kaneo always wins; the phone follows it. Kaneo is synced **only by hand** (chat **+** → *Sync now*, project screen
