@@ -102,13 +102,8 @@ fun ProjectScreen(
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         // ── top bar: back · name · more ──
-        Row(
-            Modifier.fillMaxWidth().padding(WindowInsets.statusBars.asPaddingValues()).padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
-            Text("${p.icon} ${p.title}", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() })
+        Box(Modifier.padding(WindowInsets.statusBars.asPaddingValues())) {
+          AppTopBar("${p.icon} ${p.title}", onBack) {
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more_options)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -124,6 +119,7 @@ fun ProjectScreen(
                     entry(Icons.Default.Delete, R.string.delete, danger = true, action = cb.onDelete)
                 }
             }
+          }
         }
 
         // ── short summary + progress ──

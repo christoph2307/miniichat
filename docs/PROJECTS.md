@@ -8,7 +8,15 @@ tasks and to-do lists. It reminds you, and keeps one up-to-date page per project
 
 The app opens on the **Projects** tab. The bar at the bottom has four tabs: **Projects · Today · Mail · Wiki**
 (Today shows how many things are due, Mail how many mails are not assigned yet). Settings is the gear at the
-top of the Projects tab.
+top of the Projects tab. Swiping in from the left edge opens a **quick menu** with the same places plus
+*New chat* and *Settings*. All four tabs use the same header (title at the same place, same size); other screens
+have a back arrow with the title.
+
+The button left of the chat input (a grid, not a "+") opens the chat's tools: attachments, template, model, wiki
+and sync.
+
+**Error log**: messages shown in the app, errors with their stack traces and crashes are written to `error.log`.
+Settings → About & updates → *Error log* shows it, with *Share* (to send it for bug fixing) and *Clear*.
 
 **Every chat belongs to a project.** Quick questions go into the **Inbox** (chosen under *New chat*; it is not
 listed on the Projects tab, its chats are found with the 🔍 search); a chat can be moved to another project later (chat ⋮ → *Move to project…*). On the update to 1.21,

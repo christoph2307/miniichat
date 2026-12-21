@@ -59,3 +59,6 @@ to edit title, description, addition, hours, due date, priority or dependencies.
   duplicates, and pushing again only adds what is missing.
 
 Plans are stored per project (`files/plans/<project>.json`) until discarded.
+
+**Ignore**: mails that belong to no project can be selected and *ignored*; they are hidden from the list (and the
+Mail badge) and stay hidden after the next fetch.

@@ -122,7 +122,7 @@ fun PlanScreen(
         ) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) }
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.plan_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                Text(stringResource(R.string.plan_title), style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium))
                 Text("${project.icon} ${project.title}", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

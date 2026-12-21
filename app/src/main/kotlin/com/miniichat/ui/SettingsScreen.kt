@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
@@ -99,6 +100,7 @@ fun SettingsScreen(
     onOpenExportTargets: () -> Unit = {},
     onOpenConnections: () -> Unit = {},
     onOpenMailAccounts: () -> Unit = {},
+    onOpenErrorLog: () -> Unit = {},
     onOpenTemplates: () -> Unit = {},
     onOpenVocabulary: () -> Unit = {},
     onOpenLocalModels: () -> Unit = {},
@@ -157,7 +159,7 @@ fun SettingsScreen(
                 SettingsPage.WIKI -> WikiPage(settings, templateCount, onChange, onOpenTemplates, onOpenExportTargets)
                 SettingsPage.MAIL_ACCOUNTS, SettingsPage.MCP -> {}
                 SettingsPage.APPEARANCE -> AppearancePage(settings, onChange)
-                SettingsPage.ABOUT -> SectionCard {
+                SettingsPage.ABOUT -> { SectionCard {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
                         Text(stringResource(R.string.about_text), style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -165,6 +167,10 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(12.dp))
                         UpdateSection()
+                    }
+                }
+                    SectionCard {
+                        NavEntry(Icons.Default.BugReport, stringResource(R.string.error_log), stringResource(R.string.error_log_sub), onOpenErrorLog)
                     }
                 }
             }
@@ -243,7 +249,7 @@ private fun SettingsHub(
         SettingsPage.MAIL_ACCOUNTS to listOf(R.string.mail_accounts, R.string.mail_ews_server, R.string.mail_host),
         SettingsPage.MCP to listOf(R.string.connections_title, R.string.sync_now),
         SettingsPage.APPEARANCE to listOf(R.string.setting_dynamic_color, R.string.setting_theme_mode, R.string.setting_language),
-        SettingsPage.ABOUT to listOf(R.string.section_about)
+        SettingsPage.ABOUT to listOf(R.string.section_about, R.string.error_log)
     ).flatMap { (p, ids) -> ids.map { p to stringResource(it) } + (p to stringResource(p.titleRes)) }
     val q = query.trim()
     val hits = if (q.isEmpty()) emptyList() else index.filter { it.second.contains(q, ignoreCase = true) }.distinctBy { it.second }
@@ -611,27 +617,7 @@ fun OutlinedFieldBox(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun SettingsTopBar(title: String, onBack: () -> Unit) {
-    Column {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
-            }
-            Text(
-                title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f).semantics { heading() }
-            )
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 0.5.dp)
-    }
-}
+fun SettingsTopBar(title: String, onBack: () -> Unit) = AppTopBar(title, onBack)
 
 @Composable
 private fun WikiToggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {

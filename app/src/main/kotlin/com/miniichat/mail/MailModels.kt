@@ -57,7 +57,9 @@ data class MailHeader(
     /** Wiki note with the downloaded content. */
     val noteId: String? = null,
     val downloadedAt: Long = 0,
-    val error: String = ""
+    val error: String = "",
+    /** Hidden from the list: the user marked it as not belonging to any project. */
+    val ignored: Boolean = false
 ) {
     val key: String get() = "$accountId/$remoteId"
     val downloaded: Boolean get() = noteId != null

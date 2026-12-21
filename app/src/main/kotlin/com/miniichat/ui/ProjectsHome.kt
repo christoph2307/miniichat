@@ -24,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -80,6 +81,33 @@ val LocalInTabs = compositionLocalOf { false }
 /** Bottom padding for the system navigation bar, unless the tab bar already sits below. */
 @Composable
 fun navBarBottom(): Dp = if (LocalInTabs.current) 0.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+/**
+ * The one header of the app. On the tabs (Projects, Today, Mail, Wiki) a large title at the same place,
+ * same size and font; on other screens a back arrow with the title. Actions sit on the right.
+ * Callers add the status-bar padding.
+ */
+@Composable
+fun AppTopBar(title: String, onBack: (() -> Unit)?, actions: @Composable () -> Unit = {}) {
+    val tab = LocalInTabs.current || onBack == null
+    Row(
+        Modifier.fillMaxWidth().height(if (tab) 64.dp else 56.dp).padding(start = if (tab) 20.dp else 4.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (!tab) IconButton(onClick = { onBack?.invoke() }) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back))
+        }
+        Text(
+            title,
+            style = if (tab) MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold)
+                else MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(start = if (tab) 0.dp else 4.dp)
+        )
+        actions()
+    }
+}
 
 /** The four top-level modules. Settings is behind the gear on the Projects tab. */
 enum class HomeTab { PROJECTS, TODAY, MAIL, WIKI }
@@ -153,22 +181,23 @@ fun ProjectsHome(
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Column(Modifier.fillMaxSize()) {
-            // header: title · search · settings
-            Row(
+            // header: title · search · settings (the search field replaces it while searching)
+            if (searching) Row(
                 Modifier.fillMaxWidth().padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
-                    .padding(start = 20.dp, end = 4.dp, top = 6.dp, bottom = 2.dp),
+                    .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (searching) {
+                run {
                     OutlinedTextField(
                         value = query, onValueChange = { query = it }, singleLine = true,
                         placeholder = { Text(stringResource(R.string.home_search_hint)) },
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = { searching = false; query = "" }) { Icon(Icons.Default.Close, stringResource(R.string.cancel)) }
-                } else {
-                    Text(stringResource(R.string.tab_projects), style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-                        modifier = Modifier.weight(1f))
+                }
+            }
+            if (!searching) Box(Modifier.padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())) {
+                AppTopBar(stringResource(R.string.tab_projects), null) {
                     IconButton(onClick = { searching = true }) { Icon(Icons.Default.Search, stringResource(R.string.home_search_hint)) }
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, stringResource(R.string.settings)) }
                 }
@@ -397,4 +426,41 @@ fun MoveChatDialog(projects: List<Project>, currentId: String?, onPick: (String)
             }
         }
     )
+}
+
+/** Swipe in from the left: the main places of the app, one tap away. */
+@Composable
+fun QuickMenu(
+    current: String,
+    todayCount: Int,
+    mailCount: Int,
+    onProjects: () -> Unit,
+    onToday: () -> Unit,
+    onMail: () -> Unit,
+    onWiki: () -> Unit,
+    onNewChat: () -> Unit,
+    onSettings: () -> Unit
+) {
+    androidx.compose.material3.ModalDrawerSheet(Modifier.width(300.dp)) {
+        Text("MiniiChat", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+            modifier = Modifier.padding(start = 28.dp, top = 24.dp, bottom = 16.dp))
+        @Composable
+        fun entry(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, badge: Int, onClick: () -> Unit) {
+            androidx.compose.material3.NavigationDrawerItem(
+                label = { Text(label, maxLines = 1) },
+                icon = { Icon(icon, null) },
+                selected = selected,
+                onClick = onClick,
+                badge = if (badge > 0) ({ Text(badge.toString()) }) else null,
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
+        }
+        entry(stringResource(R.string.tab_projects), Icons.Default.Folder, current == "Home", 0, onProjects)
+        entry(stringResource(R.string.projects_today), Icons.Default.Today, current == "Today", todayCount, onToday)
+        entry(stringResource(R.string.mail_title), Icons.Default.Mail, current == "Mail", mailCount, onMail)
+        entry(stringResource(R.string.wiki), Icons.AutoMirrored.Filled.MenuBook, current == "Wiki", 0, onWiki)
+        HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        entry(stringResource(R.string.new_chat), Icons.Outlined.ChatBubbleOutline, false, 0, onNewChat)
+        entry(stringResource(R.string.settings), Icons.Default.Settings, current == "Settings", 0, onSettings)
+    }
 }

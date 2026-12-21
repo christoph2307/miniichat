@@ -91,6 +91,7 @@ class Mailbox(private val context: Context) {
                     persistHeaders(mergeHeaders(_headers.value, a.id, fresh))
                     updateAccount(a.id) { it.copy(lastFetch = now, lastStatus = "${fresh.size}") }
                 }.onFailure { e ->
+                    com.miniichat.util.AppLog.e("mail fetch ${a.label}", e)
                     val msg = describe(e)
                     errors += "${a.label}: $msg"
                     updateAccount(a.id) { it.copy(lastStatus = msg) }
@@ -108,6 +109,11 @@ class Mailbox(private val context: Context) {
         persistHeaders(_headers.value.map {
             if (it.key != key) it else if (noteId != null) it.copy(noteId = noteId, downloadedAt = now, error = "") else it.copy(error = error)
         })
+    }
+
+    /** Hide mails that belong to no project (or show them again). */
+    suspend fun ignore(keys: Set<String>, ignored: Boolean = true) = lock.withLock {
+        persistHeaders(_headers.value.map { if (it.key in keys) it.copy(ignored = ignored, projectId = if (ignored) null else it.projectId) else it })
     }
 
     /** Drop listed mails that are neither assigned nor downloaded. */

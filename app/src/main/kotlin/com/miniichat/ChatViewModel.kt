@@ -550,6 +550,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 _kaneoReview.value = KaneoReviewUi(s.id, s.name, ReviewPhase.READY, review)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: Exception) {
+                com.miniichat.util.AppLog.e("startKaneoReview failed", e)
                 _kaneoReview.value = KaneoReviewUi(s.id, s.name, ReviewPhase.READY, error = describeMcpError(null, e))
             }
         }
@@ -574,6 +575,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 _kaneoReview.value = null
                 kaneoSession = null
             } catch (e: Exception) {
+                com.miniichat.util.AppLog.e("applyKaneoReview failed", e)
                 // what was done before the error is remembered (state is saved below); compare again
                 showToast(describeMcpError(ui.serverName, e))
                 _kaneoReview.value = ui.copy(phase = ReviewPhase.READY, review = null, error = describeMcpError(null, e))
@@ -623,6 +625,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             connections.update(s.id) { it.copy(lastSync = now, lastReachable = now, lastStatus = line) }
             if (quiet && report.changed == 0 && report.errors.isEmpty()) null else line
         } catch (e: Exception) {
+            com.miniichat.util.AppLog.e("runSync failed", e)
             val line = describeMcpError(s.name, e)
             connections.update(s.id) { it.copy(lastStatus = line) }
             if (quiet && e is com.miniichat.mcp.McpUnreachable) null else line
@@ -632,6 +635,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun describeMcpError(name: String?, e: Throwable): String {
+        com.miniichat.util.AppLog.e("connection ${name ?: ""}", e)
         val app = getApplication<Application>()
         val who = name?.let { "$it: " } ?: ""
         return who + when (e) {
@@ -1229,6 +1233,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
+                com.miniichat.util.AppLog.e("requestAiLinks failed", e)
                 _aiLink.value = AiLinkState(noteId, loading = false, error = e.message ?: "Request failed")
             }
         }
@@ -1474,6 +1479,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     _toast.value = "Fetched ${models.size} models"
                 }
             } catch (e: Exception) {
+                com.miniichat.util.AppLog.e("fetchModels failed", e)
                 _error.value = "Fetch models failed: ${e.message}"
             } finally {
                 _fetchingModelsFor.value = null
@@ -1783,6 +1789,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     // Stop pressed: keep what was generated, never re-send anything
                     throw e
                 } catch (e: Exception) {
+                    com.miniichat.util.AppLog.e("sendMessage failed", e)
                     if (kotlinx.coroutines.currentCoroutineContext()[Job]?.isActive != false) {
                         _error.value = e.message ?: "Request failed"
                         if (builder.isEmpty()) builder.append("(error: ${e.message})")
@@ -1794,7 +1801,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         // project chat: a complete answer applies its actions block (a stopped one does not)
                         if (finished && project != null && builder.isNotEmpty()) runCatching {
                             applyProjectActions(activeId, assistantId, builder.toString(), project.id)
-                        }.onFailure { _error.value = "Could not save the project changes: ${it.message}" }
+                        }.onFailure { com.miniichat.util.AppLog.e("project changes", it); _error.value = "Could not save the project changes: ${it.message}" }
                         // optional: the recording is not needed any more once its content exists
                         if (finished && builder.isNotEmpty() && settings.value.deleteAudioAfterReply)
                             runCatching { deleteTranscribedAudio(activeId, userMsg.id) }
@@ -1986,6 +1993,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     init { viewModelScope.launch { mailbox.load() } }
 
+    // everything shown to the user also goes to error.log (Settings → About → Error log)
+    init {
+        viewModelScope.launch { _toast.collect { m -> if (m != null) com.miniichat.util.AppLog.i("message: $m") } }
+        viewModelScope.launch { _error.collect { m -> if (m != null) com.miniichat.util.AppLog.e("shown error: $m") } }
+    }
+
     fun saveMailAccount(a: com.miniichat.mail.MailAccount) { viewModelScope.launch { mailbox.saveAccount(a) } }
     fun deleteMailAccount(id: String) { viewModelScope.launch { mailbox.deleteAccount(id) } }
 
@@ -2018,6 +2031,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearUnassignedMail() { viewModelScope.launch { mailbox.clearUnassigned() } }
 
+    fun ignoreMail(keys: Set<String>) {
+        viewModelScope.launch {
+            mailbox.ignore(keys)
+            showToast(getApplication<Application>().getString(R.string.mail_ignored, keys.size))
+        }
+    }
+
     /** Download the assigned mails of a project that are not downloaded yet (or only [keys]). */
     fun downloadProjectMail(projectId: String, keys: Set<String>? = null) {
         viewModelScope.launch { downloadMails(projectId, keys) }
@@ -2041,6 +2061,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     ok++
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e
                 } catch (e: Exception) {
+                    com.miniichat.util.AppLog.e("downloadMails failed", e)
                     val msg = com.miniichat.mail.Mailbox.describe(e)
                     mailbox.markDownloaded(h.key, null, msg)
                     errors += "${h.subject.take(40)}: $msg"
@@ -2237,6 +2258,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 _planRun.value = null
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: Exception) {
+                com.miniichat.util.AppLog.e("generatePlan failed", e)
                 _planRun.value = PlanRun(projectId, "error", used.toList(), e.message ?: e.javaClass.simpleName)
             }
         }
@@ -2289,6 +2311,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 projectStore.appendLog(project.id, listOf("Task plan → Kaneo: ${r.summary()}"))
                 showToast(line)
             } catch (e: Exception) {
+                com.miniichat.util.AppLog.e("pushPlanToKaneo failed", e)
                 showToast(describeMcpError(s.name, e))
             } finally {
                 runCatching { state.save() }
@@ -2377,8 +2400,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 showToast(app.getString(R.string.outline_import_done, created, updated, files))
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: com.miniichat.importer.TextBundleImport.TooLarge) {
+                com.miniichat.util.AppLog.e("importOutline failed", e)
                 showToast(app.getString(R.string.outline_import_too_large))
             } catch (e: Exception) {
+                com.miniichat.util.AppLog.e("importOutline failed", e)
                 showToast(app.getString(R.string.outline_import_failed) + ": " + (e.message ?: e.javaClass.simpleName))
             }
         }

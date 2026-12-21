@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -87,14 +88,8 @@ fun ConnectionsScreen(
 ) {
     var editing by remember { mutableStateOf<McpServerConfig?>(null) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Row(
-            Modifier.fillMaxWidth().padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
-                .padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) }
-            Text(stringResource(R.string.connections_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.weight(1f))
+        Box(Modifier.padding(top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding())) {
+          AppTopBar(stringResource(R.string.connections_title), onBack) {
             if (servers.any { it.syncs && it.enabled }) {
                 if (syncing) CircularProgressIndicator(Modifier.size(22.dp).padding(end = 4.dp), strokeWidth = 2.dp)
                 TextButton(onClick = { actions.onSync(null) }, enabled = !syncing) {
@@ -103,6 +98,7 @@ fun ConnectionsScreen(
                     Text(stringResource(R.string.sync_now))
                 }
             }
+          }
         }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)

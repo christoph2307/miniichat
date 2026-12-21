@@ -417,7 +417,7 @@
     <string name="mail_fetch_limit">Mails pro Abruf</string>
     <string name="mail_delete_account">Konto %s entfernen? Geladene Mails bleiben in ihren Projekten.</string>
     <string name="mail_selected">%d ausgewählt</string>
-    <string name="mail_unassigned">Nicht zugeordnet</string>
+    <string name="mail_unassigned">Offen</string>
     <string name="mail_assigned">Zugeordnet</string>
     <string name="mail_all">Alle</string>
     <string name="mail_empty_fetch">Auf Abrufen tippen, um die neuesten Mails zu listen (nur Absender und Betreff).</string>
@@ -585,4 +585,11 @@
     <string name="connections_api_key">API-Schlüssel</string>
     <string name="connections_kaneo_key_hint">Kaneo → Einstellungen → API-Schlüssel → Erstellen</string>
     <string name="connections_api_no_chat">Über die REST-API wird der Server nur zum Synchronisieren genutzt; Werkzeuge im Chat brauchen MCP.</string>
+    <string name="error_log">Fehlerprotokoll</string>
+    <string name="error_log_sub">Meldungen, Fehler und Abstürze, zum Teilen für die Fehlersuche</string>
+    <string name="error_log_empty">Noch nichts protokolliert.</string>
+    <string name="error_log_share">Teilen</string>
+    <string name="error_log_clear">Protokoll leeren</string>
+    <string name="mail_ignore">Ignorieren</string>
+    <string name="mail_ignored">%1$d Mails ausgeblendet</string>
 </resources>
