@@ -185,13 +185,38 @@ class McpClient(
     private fun checkStatus(resp: HttpResponse) {
         if (resp.code == 401) throw McpAuthRequired(resp.header("WWW-Authenticate"))
         if (resp.code == 403) throw McpAuthRequired(resp.header("WWW-Authenticate"), "Access denied (403)")
-        if (!resp.ok) throw McpProtocolError("HTTP ${resp.code}: ${resp.body.take(300)}")
+        if (!resp.ok) throw McpProtocolError(httpError(resp, url))
     }
 
     companion object {
         const val PROTOCOL_VERSION = "2025-06-18"
         /** Set by the transport when redirects were followed: the address that finally answered. */
         const val FINAL_URL_HEADER = "X-Mcp-Final-Url"
+        /** Set by the transport: the IP address that answered. */
+        const val PEER_HEADER = "X-Mcp-Peer"
+
+        /** An HTTP error in words: who answered, what it said, and what a 404 usually means here. */
+        fun httpError(resp: HttpResponse, url: String): String {
+            val body = resp.body.trim()
+            val looksHtml = body.startsWith("<", true)
+            val title = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                .find(body)?.groupValues?.get(1)?.replace(Regex("\\s+"), " ")?.trim()?.take(80)
+            val said = when {
+                body.isEmpty() -> "empty body"
+                looksHtml -> "web page" + (title?.takeIf { it.isNotEmpty() }?.let { " \"$it\"" } ?: "")
+                else -> body.replace(Regex("\\s+"), " ").take(200)
+            }
+            val who = listOfNotNull(resp.header(PEER_HEADER)?.let { "IP $it" }, resp.header("Server")?.let { "server $it" })
+                .joinToString(", ")
+            val target = resp.header(FINAL_URL_HEADER) ?: url
+            val hint = if (resp.code == 404) when {
+                body.contains("not_found") || body.contains("Not found. MCP") ->
+                    " Outline answered itself: MCP is probably switched off for the workspace (Outline settings → AI / MCP)."
+                else -> " Kaneo and Outline do not answer 404 on their MCP path, so another machine answered: " +
+                    "check that this app is routed through the VPN (per-app / split-tunnel VPN) and that the IP above is the internal one."
+            } else ""
+            return "HTTP ${resp.code} from $target" + (if (who.isNotEmpty()) " ($who)" else "") + ": $said.$hint"
+        }
 
         /** The JSON-RPC message answering [id], from a JSON or SSE body. */
         fun parseResponse(resp: HttpResponse, id: Int): JsonObject? {

@@ -4,9 +4,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ConnectionPool
+import okhttp3.Dns
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 
 /**
@@ -19,6 +24,24 @@ import java.util.concurrent.TimeUnit
  */
 class OkHttpTransport(connectTimeoutSec: Long = 5, readTimeoutSec: Long = 60) : McpHttp {
     private val http = OkHttpClient.Builder()
+        // HTTP/1.1 only, own pool: over HTTP/2 OkHttp reuses one connection for every host that shares
+        // the IP address and a wildcard certificate (kaneo.example.com, outline.example.com behind one
+        // reverse proxy / VPN gateway). Proxies that route by TLS SNI then send the request to the other
+        // service, which answers 404, while the browser, which opens its own connection, works.
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .connectionPool(ConnectionPool(4, 1, TimeUnit.MINUTES))
+        // internal hosts are usually IPv4 inside the VPN; a public IPv6 address of the same name may
+        // reach a different server
+        .dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> =
+                Dns.SYSTEM.lookup(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
+        })
+        // remember which machine answered: tells a wrong route (app not in the VPN, public DNS) apart
+        .addNetworkInterceptor { chain ->
+            val ip = chain.connection()?.socket()?.inetAddress?.hostAddress
+            val resp = chain.proceed(chain.request())
+            if (ip == null) resp else resp.newBuilder().header(PEER, ip).build()
+        }
         .connectTimeout(connectTimeoutSec, TimeUnit.SECONDS)
         .readTimeout(readTimeoutSec, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -35,7 +58,7 @@ class OkHttpTransport(connectTimeoutSec: Long = 5, readTimeoutSec: Long = 60) : 
             val firstHost = current.host
             val hops = mutableListOf<String>()
             repeat(MAX_REDIRECTS + 1) {
-                val b = Request.Builder().url(current)
+                val b = Request.Builder().url(current).header("User-Agent", "MiniiChat")
                 // credentials only go to the host they were entered for
                 headers.forEach { (k, v) -> if (current.host == firstHost || !k.equals("Authorization", true)) b.header(k, v) }
                 val rb = body?.toRequestBody((contentType ?: "application/json").toMediaType())
@@ -48,6 +71,8 @@ class OkHttpTransport(connectTimeoutSec: Long = 5, readTimeoutSec: Long = 60) : 
                         val text = if (type.contains("text/event-stream")) readSse(r) else r.body?.string().orEmpty()
                         val h = r.headers.toMultimap().toMutableMap()
                         if (hops.isNotEmpty()) h[McpClient.FINAL_URL_HEADER] = listOf(current.toString())
+                        // which machine answered: tells a wrong route (no VPN for this app, public DNS) apart
+                        r.header(PEER)?.let { h[McpClient.PEER_HEADER] = listOf(it) }
                         return@withContext HttpResponse(r.code, h, text)
                     }
                 } ?: throw java.io.IOException("Bad redirect from $current")
@@ -58,6 +83,7 @@ class OkHttpTransport(connectTimeoutSec: Long = 5, readTimeoutSec: Long = 60) : 
         }
 
     private companion object {
+        const val PEER = "X-Miniichat-Peer"
         const val MAX_REDIRECTS = 5
         val REDIRECTS = setOf(301, 302, 303, 307, 308)
     }

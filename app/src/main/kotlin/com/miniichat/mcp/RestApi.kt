@@ -139,8 +139,7 @@ class RestToolCaller(
         when {
             resp.code == 401 -> throw McpAuthRequired(null, "API key rejected (401)" + if (message.isNotBlank()) ": $message" else "")
             resp.code == 403 -> throw McpAuthRequired(null, "Access denied (403)" + if (message.isNotBlank()) ": $message" else "")
-            resp.code == 404 -> throw McpProtocolError("$path: not found" + if (message.isNotBlank()) " ($message)" else "")
-            !resp.ok -> throw McpProtocolError("$path: " + message.ifBlank { "HTTP ${resp.code}" })
+            !resp.ok -> throw McpProtocolError(McpClient.httpError(resp, base + path))
             parsed == null -> throw McpProtocolError(McpClient.noAnswer(path, resp, base + path).replace("MCP endpoint", "API"))
         }
         return parsed!!
