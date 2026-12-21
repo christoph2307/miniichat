@@ -686,4 +686,6 @@
     <string name="error_log_clear">Clear the log</string>
     <string name="mail_ignore">Ignore</string>
     <string name="mail_ignored">%1$d mails hidden</string>
+    <string name="project_tab_mails">Mails (%1$d)</string>
+    <string name="project_emails_imported">Imported emails</string>
 </resources>

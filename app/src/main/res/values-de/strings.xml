@@ -592,4 +592,6 @@
     <string name="error_log_clear">Protokoll leeren</string>
     <string name="mail_ignore">Ignorieren</string>
     <string name="mail_ignored">%1$d Mails ausgeblendet</string>
+    <string name="project_tab_mails">Mails (%1$d)</string>
+    <string name="project_emails_imported">Importierte E-Mails</string>
 </resources>

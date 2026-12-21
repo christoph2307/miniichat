@@ -74,7 +74,7 @@ import java.time.format.FormatStyle
 import java.util.Locale
 
 /** The three parts of a project, one tab each. */
-enum class ProjectTab { TASKS, CHATS, FILES }
+enum class ProjectTab { TASKS, CHATS, MAILS, FILES }
 
 /**
  * A project at a glance: what is to do (Tasks), what was talked about (Chats) and what it is
@@ -98,6 +98,12 @@ fun ProjectScreen(
     val done = remember(data.items) { data.items.filter { !it.isOpen } }
     val chats = remember(data.chats) { data.chats.filter { it.messages.isNotEmpty() }.sortedByDescending { it.updatedAt } }
     val notes = remember(data.notes) { data.notes.filter { it.extra["type"] != "email" && it.id != p.id }.sortedByDescending { it.updated } }
+    // emails shared into the app or imported as .eml are notes without a mailbox entry: list them with the mails
+    val mailKeys = remember(data.mails) { data.mails.map { it.key }.toSet() }
+    val importedMails = remember(data.notes, mailKeys) {
+        data.notes.filter { it.extra["type"] == "email" && it.extra["mail"].let { k -> k == null || k !in mailKeys } }
+            .sortedByDescending { it.updated }
+    }
     var menu by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -138,15 +144,16 @@ fun ProjectScreen(
         }
 
         // ── tabs ──
-        TabRow(selectedTabIndex = tab.ordinal, containerColor = MaterialTheme.colorScheme.background,
-            modifier = Modifier.padding(top = 8.dp)) {
-            val fileCount = data.mails.size + notes.size
+        // four tabs: scrollable so long (German) labels are never squeezed
+        androidx.compose.material3.ScrollableTabRow(selectedTabIndex = tab.ordinal, containerColor = MaterialTheme.colorScheme.background,
+            edgePadding = 8.dp, modifier = Modifier.padding(top = 8.dp)) {
             listOf(
                 ProjectTab.TASKS to stringResource(R.string.project_tab_tasks, open.size),
                 ProjectTab.CHATS to stringResource(R.string.project_tab_chats, chats.size),
-                ProjectTab.FILES to stringResource(R.string.project_tab_files, fileCount)
+                ProjectTab.MAILS to stringResource(R.string.project_tab_mails, data.mails.size + importedMails.size),
+                ProjectTab.FILES to stringResource(R.string.project_tab_files, notes.size)
             ).forEach { (t, label) ->
-                Tab(selected = tab == t, onClick = { onTab(t) }, text = { Text(label, maxLines = 1) })
+                Tab(selected = tab == t, onClick = { onTab(t) }, text = { Text(label, maxLines = 1, softWrap = false) })
             }
         }
 
@@ -154,6 +161,7 @@ fun ProjectScreen(
             when (tab) {
                 ProjectTab.TASKS -> tasksTab(open, done, data.hasPlan, cb)
                 ProjectTab.CHATS -> chatsTab(chats, p, onNewChat, cb)
+                ProjectTab.MAILS -> mailsTab(data, importedMails, cb)
                 ProjectTab.FILES -> filesTab(data, notes, cb)
             }
         }
@@ -288,23 +296,45 @@ private fun LazyListScope.chatsTab(chats: List<com.miniichat.data.Conversation>,
     }
 }
 
+// ───────────────────────────── Mails ─────────────────────────────
+
+/** Mails of the project: from the mailbox (assigned there) and emails shared into the app or imported as .eml. */
+private fun LazyListScope.mailsTab(data: ProjectOverview, imported: List<com.miniichat.wiki.WikiNote>, cb: ProjectCallbacks) {
+    val missing = data.mails.count { !it.downloaded }
+    if (missing > 0 && !data.mailBusy) item(key = "m-dl") {
+        TextButton(onClick = cb.onDownloadMail) { Text(stringResource(R.string.project_mail_download, missing)) }
+    }
+    if (data.mails.isEmpty() && imported.isEmpty()) item(key = "m-empty") {
+        Text(stringResource(R.string.project_emails_empty), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp))
+    }
+    items(data.mails.sortedByDescending { it.date }.take(200), key = { "m-" + it.key }) { h ->
+        Box(Modifier.padding(horizontal = 8.dp)) { ProjectMailRow(h) { h.noteId?.let(cb.onOpenNote) ?: cb.onDownloadMail() } }
+    }
+    if (imported.isNotEmpty()) {
+        item(key = "h-imported") { GroupTitle(stringResource(R.string.project_emails_imported), imported.size) }
+        items(imported.take(200), key = { "e-" + it.id }) { n ->
+            val date = java.time.Instant.ofEpochMilli(n.updated).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(Locale.getDefault()))
+            NavRow(Icons.Default.Email, n.title.removePrefix("✉️").trim(), date) { cb.onOpenNote(n.id) }
+        }
+    }
+    item(key = "h-add-mail") { GroupTitle(stringResource(R.string.project_add_files)) }
+    item(key = "add-mail") {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)).padding(4.dp)) {
+            NavRow(Icons.Default.Inbox, stringResource(R.string.project_add_from_mailbox), onClick = cb.onOpenMail)
+            NavRow(Icons.Default.Email, stringResource(R.string.email_import_menu), stringResource(R.string.project_add_eml_hint), onClick = cb.onImportEmail)
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
 // ───────────────────────────── Files ─────────────────────────────
 
 private fun LazyListScope.filesTab(data: ProjectOverview, notes: List<com.miniichat.wiki.WikiNote>, cb: ProjectCallbacks) {
     item(key = "page") {
         NavRow(Icons.Outlined.Description, stringResource(R.string.project_page), stringResource(R.string.project_page_hint), accent = true, onClick = cb.onOpenPage)
-    }
-    item(key = "h-mail") { GroupTitle(stringResource(R.string.project_emails), data.mails.size.takeIf { it > 0 }) }
-    val missing = data.mails.count { !it.downloaded }
-    if (missing > 0 && !data.mailBusy) item(key = "m-dl") {
-        TextButton(onClick = cb.onDownloadMail) { Text(stringResource(R.string.project_mail_download, missing)) }
-    }
-    if (data.mails.isEmpty()) item(key = "m-empty") {
-        Text(stringResource(R.string.project_emails_empty), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
-    }
-    items(data.mails.sortedByDescending { it.date }.take(100), key = { "m-" + it.key }) { h ->
-        Box(Modifier.padding(horizontal = 8.dp)) { ProjectMailRow(h) { h.noteId?.let(cb.onOpenNote) ?: cb.onDownloadMail() } }
     }
     item(key = "h-notes") { GroupTitle(stringResource(R.string.project_notes), notes.size.takeIf { it > 0 }) }
     if (notes.isEmpty()) item(key = "n-empty") {
@@ -319,8 +349,6 @@ private fun LazyListScope.filesTab(data: ProjectOverview, notes: List<com.miniic
     item(key = "add") {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)).padding(4.dp)) {
-            NavRow(Icons.Default.Inbox, stringResource(R.string.project_add_from_mailbox), onClick = cb.onOpenMail)
-            NavRow(Icons.Default.Email, stringResource(R.string.email_import_menu), stringResource(R.string.project_add_eml_hint), onClick = cb.onImportEmail)
             NavRow(Icons.Default.Unarchive, stringResource(R.string.outline_import_menu), onClick = cb.onImportOutline)
         }
         Spacer(Modifier.height(12.dp))
