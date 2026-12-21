@@ -109,7 +109,9 @@ fun ConnectionsScreen(
                 .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp)
         ) {
             Text(stringResource(R.string.connections_intro), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp))
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            Text(stringResource(R.string.connections_no_mail), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
             servers.forEach { s -> ServerCard(s, syncing, actions, onEdit = { editing = s }) }
             Spacer(Modifier.height(12.dp))
             Text(stringResource(R.string.connections_add).uppercase(), style = MaterialTheme.typography.labelSmall,

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
@@ -75,7 +76,10 @@ import com.miniichat.data.Assistant
 import com.miniichat.data.ProviderConfig
 
 /** Settings categories; each opens its own page. */
-enum class SettingsPage { AI, SPEECH, PROJECTS, WIKI, CONNECTIONS, APPEARANCE, ABOUT }
+enum class SettingsPage { AI, SPEECH, MAIL_ACCOUNTS, MCP, PROJECTS, WIKI, APPEARANCE, ABOUT }
+
+/** These open their own screen directly, without a page in between. */
+private val SettingsPage.direct get() = this == SettingsPage.MAIL_ACCOUNTS || this == SettingsPage.MCP
 
 /**
  * Settings: a short list of categories (with the current state as subtitle) and a search box;
@@ -94,6 +98,7 @@ fun SettingsScreen(
     onOpenSpeech: () -> Unit = {},
     onOpenExportTargets: () -> Unit = {},
     onOpenConnections: () -> Unit = {},
+    onOpenMailAccounts: () -> Unit = {},
     onOpenTemplates: () -> Unit = {},
     onOpenVocabulary: () -> Unit = {},
     onOpenLocalModels: () -> Unit = {},
@@ -101,6 +106,7 @@ fun SettingsScreen(
     vocabCount: Int = 0,
     localModels: List<String> = emptyList(),
     connectionsSummary: String = "",
+    mailSummary: String = "",
     page: SettingsPage? = null,
     onPage: (SettingsPage?) -> Unit = {}
 ) {
@@ -110,6 +116,13 @@ fun SettingsScreen(
             " (" + ctx.getString(R.string.build_sha) + ")"
     }
     androidx.activity.compose.BackHandler(enabled = page != null) { onPage(null) }
+    val open: (SettingsPage) -> Unit = { p ->
+        when (p) {
+            SettingsPage.MAIL_ACCOUNTS -> onOpenMailAccounts()
+            SettingsPage.MCP -> onOpenConnections()
+            else -> onPage(p)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -120,11 +133,12 @@ fun SettingsScreen(
         if (page == null) {
             SettingsTopBar(title = stringResource(R.string.settings), onBack = onBack)
             SettingsHub(
-                settings, providers, localModels, templateCount, connectionsSummary, version,
-                onOpen = onPage
+                settings, providers, localModels, templateCount, connectionsSummary, mailSummary, version,
+                onOpen = open
             )
             return@Column
         }
+        if (page.direct) { androidx.compose.runtime.LaunchedEffect(page) { onPage(null) }; return@Column }
         SettingsTopBar(title = stringResource(page.titleRes), onBack = { onPage(null) })
         Column(
             modifier = Modifier
@@ -141,14 +155,7 @@ fun SettingsScreen(
                 SettingsPage.SPEECH -> SpeechPage(settings, localModels, vocabCount, onChange, onOpenSpeech, onOpenVocabulary)
                 SettingsPage.PROJECTS -> ProjectsPage(settings, onChange)
                 SettingsPage.WIKI -> WikiPage(settings, templateCount, onChange, onOpenTemplates, onOpenExportTargets)
-                SettingsPage.CONNECTIONS -> {
-                    SectionCard {
-                        NavEntry(Icons.Default.Hub, stringResource(R.string.connections_title),
-                            stringResource(R.string.connections_settings_hint), onOpenConnections)
-                    }
-                    Text(stringResource(R.string.settings_connections_note), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
-                }
+                SettingsPage.MAIL_ACCOUNTS, SettingsPage.MCP -> {}
                 SettingsPage.APPEARANCE -> AppearancePage(settings, onChange)
                 SettingsPage.ABOUT -> SectionCard {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -171,7 +178,8 @@ private val SettingsPage.titleRes: Int get() = when (this) {
     SettingsPage.SPEECH -> R.string.settings_cat_speech
     SettingsPage.PROJECTS -> R.string.settings_cat_projects
     SettingsPage.WIKI -> R.string.settings_cat_wiki
-    SettingsPage.CONNECTIONS -> R.string.settings_cat_connections
+    SettingsPage.MAIL_ACCOUNTS -> R.string.settings_cat_mail_accounts
+    SettingsPage.MCP -> R.string.settings_cat_mcp
     SettingsPage.APPEARANCE -> R.string.settings_cat_appearance
     SettingsPage.ABOUT -> R.string.settings_cat_about
 }
@@ -181,7 +189,8 @@ private val SettingsPage.icon: androidx.compose.ui.graphics.vector.ImageVector g
     SettingsPage.SPEECH -> Icons.Default.Mic
     SettingsPage.PROJECTS -> Icons.Default.Folder
     SettingsPage.WIKI -> Icons.AutoMirrored.Filled.MenuBook
-    SettingsPage.CONNECTIONS -> Icons.Default.Hub
+    SettingsPage.MAIL_ACCOUNTS -> Icons.Default.Mail
+    SettingsPage.MCP -> Icons.Default.Hub
     SettingsPage.APPEARANCE -> Icons.Default.Palette
     SettingsPage.ABOUT -> Icons.Default.Info
 }
@@ -194,6 +203,7 @@ private fun SettingsHub(
     localModels: List<String>,
     templateCount: Int,
     connectionsSummary: String,
+    mailSummary: String,
     version: String,
     onOpen: (SettingsPage) -> Unit
 ) {
@@ -210,7 +220,8 @@ private fun SettingsHub(
             stringResource(R.string.settings_reminders_on) + (settings.digestTime.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
             else stringResource(R.string.settings_reminders_off),
         SettingsPage.WIKI to stringResource(R.string.templates_count, templateCount) + " · " + stringResource(R.string.export_targets),
-        SettingsPage.CONNECTIONS to connectionsSummary.ifBlank { stringResource(R.string.settings_cat_connections_sub) },
+        SettingsPage.MAIL_ACCOUNTS to mailSummary.ifBlank { stringResource(R.string.settings_cat_mail_accounts_sub) },
+        SettingsPage.MCP to connectionsSummary.ifBlank { stringResource(R.string.settings_cat_mcp_sub) },
         SettingsPage.APPEARANCE to listOf(
             when (settings.themeMode) { "light" -> stringResource(R.string.setting_theme_light); "dark" -> stringResource(R.string.setting_theme_dark)
                 else -> stringResource(R.string.setting_theme_system) },
@@ -229,7 +240,8 @@ private fun SettingsHub(
         SettingsPage.WIKI to listOf(R.string.templates, R.string.wiki_set_context, R.string.wiki_set_autolink,
             R.string.wiki_set_images, R.string.wiki_set_audio, R.string.wiki_set_transcript, R.string.wiki_set_default_folder,
             R.string.export_targets),
-        SettingsPage.CONNECTIONS to listOf(R.string.connections_title, R.string.mail_accounts, R.string.sync_now),
+        SettingsPage.MAIL_ACCOUNTS to listOf(R.string.mail_accounts, R.string.mail_ews_server, R.string.mail_host),
+        SettingsPage.MCP to listOf(R.string.connections_title, R.string.sync_now),
         SettingsPage.APPEARANCE to listOf(R.string.setting_dynamic_color, R.string.setting_theme_mode, R.string.setting_language),
         SettingsPage.ABOUT to listOf(R.string.section_about)
     ).flatMap { (p, ids) -> ids.map { p to stringResource(it) } + (p to stringResource(p.titleRes)) }
@@ -270,7 +282,8 @@ private fun SettingsHub(
         }
         val groups = listOf(
             R.string.settings_group_assistant to listOf(SettingsPage.AI, SettingsPage.SPEECH),
-            R.string.settings_group_work to listOf(SettingsPage.PROJECTS, SettingsPage.WIKI, SettingsPage.CONNECTIONS),
+            R.string.settings_group_accounts to listOf(SettingsPage.MAIL_ACCOUNTS, SettingsPage.MCP),
+            R.string.settings_group_work to listOf(SettingsPage.PROJECTS, SettingsPage.WIKI),
             R.string.settings_group_app to listOf(SettingsPage.APPEARANCE, SettingsPage.ABOUT)
         )
         groups.forEach { (title, pages) ->

@@ -155,7 +155,7 @@ class McpClient(
         if (resp.code == 404 && sessionId != null && method != "initialize") throw SessionExpired()
         checkStatus(resp)
         resp.header("Mcp-Session-Id")?.let { sessionId = it }
-        val msg = parseResponse(resp, id) ?: throw McpProtocolError("No answer to $method")
+        val msg = parseResponse(resp, id) ?: throw McpProtocolError(noAnswer(method, resp))
         (msg["error"] as? JsonObject)?.let { e ->
             throw McpProtocolError("${e["message"]?.jsonPrimitive?.contentOrNull ?: "error"} (${e["code"]})")
         }
@@ -201,6 +201,29 @@ class McpClient(
             val flat = messages.flatMap { if (it is JsonArray) it.toList() else listOf(it) }.filterIsInstance<JsonObject>()
             return flat.firstOrNull { (it["id"] as? JsonPrimitive)?.contentOrNull == id.toString() }
                 ?: flat.firstOrNull { it.containsKey("result") || it.containsKey("error") }
+        }
+
+        /** Why a 2xx reply held no JSON-RPC answer, in words the user can act on. */
+        fun noAnswer(method: String, resp: HttpResponse): String {
+            val type = resp.header("Content-Type").orEmpty().substringBefore(';').trim()
+            val body = resp.body.trim()
+            val looksHtml = type.contains("html") || body.startsWith("<!doctype", true) || body.startsWith("<html", true)
+            return when {
+                looksHtml -> "No answer to $method: the address returns a web page, not an MCP endpoint. " +
+                    "Check the server address and MCP path (HTTP ${resp.code})."
+                body.isEmpty() -> "No answer to $method: the server replied HTTP ${resp.code} with an empty body" +
+                    (if (type.isNotEmpty()) " ($type)" else "") + ". It may only speak the older SSE transport " +
+                    "or the MCP path is wrong."
+                else -> "No answer to $method (HTTP ${resp.code}" + (if (type.isNotEmpty()) ", $type" else "") +
+                    "): " + body.replace(Regex("\\s+"), " ").take(200)
+            }
+        }
+
+        /** True for an SSE data payload that is a JSON-RPC answer (has an id and a result or error). */
+        fun isRpcAnswer(data: String): Boolean {
+            val el = runCatching { McpJson.parseToJsonElement(data) }.getOrNull() ?: return false
+            val list = if (el is JsonArray) el.toList() else listOf(el)
+            return list.any { it is JsonObject && it["id"] != null && it["id"] !is JsonNull && (it.containsKey("result") || it.containsKey("error")) }
         }
 
         /** Data payloads of an SSE stream (multi-line data joined with \n). */

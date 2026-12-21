@@ -6,9 +6,21 @@ tasks and to-do lists. It reminds you, and keeps one up-to-date page per project
 
 ## Using it
 
-Projects live in the side menu, under **Projects**.
+The app opens on the **Projects** tab. The bar at the bottom has four tabs: **Projects · Today · Mail · Wiki**
+(Today shows how many things are due, Mail how many mails are not assigned yet). Settings is the gear at the
+top of the Projects tab.
 
-1. Side menu → **Projects** → **+** → *New project by voice* (or type a name).
+**Every chat belongs to a project.** Quick questions go into the **Inbox**, pinned at the top of the Projects
+tab; a chat can be moved to another project later (chat ⋮ → *Move to project…*). On the update to 1.21,
+chats that had no project were moved into the Inbox; nothing was deleted.
+
+- **New chat** (button at the bottom right) asks *where*: Inbox, a recent project, all projects, or a new project.
+- The project rows show open tasks, the next date and the number of chats; *Today* marks projects with
+  something due. Archived projects are folded at the end. The 🔍 searches projects and chats.
+- In a chat, ← goes back to the project's chats (or to where the chat was opened from); ⋮ has
+  *Move to project…*, *Rename*, *Archive* and *Delete*. Templates and the model stay in the **+** menu.
+
+1. Projects tab → **+ New project** (or *New chat* → *New project*).
 2. Tap a project: its **project screen** opens. At the top: name, short summary and progress
    ("3 of 12 done"). Below, three tabs:
    - **Tasks**: open tasks and appointments grouped by *Overdue*, *Today*, *Upcoming* and *No date*;

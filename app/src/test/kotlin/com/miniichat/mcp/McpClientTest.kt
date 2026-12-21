@@ -162,5 +162,15 @@ class McpOAuthTest {
         assertEquals("https://k.firma.de/api/mcp", McpServerConfig.endpointFor(McpKind.KANEO, "https://k.firma.de/api"))
     }
 
+    @Test fun missingAnswerSaysWhatCameBack() {
+        val html = HttpResponse(200, mapOf("Content-Type" to listOf("text/html")), "<!DOCTYPE html><html></html>")
+        assertTrue(McpClient.noAnswer("initialize", html).contains("web page"))
+        val empty = HttpResponse(202, emptyMap(), "")
+        assertTrue(McpClient.noAnswer("initialize", empty).contains("empty body"))
+        assertTrue(McpClient.isRpcAnswer("""{"jsonrpc":"2.0","id":1,"result":{}}"""))
+        assertFalse(McpClient.isRpcAnswer("""{"jsonrpc":"2.0","method":"notifications/progress"}"""))
+        assertFalse(McpClient.isRpcAnswer("ping"))
+    }
+
     @Suppress("unused") private fun unused(o: JsonObject) = o
 }

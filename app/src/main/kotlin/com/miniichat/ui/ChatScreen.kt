@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.filled.Add
@@ -102,14 +103,14 @@ fun ChatScreen(
     activeProvider: ProviderConfig?,
     isStreaming: Boolean,
     streamingOverlay: Pair<String, String>? = null,
-    onMenu: () -> Unit,
+    /** Back: to the chat's project (or wherever the chat was opened from). */
+    onBack: () -> Unit,
     onSend: (String, List<com.miniichat.data.Attachment>) -> Unit,
     onStop: () -> Unit,
     onRegenerate: () -> Unit,
     onRegenerateFrom: (String) -> Unit = {},
     onDeleteMessage: (String) -> Unit = {},
     onEditMessage: (String, String) -> Unit = { _, _ -> },
-    onNew: () -> Unit,
     onOpenSettings: () -> Unit,
     onPickModel: () -> Unit,
     transcription: com.miniichat.TranscriptionUi? = null,
@@ -153,7 +154,14 @@ fun ChatScreen(
     onRecordRequestHandled: () -> Unit = {},
     /** Set when Outline / Kaneo are connected: manual sync from the + menu. */
     onSyncNow: (() -> Unit)? = null,
-    syncing: Boolean = false
+    syncing: Boolean = false,
+    /** The chat's ⋮ menu. */
+    onMoveChat: (() -> Unit)? = null,
+    onRenameChat: (() -> Unit)? = null,
+    onArchiveChat: (() -> Unit)? = null,
+    onDeleteChat: (() -> Unit)? = null,
+    /** Inbox chats start with the template choice instead of a project overview. */
+    isInbox: Boolean = false
 ) {
     val isProjectChat = projectLabel != null
     // Text lives in the ViewModel draft (persisted); a local mirror keeps typing smooth.
@@ -203,17 +211,21 @@ fun ChatScreen(
             // project chats: a second line names the project and opens it
             projectLabel = projectLabel,
             onOpenProject = onOpenProject,
-            onMenu = onMenu,
-            onNew = onNew
+            onBack = onBack,
+            menu = listOfNotNull(
+                onMoveChat?.let { stringResource(R.string.chat_move) to it },
+                onRenameChat?.let { stringResource(R.string.rename) to it },
+                onArchiveChat?.let { stringResource(R.string.archive) to it },
+                onDeleteChat?.let { stringResource(R.string.delete) to it }
+            )
         )
 
         // everything the chat can do lives in the + sheet of the input bar (like the Claude app)
         val chatSection = ChatMenuSection(stringResource(R.string.menu_chat_section), listOfNotNull(
-            if (!isProjectChat) ChatMenuEntry(Icons.AutoMirrored.Filled.NoteAdd, stringResource(R.string.menu_template),
-                template?.let { "${it.icon} ${it.name}" } ?: stringResource(R.string.template_none), onClick = onPickTemplate) else null,
+            ChatMenuEntry(Icons.AutoMirrored.Filled.NoteAdd, stringResource(R.string.menu_template),
+                template?.let { "${it.icon} ${it.name}" } ?: stringResource(R.string.template_none), onClick = onPickTemplate),
             ChatMenuEntry(Icons.Default.AutoAwesome, stringResource(R.string.menu_model), modelLabel, onClick = onPickModel),
             ChatMenuEntry(Icons.AutoMirrored.Filled.MenuBook, stringResource(R.string.wiki), onClick = onOpenWiki),
-            if (!isProjectChat) ChatMenuEntry(Icons.Default.Inbox, stringResource(R.string.mail_title), onClick = projectCallbacks.onOpenMail) else null,
             onSyncNow?.let { ChatMenuEntry(Icons.Default.Sync, stringResource(R.string.sync_now),
                 if (syncing) stringResource(R.string.sync_running) else stringResource(R.string.sync_targets), onClick = it) }
         ))
@@ -227,7 +239,14 @@ fun ChatScreen(
         )
         val menuSections = listOfNotNull(projectSection, chatSection)
 
-        if (messages.isEmpty() && isProjectChat) {
+        if (messages.isEmpty() && isInbox) {
+            EmptyState(
+                templates = templates,
+                selectedTemplateId = template?.id ?: "",
+                onChooseTemplate = onChooseTemplate,
+                modifier = Modifier.weight(1f)
+            )
+        } else if (messages.isEmpty() && isProjectChat) {
             if (projectOverview != null) ProjectChatStart(projectOverview, projectCallbacks.copy(onOpenProject = onOpenProject),
                 modifier = Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState()))
             else ProjectEmptyState(modifier = Modifier.weight(1f))
@@ -370,14 +389,14 @@ private fun PendingPromptBar(onResend: () -> Unit, onEdit: () -> Unit) {
     }
 }
 
-/** Calm top bar: menu · title · new chat. All other controls are in the + sheet at the bottom. */
+/** Calm top bar: back · title (and project link) · ⋮. All other controls are in the + sheet at the bottom. */
 @Composable
 private fun ChatTopBar(
     title: String,
     projectLabel: String?,
     onOpenProject: () -> Unit,
-    onMenu: () -> Unit,
-    onNew: () -> Unit
+    onBack: () -> Unit,
+    menu: List<Pair<String, () -> Unit>>
 ) {
     Column(
         modifier = Modifier
@@ -389,8 +408,8 @@ private fun ChatTopBar(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onMenu) {
-                Icon(Icons.Default.Menu, contentDescription = "menu", tint = MaterialTheme.colorScheme.onSurface)
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "back", tint = MaterialTheme.colorScheme.onSurface)
             }
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
@@ -413,9 +432,16 @@ private fun ChatTopBar(
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onNew) {
-                Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.new_chat_short),
-                    tint = MaterialTheme.colorScheme.onSurface)
+            var open by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { open = true }, enabled = menu.isNotEmpty()) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "more", tint = MaterialTheme.colorScheme.onSurface)
+                }
+                androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    menu.forEach { (label, action) ->
+                        androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { open = false; action() })
+                    }
+                }
             }
         }
     }
