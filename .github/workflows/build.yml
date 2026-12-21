@@ -28,17 +28,36 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x ./gradlew
 
+      # whisper.cpp / llama.cpp take most of the build time and rarely change
+      - name: Reuse compiled native engines when unchanged
+        id: native
+        if: github.event_name != 'workflow_dispatch'
+        run: echo "arg=$(.github/scripts/reuse-native.sh "$RUNNER_TEMP/prebuilt-native")" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # nobody installs the debug APK: only when started by hand (that run also compiles everything)
       - name: Build debug APK
+        if: github.event_name == 'workflow_dispatch'
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
       - name: Build release APK
-        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace ${{ steps.native.outputs.arg }}
         env:
           RELEASE_STORE_PASSWORD: miniichat
           RELEASE_KEY_ALIAS: miniichat
           RELEASE_KEY_PASSWORD: miniichat
 
+      - name: Check that the APKs contain the native engines
+        run: |
+          has() { unzip -l app/build/outputs/apk/release/*-"$1"-release.apk | grep -q "lib/$1/$2$" || { echo "::error::$2 missing for $1"; exit 1; }; }
+          has arm64-v8a libwhisper_jni.so
+          has arm64-v8a libwhisper_jni_v82.so
+          has arm64-v8a libllama_jni.so
+          has armeabi-v7a libwhisper_jni.so
+
       - name: Upload debug APK (CI artifact only)
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: miniichat-lab-debug

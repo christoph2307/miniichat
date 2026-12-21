@@ -29,7 +29,7 @@ android {
         }
     }
 
-    externalNativeBuild {
+    if (!project.hasProperty("prebuiltNative")) externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
@@ -95,6 +95,7 @@ android {
     }
 
     sourceSets["main"].java.srcDirs("src/main/kotlin")
+    (project.findProperty("prebuiltNative") as String?)?.let { sourceSets["main"].jniLibs.srcDir(it) }  // CI: .github/scripts/reuse-native.sh
 
     // Output: miniichat-1.0.1-arm64-v8a-release.apk / miniichat-1.0.1-armeabi-v7a-release.apk
     applicationVariants.all {

@@ -28,7 +28,7 @@ android {
         }
     }
 
-    externalNativeBuild {
+    if (!project.hasProperty("prebuiltNative")) externalNativeBuild {
         cmake {
             path = file("../app/src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
