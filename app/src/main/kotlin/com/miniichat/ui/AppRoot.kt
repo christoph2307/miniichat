@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
@@ -789,7 +791,7 @@ fun AppRoot(vm: ChatViewModel) {
         SnackbarHost(
             hostState = snackbar,
             modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
-                .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.safeDrawing)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(bottom = when (screen) { in TabScreens -> 80.dp; Screen.Chat, Screen.Project, Screen.Today -> 64.dp; else -> 8.dp })
                 .padding(horizontal = 8.dp)
         )
