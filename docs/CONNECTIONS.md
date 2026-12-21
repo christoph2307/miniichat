@@ -47,9 +47,13 @@ Company servers are often only reachable on the company Wi-Fi or VPN, so **nothi
 
 - **Company login (Authentik) in front of the servers.** Authentik redirects every request without its session
   cookie to the login page, before Kaneo or Outline sees it, so an API key alone does not help. When *Test*,
-  *Sign in* or choosing a Kaneo workspace meets that login, the app opens it in a window; after the login it
-  continues by itself. Only the `authentik_proxy_…` cookie is sent along, and only to the server it belongs to. When
-  the session expires, tap *Test* again. Passkeys may not work in this window. Without a login in the app: let
+  *Sign in* or choosing a Kaneo workspace meets that login, the app asks for the Authentik **username and password**
+  (and a one-time code when 2FA is on) and logs in by itself, the way a browser does: outpost start → authorize →
+  login flow answered through Authentik's flow executor API (`/api/v3/flows/executor/<slug>/`) → outpost callback.
+  Nothing has to be set up in Authentik. The resulting `authentik_proxy_…` cookie is sent along, only to the server
+  it belongs to. Username and password stay encrypted on the phone, so an expired session renews itself; *Forget*
+  under *Connections → Company login* removes them. Stages the app cannot answer (passkeys, push, captcha) fall back
+  to **Log in in a web window**, which opens the server's start page. Without a login in the app: let
   `^/api/` and `^/\.well-known/` (Kaneo), `^/mcp`, `^/api/`, `^/oauth/` and `^/\.well-known/` (Outline) through in the
   Authentik proxy provider (*Unauthenticated Paths*); both services still check their own key or token there.
 - **Client certificate.** If the company servers ask for a device certificate (the browser asks you to pick one),

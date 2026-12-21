@@ -236,4 +236,12 @@
     <string name="client_cert_none">无</string>
     <string name="client_cert_choose">选择</string>
     <string name="client_cert_remove">移除</string>
+    <string name="company_login_hint">%1$s 位于公司登录（Authentik）之后。应用会使用你的 Authentik 用户名和密码登录，并加密保存在此手机上，以便自动重新登录。</string>
+    <string name="company_login_user">用户名或邮箱</string>
+    <string name="company_login_password">密码</string>
+    <string name="company_login_code">一次性验证码（2FA）</string>
+    <string name="company_login_submit">登录</string>
+    <string name="company_login_window">改用网页窗口登录</string>
+    <string name="company_login_saved">公司登录（Authentik）</string>
+    <string name="company_login_forget">忘记</string>
 </resources>

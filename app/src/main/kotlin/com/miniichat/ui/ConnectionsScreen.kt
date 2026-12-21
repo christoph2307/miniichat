@@ -87,7 +87,10 @@ fun ConnectionsScreen(
     extra: @Composable () -> Unit = {},
     /** The company's client certificate (alias in the Android certificate store). */
     clientCert: String? = null,
-    onClientCert: (String?) -> Unit = {}
+    onClientCert: (String?) -> Unit = {},
+    /** Username of the saved company login (Authentik), or null. */
+    companyLoginUser: String? = null,
+    onForgetCompanyLogin: () -> Unit = {}
 ) {
     var editing by remember { mutableStateOf<McpServerConfig?>(null) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -120,6 +123,14 @@ fun ConnectionsScreen(
                 OutlinedButton(onClick = { editing = newServer(McpKind.OUTLINE) }) { Text("Outline") }
                 OutlinedButton(onClick = { editing = newServer(McpKind.KANEO) }) { Text("Kaneo") }
                 OutlinedButton(onClick = { editing = newServer(McpKind.OTHER) }) { Text(stringResource(R.string.connections_other)) }
+            }
+            if (companyLoginUser != null) {
+                Spacer(Modifier.height(16.dp))
+                Label(stringResource(R.string.company_login_saved))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    Text(companyLoginUser, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = onForgetCompanyLogin) { Text(stringResource(R.string.company_login_forget)) }
+                }
             }
             ClientCertRow(clientCert, onClientCert)
             extra()

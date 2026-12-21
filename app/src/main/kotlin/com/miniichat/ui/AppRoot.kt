@@ -186,7 +186,12 @@ fun AppRoot(vm: ChatViewModel) {
         }
     }
     val gatewayLogin by vm.gatewayLogin.collectAsState()
-    gatewayLogin?.let { r -> GatewayLoginDialog(r.url, clientCert) { ok -> vm.finishGatewayLogin(ok) } }
+    gatewayLogin?.let { r ->
+        if (r.window) GatewayLoginDialog(r.url, clientCert) { ok -> vm.finishGatewayLogin(ok) }
+        else CompanyLoginDialog(r, onSubmit = { u, pw, code -> vm.submitGatewayLogin(u, pw, code) },
+            onWindow = { vm.openGatewayLoginWindow() }, onCancel = { vm.finishGatewayLogin(false) })
+    }
+    val companyLoginUser by vm.connections.authentikUser.collectAsState()
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Connections) { screen = Screen.Settings }
     var mailAccountsReturn by rememberSaveable { mutableStateOf(Screen.Settings) }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.MailAccounts) { screen = mailAccountsReturn }
@@ -699,7 +704,9 @@ fun AppRoot(vm: ChatViewModel) {
                     ),
                     onBack = { screen = Screen.Settings },
                     clientCert = clientCert,
-                    onClientCert = { vm.connections.setClientCert(it) }
+                    onClientCert = { vm.connections.setClientCert(it) },
+                    companyLoginUser = companyLoginUser,
+                    onForgetCompanyLogin = { vm.forgetGatewayLogin() }
                 )
             }
             Screen.Mail -> Tabbed {

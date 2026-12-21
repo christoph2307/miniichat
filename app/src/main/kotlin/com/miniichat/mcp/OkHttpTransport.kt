@@ -62,6 +62,9 @@ class OkHttpTransport(
     /** Drop open connections, so the next request does a fresh TLS handshake (certificate changed). */
     fun reset() { http.connectionPool.evictAll() }
 
+    /** The configured client (certificate, DNS, timeouts) for other requests, e.g. [AuthentikLogin]. */
+    val client: OkHttpClient get() = http
+
     override suspend fun request(method: String, url: String, headers: Map<String, String>, body: String?, contentType: String?): HttpResponse =
         withContext(Dispatchers.IO) {
             var current = url.toHttpUrl()

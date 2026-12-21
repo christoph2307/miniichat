@@ -695,4 +695,12 @@
     <string name="client_cert_none">None</string>
     <string name="client_cert_choose">Choose</string>
     <string name="client_cert_remove">Remove</string>
+    <string name="company_login_hint">%1$s is behind the company login (Authentik). The app logs in with your Authentik username and password and keeps them encrypted on this phone, so it can log in again by itself.</string>
+    <string name="company_login_user">Username or email</string>
+    <string name="company_login_password">Password</string>
+    <string name="company_login_code">One-time code (2FA)</string>
+    <string name="company_login_submit">Log in</string>
+    <string name="company_login_window">Log in in a web window instead</string>
+    <string name="company_login_saved">Company login (Authentik)</string>
+    <string name="company_login_forget">Forget</string>
 </resources>

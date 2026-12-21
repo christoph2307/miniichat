@@ -601,4 +601,12 @@
     <string name="client_cert_none">Keins</string>
     <string name="client_cert_choose">Auswählen</string>
     <string name="client_cert_remove">Entfernen</string>
+    <string name="company_login_hint">%1$s liegt hinter dem Firmen-Login (Authentik). Die App meldet sich mit deinem Authentik-Benutzernamen und Passwort an und speichert sie verschlüsselt auf diesem Telefon, damit sie sich selbst wieder anmelden kann.</string>
+    <string name="company_login_user">Benutzername oder E-Mail</string>
+    <string name="company_login_password">Passwort</string>
+    <string name="company_login_code">Einmal-Code (2FA)</string>
+    <string name="company_login_submit">Anmelden</string>
+    <string name="company_login_window">Stattdessen im Webfenster anmelden</string>
+    <string name="company_login_saved">Firmen-Login (Authentik)</string>
+    <string name="company_login_forget">Vergessen</string>
 </resources>

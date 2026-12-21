@@ -470,23 +470,65 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The company login (Authentik) must be passed first: shown as a WebView, then [retry] runs. */
-    data class GatewayLoginRequest(val url: String, val retry: () -> Unit)
+    /**
+     * The company login (Authentik) must be passed first. Asked as username + password (the app logs in
+     * by itself); the web window is the fallback. After the login, [retry] runs.
+     */
+    data class GatewayLoginRequest(
+        val url: String, val retry: () -> Unit,
+        val user: String = "", val password: String = "",
+        val error: String? = null, val needsCode: Boolean = false, val busy: Boolean = false,
+        /** Show the web login window instead. */
+        val window: Boolean = false
+    )
     private val _gatewayLogin = MutableStateFlow<GatewayLoginRequest?>(null)
     val gatewayLogin: StateFlow<GatewayLoginRequest?> = _gatewayLogin.asStateFlow()
 
+    /** The web window is done (or cancelled), or the dialog was cancelled. */
     fun finishGatewayLogin(ok: Boolean) {
         val r = _gatewayLogin.value ?: return
         _gatewayLogin.value = null
         if (ok) r.retry()
     }
 
-    /** Show the error, or open the company login when that is what is missing (once, not in a loop). */
+    fun openGatewayLoginWindow() { _gatewayLogin.value = _gatewayLogin.value?.copy(window = true) }
+
+    /** Log in with what the user typed (and the one-time code, when Authentik asked for one). */
+    fun submitGatewayLogin(user: String, password: String, code: String?) {
+        val r = _gatewayLogin.value ?: return
+        _gatewayLogin.value = r.copy(user = user, password = password, busy = true, error = null)
+        viewModelScope.launch {
+            runCatching { connections.authentikLogin(r.url, user, password, code) }
+                .onSuccess { _gatewayLogin.value = null; r.retry() }
+                .onFailure { e -> gatewayLoginFailed(r.copy(user = user, password = password), e) }
+        }
+    }
+
+    private fun gatewayLoginFailed(r: GatewayLoginRequest, e: Throwable) {
+        com.miniichat.util.AppLog.e("company login", e)
+        val needsCode = e is com.miniichat.mcp.AuthentikLogin.NeedsCode
+        _gatewayLogin.value = r.copy(busy = false, needsCode = needsCode || r.needsCode,
+            error = if (needsCode) null else (e.message ?: e.javaClass.simpleName))
+    }
+
+    /** Show the error, or log in to the company login when that is what is missing (once, not in a loop). */
     private fun connectionFailed(id: String, e: Throwable, afterLogin: Boolean, retry: () -> Unit) {
         val url = connections.server(id)?.url
-        if (e is com.miniichat.mcp.McpGatewayLogin && !afterLogin && url != null) _gatewayLogin.value = GatewayLoginRequest(url, retry)
-        else showToast(describeMcpError(connections.server(id)?.name, e))
+        if (e !is com.miniichat.mcp.McpGatewayLogin || afterLogin || url == null) {
+            showToast(describeMcpError(connections.server(id)?.name, e)); return
+        }
+        val saved = connections.savedAuthentik()
+        if (saved == null) { _gatewayLogin.value = GatewayLoginRequest(url, retry); return }
+        // the saved login: the session only ran out, log in again without asking
+        val r = GatewayLoginRequest(url, retry, user = saved.first, password = saved.second)
+        viewModelScope.launch {
+            runCatching { connections.authentikLogin(url, saved.first, saved.second) }
+                .onSuccess { retry() }
+                .onFailure { err -> gatewayLoginFailed(r, err) }
+        }
     }
+
+    fun forgetGatewayLogin() = connections.forgetAuthentik()
 
     fun saveServer(s: com.miniichat.mcp.McpServerConfig) { viewModelScope.launch { connections.save(s) } }
     fun deleteServer(id: String) { viewModelScope.launch { connections.delete(id) } }

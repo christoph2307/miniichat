@@ -37,6 +37,45 @@ class Connections(private val context: Context) {
     )
     val http: McpHttp = transport
 
+    // ── Authentik login with username and password (no web page, nothing to set up in Authentik) ──
+
+    private val _authentikUser = MutableStateFlow<String?>(null)
+    /** Username of the saved Authentik login, or null. */
+    val authentikUser: StateFlow<String?> = _authentikUser.asStateFlow()
+
+    /** The saved Authentik login (username to password), or null. */
+    fun savedAuthentik(): Pair<String, String>? {
+        val u = prefs.getString("authentik_user", null)?.takeIf { it.isNotBlank() } ?: return null
+        val p = prefs.getString("authentik_password", null)?.takeIf { it.isNotBlank() } ?: return null
+        return u to p
+    }
+
+    /**
+     * Logs in to the Authentik proxy in front of [url] and keeps its session where every request finds it.
+     * With [remember] the username and password are kept (encrypted), so an expired session renews itself.
+     */
+    suspend fun authentikLogin(url: String, user: String, password: String, code: String? = null, remember: Boolean = true) {
+        val cookies = AuthentikLogin.login(transport.client, url, user.trim(), password, code)
+        val origin = java.net.URI(url).let { "${it.scheme}://${it.authority}" }
+        withContext(Dispatchers.Main) {
+            val cm = android.webkit.CookieManager.getInstance()
+            cookies.forEach { cm.setCookie(origin, it.toString()) }
+            cm.flush()
+        }
+        if (remember) {
+            prefs.edit().putString("authentik_user", user.trim()).putString("authentik_password", password).apply()
+            _authentikUser.value = user.trim()
+        }
+        transport.reset()
+    }
+
+    fun forgetAuthentik() {
+        prefs.edit().remove("authentik_user").remove("authentik_password").apply()
+        _authentikUser.value = null
+        android.webkit.CookieManager.getInstance().apply { removeAllCookies(null); flush() }
+        transport.reset()
+    }
+
     /** The company's client certificate (alias in the Android certificate store), or null for none. */
     private val _clientCert = MutableStateFlow(ClientCert.alias(context))
     val clientCert: StateFlow<String?> = _clientCert.asStateFlow()
@@ -61,6 +100,7 @@ class Connections(private val context: Context) {
     val servers: StateFlow<List<McpServerConfig>> = _servers.asStateFlow()
 
     suspend fun load() = withContext(Dispatchers.IO) {
+        _authentikUser.value = savedAuthentik()?.first
         _servers.value = runCatching { json.decodeFromString(ser, prefs.getString("servers", null) ?: "[]") }.getOrElse { emptyList() }
     }
 

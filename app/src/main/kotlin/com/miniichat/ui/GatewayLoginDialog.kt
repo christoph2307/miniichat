@@ -136,7 +136,8 @@ fun GatewayLoginDialog(url: String, clientCert: String?, onDone: (Boolean) -> Un
                             }.start()
                         }
                     }
-                    loadUrl(url)
+                    // the server's start page: the MCP address answers a browser with a JSON error after the login
+                    loadUrl(Uri.parse(url).buildUpon().path("/").clearQuery().fragment(null).build().toString())
                 }
             }, onRelease = { it.stopLoading(); it.destroy() })
         }
