@@ -36,7 +36,7 @@ import com.miniichat.data.ProviderConfig
 import kotlinx.coroutines.launch
 
 private enum class Screen { Chat, Settings, Providers, ProviderEdit, Assistants, Speech, Wiki, Note, Export, ExportTargets,
-    Templates, Vocabulary, LocalModels, Today, Connections, Mail, Plan }
+    Templates, Vocabulary, LocalModels, Today, Connections, Mail, Plan, Project }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,16 +104,29 @@ fun AppRoot(vm: ChatViewModel) {
     var editingIsNew by remember { mutableStateOf(false) }
     var renamingProject by remember { mutableStateOf<com.miniichat.projects.Project?>(null) }
     var deletingProject by remember { mutableStateOf<com.miniichat.projects.Project?>(null) }
-    // a project opens like a chat: its empty chat shows the overview
-    fun openProject(id: String) {
-        vm.openProjectHome(id)
-        screen = Screen.Chat
+    // a project opens its own screen: Tasks · Chats · Files, with a chat bar at the bottom
+    var projectScreenId by rememberSaveable { mutableStateOf<String?>(null) }
+    var projectTab by rememberSaveable { mutableStateOf(ProjectTab.TASKS) }
+    var projectReturn by rememberSaveable { mutableStateOf(Screen.Chat) }
+    fun openProject(id: String, tab: ProjectTab? = null) {
+        if (screen != Screen.Project) projectReturn = if (screen == Screen.Today) Screen.Today else Screen.Chat
+        if (projectScreenId != id) projectTab = ProjectTab.TASKS
+        tab?.let { projectTab = it }
+        projectScreenId = id
+        screen = Screen.Project
         scope.launch { drawerState.close() }
     }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Project) { screen = projectReturn }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Today) { screen = Screen.Chat }
 
     // ── back in the chat: return to where the chat was opened from, otherwise ask for a second press ──
     var chatReturn by rememberSaveable { mutableStateOf<Screen?>(null) }
+    /** Open (or start) a chat of the project; back returns to the project screen. */
+    fun talkToProject(id: String, record: Boolean = false, fresh: Boolean = false) {
+        if (fresh) vm.startProjectChat(id) else vm.openProjectHome(id, record)
+        chatReturn = Screen.Project
+        screen = Screen.Chat
+    }
     var exitArmed by remember { mutableStateOf(false) }
     val backCtx = androidx.compose.ui.platform.LocalContext.current
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Chat && !drawerState.isOpen && !showModelPicker && !exitArmed) {
@@ -170,9 +183,10 @@ fun AppRoot(vm: ChatViewModel) {
     var planProjectId by rememberSaveable { mutableStateOf<String?>(null) }
     var mailReturn by rememberSaveable { mutableStateOf(Screen.Chat) }
     fun openMail() { if (screen != Screen.Mail) mailReturn = screen; screen = Screen.Mail; scope.launch { drawerState.close() } }
-    fun openPlan(pid: String) { vm.loadPlan(pid); planProjectId = pid; screen = Screen.Plan }
+    var planReturn by rememberSaveable { mutableStateOf(Screen.Chat) }
+    fun openPlan(pid: String) { vm.loadPlan(pid); planProjectId = pid; planReturn = screen; screen = Screen.Plan }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Mail) { screen = mailReturn }
-    androidx.activity.compose.BackHandler(enabled = screen == Screen.Plan) { screen = Screen.Chat }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.Plan) { screen = planReturn }
     val mailActions = MailActions(
         onSave = { vm.saveMailAccount(it) },
         onDelete = { vm.deleteMailAccount(it) },
@@ -189,7 +203,12 @@ fun AppRoot(vm: ChatViewModel) {
     ) { uri ->
         val pid = emailTargetProject
         emailTargetProject = null
-        if (uri != null && pid != null) { vm.importEmailUri(uri, pid); screen = Screen.Chat }
+        // the import runs as a chat in the project (the AI picks up its tasks)
+        if (uri != null && pid != null) {
+            vm.importEmailUri(uri, pid)
+            if (screen == Screen.Project) chatReturn = Screen.Project
+            screen = Screen.Chat
+        }
     }
     // Outline export (zip / textpack): "" = into the wiki, else the project id
     var bundleTarget by rememberSaveable { mutableStateOf<String?>(null) }
@@ -245,6 +264,44 @@ fun AppRoot(vm: ChatViewModel) {
         activeProject?.let { vm.projectNotes(it, wikiIndex.notes) } ?: emptyList()
     }
     val recordRequest by vm.recordRequest.collectAsState()
+
+    fun projectCallbacks(p: com.miniichat.projects.Project?, from: Screen) = ProjectCallbacks(
+        onToggle = { vm.toggleItem(it) },
+        onEditItem = { editingItem = it; editingIsNew = false },
+        onOpenNote = { openNote(it, from) },
+        onOpenChat = { if (from == Screen.Project) chatReturn = Screen.Project; vm.openConversation(it); screen = Screen.Chat },
+        onOpenToday = { screen = Screen.Today },
+        onChooseProject = { openProject(it) },
+        onOpenPage = { p?.let { openNote(it.id, from) } },
+        onAddItem = {
+            p?.let { pr ->
+                editingItem = com.miniichat.projects.ProjectItem(
+                    id = com.miniichat.projects.ProjectItem.newId(com.miniichat.projects.ItemKind.TASK),
+                    projectId = pr.id, kind = com.miniichat.projects.ItemKind.TASK, title = "")
+                editingIsNew = true
+            }
+        },
+        onRename = { renamingProject = p },
+        onExport = {
+            p?.let { pr ->
+                exportPreselect = listOf(pr.id) + vm.projectNotes(pr, wikiIndex.notes).map { it.id }
+                exportReturn = from; screen = Screen.Export
+            }
+        },
+        onImportEmail = {
+            p?.let { pr ->
+                emailTargetProject = pr.id
+                emailPicker.launch(arrayOf("message/rfc822", "text/plain", "application/octet-stream", "*/*"))
+            }
+        },
+        onImportOutline = { p?.let { pickBundle(it.id) } },
+        onOpenMail = { openMail() },
+        onDownloadMail = { p?.let { vm.downloadProjectMail(it.id) } },
+        onOpenPlan = { p?.let { openPlan(it.id) } },
+        onArchive = { p?.let { vm.setProjectArchived(it.id, !it.archived) } },
+        onDelete = { deletingProject = p },
+        onOpenProject = { p?.let { openProject(it.id) } }
+    )
     val templates by vm.templates.collectAsState()
     val templateLanguage by vm.templateLanguage.collectAsState()
     val vocabulary by vm.vocabulary.collectAsState()
@@ -383,42 +440,7 @@ fun AppRoot(vm: ChatViewModel) {
                                 mailBusy = mailBusy != null
                             )
                         },
-                        projectCallbacks = ProjectCallbacks(
-                            onToggle = { vm.toggleItem(it) },
-                            onEditItem = { editingItem = it; editingIsNew = false },
-                            onOpenNote = { openNote(it, Screen.Chat) },
-                            onOpenChat = { vm.openConversation(it) },
-                            onOpenToday = { screen = Screen.Today },
-                            onChooseProject = { openProject(it) },
-                            onOpenPage = { activeProject?.let { openNote(it.id, Screen.Chat) } },
-                            onAddItem = {
-                                activeProject?.let { p ->
-                                    editingItem = com.miniichat.projects.ProjectItem(
-                                        id = com.miniichat.projects.ProjectItem.newId(com.miniichat.projects.ItemKind.TASK),
-                                        projectId = p.id, kind = com.miniichat.projects.ItemKind.TASK, title = "")
-                                    editingIsNew = true
-                                }
-                            },
-                            onRename = { renamingProject = activeProject },
-                            onExport = {
-                                activeProject?.let { p ->
-                                    exportPreselect = listOf(p.id) + activeProjectNotes.map { it.id }
-                                    exportReturn = Screen.Chat; screen = Screen.Export
-                                }
-                            },
-                            onImportEmail = {
-                                activeProject?.let { p ->
-                                    emailTargetProject = p.id
-                                    emailPicker.launch(arrayOf("message/rfc822", "text/plain", "application/octet-stream", "*/*"))
-                                }
-                            },
-                            onImportOutline = { activeProject?.let { pickBundle(it.id) } },
-                            onOpenMail = { openMail() },
-                            onDownloadMail = { activeProject?.let { vm.downloadProjectMail(it.id) } },
-                            onOpenPlan = { activeProject?.let { openPlan(it.id) } },
-                            onArchive = { activeProject?.let { vm.setProjectArchived(it.id, !it.archived) } },
-                            onDelete = { deletingProject = activeProject }
-                        ),
+                        projectCallbacks = projectCallbacks(activeProject, Screen.Chat),
                         todayEntries = remember(projectItems, projects) { todayEntries(projectItems, projects) },
                         onSyncNow = if (mcpServers.any { it.syncs && it.enabled }) ({ vm.syncNow() }) else null,
                         syncing = syncing,
@@ -548,6 +570,29 @@ fun AppRoot(vm: ChatViewModel) {
                     )
                 }
             }
+            Screen.Project -> {
+                val pr = projectScreenId?.let { id -> projects.firstOrNull { it.id == id } }
+                if (pr == null) { LaunchedEffect(Unit) { screen = projectReturn } } else {
+                    val prNotes = remember(wikiIndex, pr) { vm.projectNotes(pr, wikiIndex.notes) }
+                    ProjectScreen(
+                        data = ProjectOverview(
+                            project = pr,
+                            items = projectItems.filter { it.projectId == pr.id },
+                            notes = prNotes,
+                            chats = conversations.filter { it.projectId == pr.id && !it.archived },
+                            mails = mailHeaders.filter { it.projectId == pr.id },
+                            hasPlan = remember(pr.id, plan) { vm.hasPlan(pr.id) },
+                            mailBusy = mailBusy != null
+                        ),
+                        cb = projectCallbacks(pr, Screen.Project),
+                        tab = projectTab,
+                        onTab = { projectTab = it },
+                        onBack = { screen = projectReturn },
+                        onTalk = { record -> talkToProject(pr.id, record) },
+                        onNewChat = { talkToProject(pr.id, fresh = true) }
+                    )
+                }
+            }
             Screen.Today -> {
                 TodayScreen(
                     projects = projects,
@@ -615,7 +660,7 @@ fun AppRoot(vm: ChatViewModel) {
                             onApply = { vm.applyPlan() },
                             onPushKaneo = { vm.pushPlanToKaneo(it) }
                         ),
-                        onBack = { screen = Screen.Chat }
+                        onBack = { screen = planReturn }
                     )
                 }
             }

@@ -41,7 +41,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
-import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Archive
@@ -201,8 +200,9 @@ fun ChatScreen(
             title = conversation?.title?.takeIf { it.isNotBlank() }
                 ?: projectOverview?.project?.let { "${it.icon} ${it.title}" }
                 ?: stringResource(R.string.app_name),
-            // project chats: tapping the title goes back to the project's start screen
-            onTitleClick = if (isProjectChat && messages.isNotEmpty()) onOpenProject else null,
+            // project chats: a second line names the project and opens it
+            projectLabel = projectLabel,
+            onOpenProject = onOpenProject,
             onMenu = onMenu,
             onNew = onNew
         )
@@ -219,24 +219,17 @@ fun ChatScreen(
         ))
         val projectSection = if (!isProjectChat) null else ChatMenuSection(
             projectOverview?.project?.let { "${it.icon} ${it.title}" } ?: projectLabel,
-            listOfNotNull(
-                if (messages.isNotEmpty()) ChatMenuEntry(Icons.Default.Folder, stringResource(R.string.menu_project_overview), onClick = onOpenProject) else null,
-                ChatMenuEntry(Icons.Default.Add, stringResource(R.string.item_add), onClick = projectCallbacks.onAddItem),
-                ChatMenuEntry(Icons.Default.AutoAwesome, stringResource(R.string.plan_title), onClick = projectCallbacks.onOpenPlan),
-                ChatMenuEntry(Icons.Default.Inbox, stringResource(R.string.mail_title), onClick = projectCallbacks.onOpenMail),
-                ChatMenuEntry(Icons.Default.Email, stringResource(R.string.email_import_menu), onClick = projectCallbacks.onImportEmail),
-                ChatMenuEntry(Icons.Default.Unarchive, stringResource(R.string.outline_import_menu), onClick = projectCallbacks.onImportOutline),
-                ChatMenuEntry(Icons.Default.Description, stringResource(R.string.project_page), onClick = projectCallbacks.onOpenPage),
-                ChatMenuEntry(Icons.Default.Edit, stringResource(R.string.rename), onClick = projectCallbacks.onRename),
-                ChatMenuEntry(Icons.Default.IosShare, stringResource(R.string.project_export), onClick = projectCallbacks.onExport),
-                ChatMenuEntry(Icons.Default.Archive, stringResource(R.string.archive), onClick = projectCallbacks.onArchive),
-                ChatMenuEntry(Icons.Default.Delete, stringResource(R.string.delete), danger = true, onClick = projectCallbacks.onDelete)
+            listOf(
+                ChatMenuEntry(Icons.Default.Folder, stringResource(R.string.project_open), onClick = onOpenProject),
+                ChatMenuEntry(Icons.Default.Add, stringResource(R.string.project_add_task), onClick = projectCallbacks.onAddItem),
+                ChatMenuEntry(Icons.Default.AutoAwesome, stringResource(R.string.plan_title), onClick = projectCallbacks.onOpenPlan)
             )
         )
         val menuSections = listOfNotNull(projectSection, chatSection)
 
         if (messages.isEmpty() && isProjectChat) {
-            if (projectOverview != null) ProjectOverviewContent(projectOverview, projectCallbacks, modifier = Modifier.weight(1f))
+            if (projectOverview != null) ProjectChatStart(projectOverview, projectCallbacks.copy(onOpenProject = onOpenProject),
+                modifier = Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState()))
             else ProjectEmptyState(modifier = Modifier.weight(1f))
         } else if (messages.isEmpty()) {
             EmptyState(
@@ -381,7 +374,8 @@ private fun PendingPromptBar(onResend: () -> Unit, onEdit: () -> Unit) {
 @Composable
 private fun ChatTopBar(
     title: String,
-    onTitleClick: (() -> Unit)?,
+    projectLabel: String?,
+    onOpenProject: () -> Unit,
     onMenu: () -> Unit,
     onNew: () -> Unit
 ) {
@@ -398,16 +392,27 @@ private fun ChatTopBar(
             IconButton(onClick = onMenu) {
                 Icon(Icons.Default.Menu, contentDescription = "menu", tint = MaterialTheme.colorScheme.onSurface)
             }
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                    .then(if (onTitleClick != null) Modifier.clickable(onClick = onTitleClick) else Modifier)
-                    .padding(horizontal = 8.dp, vertical = 8.dp)
-            )
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
+                    .then(if (projectLabel != null) Modifier.clickable(onClick = onOpenProject) else Modifier)
+                    .padding(horizontal = 8.dp, vertical = if (projectLabel != null) 2.dp else 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+                // "📁 Moving ›" under the title: the way back to the project's tasks, chats and files
+                if (projectLabel != null) Text(
+                    "$projectLabel  ›",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
             IconButton(onClick = onNew) {
                 Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.new_chat_short),
                     tint = MaterialTheme.colorScheme.onSurface)

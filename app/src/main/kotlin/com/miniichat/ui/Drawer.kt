@@ -101,13 +101,6 @@ fun GlassDrawer(
 
     var projectMenu by remember { mutableStateOf(false) }
     var projectsCollapsed by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    var expandedProjects by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
-    // the project you are in opens its folder by itself (you can still close it)
-    androidx.compose.runtime.LaunchedEffect(activeProjectId) {
-        val id = activeProjectId ?: return@LaunchedEffect
-        val set = expandedProjects.split(',').filter { it.isNotBlank() }.toSet()
-        if (id !in set) expandedProjects = (set + id).joinToString(",")
-    }
     var askProjectTitle by remember { mutableStateOf(false) }
     val archived = remember(conversations) { conversations.filter { it.archived } }
     // project chats live under their project; a search still finds them all
@@ -242,8 +235,6 @@ fun GlassDrawer(
             } else {
                 LazyColumn(modifier = Modifier.weight(1f)) {
                     if (showProjects) {
-                        // which project folders are open (saved as "id,id"); the active project opens by itself
-                        val expanded = expandedProjects.split(',').filter { it.isNotBlank() }.toSet()
                         item(key = "h-projects") {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp),
@@ -285,10 +276,6 @@ fun GlassDrawer(
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (!projectsCollapsed) shownProjects.forEach { p ->
-                            val chats = conversations
-                                .filter { it.projectId == p.id && !it.archived && it.messages.isNotEmpty() }
-                                .sortedByDescending { it.updatedAt }
-                            val isOpen = p.id in expanded
                             val open = projectItems.filter { it.projectId == p.id && it.isOpen }
                             val dueToday = open.any { it.localDate != null && !it.localDate!!.isAfter(today) }
                             item(key = "p-${p.id}") {
@@ -297,31 +284,8 @@ fun GlassDrawer(
                                     badge = if (dueToday) stringResource(R.string.date_today) else open.size.takeIf { it > 0 }?.toString(),
                                     highlight = dueToday,
                                     selected = p.id == activeProjectId,
-                                    onClick = { onOpenProject(p.id) },
-                                    expanded = if (chats.isEmpty()) null else isOpen,
-                                    onToggleExpand = {
-                                        expandedProjects = (if (isOpen) expanded - p.id else expanded + p.id).joinToString(",")
-                                    }
+                                    onClick = { onOpenProject(p.id) }   // its chats are on the project screen
                                 )
-                            }
-                            if (isOpen) {
-                                items(chats.take(10), key = { "pc-" + it.id }) { c ->
-                                    val prefix = "${p.icon} ${p.title}"
-                                    val label = c.title.removePrefix(prefix).removePrefix(" · ").ifBlank { c.title }
-                                    Text(
-                                        label,
-                                        modifier = Modifier
-                                            .padding(start = 56.dp, end = 8.dp, top = 1.dp, bottom = 1.dp)
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (c.id == activeId) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
-                                            .clickable { onSelect(c.id) }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = if (c.id == activeId) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
                             }
                         }
                         if (grouped.isNotEmpty()) item(key = "h-chats") {
@@ -499,10 +463,7 @@ private fun ProjectRow(
     badge: String?,
     highlight: Boolean,
     selected: Boolean,
-    onClick: () -> Unit,
-    /** null: no chats yet, nothing to fold; otherwise whether the folder shows its chats. */
-    expanded: Boolean? = null,
-    onToggleExpand: () -> Unit = {}
+    onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -514,17 +475,7 @@ private fun ProjectRow(
             .padding(start = 2.dp, end = 12.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // chevron: opens / closes the folder without leaving the current chat
-        Box(
-            Modifier.size(40.dp).clip(RoundedCornerShape(10.dp))
-                .then(if (expanded != null) Modifier.clickable(onClick = onToggleExpand) else Modifier),
-            contentAlignment = Alignment.Center
-        ) {
-            if (expanded != null) Icon(
-                if (expanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight, contentDescription = null,
-                modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Text(project.icon, fontSize = 17.sp, modifier = Modifier.width(26.dp))
+        Text(project.icon, fontSize = 17.sp, modifier = Modifier.padding(start = 10.dp, top = 10.dp, bottom = 10.dp).width(30.dp))
         Text(project.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         if (badge != null) Text(
