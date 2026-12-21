@@ -30,13 +30,14 @@ chats that had no project were moved into the Inbox; nothing was deleted.
 
 1. Projects tab → **+ New project** (or *New chat* → *New project*).
 2. Tap a project: its **project screen** opens. At the top: name, short summary and progress
-   ("3 of 12 done"). Below, three tabs:
+   ("3 of 12 done"). Below, four tabs:
    - **Tasks**: open tasks and appointments grouped by *Overdue*, *Today*, *Upcoming* and *No date*;
      done items folded at the end. *Add task* and *Plan with AI* (the AI task plan) are at the top.
    - **Chats**: every chat about the project, newest first, and *New chat*.
-   - **Files**: the **project page** (summary and description, also used by the AI), the assigned
-     **emails** (with *Download content*), the project's **notes**, and *Add*: emails from the mailbox,
-     an `.eml` file, an Outline export.
+   - **Mails**: the mails assigned in the mailbox (with *Download content*) and the emails shared into the
+     app or imported as `.eml`; *Add* from the mailbox or an `.eml` file.
+   - **Files**: the **project page** (summary and description, also used by the AI), the project's
+     **notes**, and *Add*: an Outline export.
    - ⋮ at the top: rename, export, archive, delete.
    The bar at the bottom ("Ask or tell the project…") opens the project chat; the 🎤 starts recording.
 3. Tap 🎤 and say, for example: *"We're moving on 12 January. Book the van for the 10th at 9,
