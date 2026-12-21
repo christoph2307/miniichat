@@ -674,4 +674,9 @@
     <string name="settings_cat_mcp">Tools and sync (MCP)</string>
     <string name="settings_cat_mcp_sub">Outline, Kaneo, other MCP servers</string>
     <string name="connections_no_mail">Email accounts are not here: Settings → Email accounts.</string>
+    <string name="connections_via">Connect via</string>
+    <string name="connections_via_api">REST API (API key)</string>
+    <string name="connections_api_key">API key</string>
+    <string name="connections_kaneo_key_hint">Kaneo → Settings → API keys → Create</string>
+    <string name="connections_api_no_chat">Over the REST API the server is used for syncing only; its tools in chat need MCP.</string>
 </resources>

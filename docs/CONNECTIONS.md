@@ -12,6 +12,19 @@ Set them up in **Settings → Tools and sync (MCP)**. For Outline and Kaneo you 
 adds the MCP path (`/mcp` for Outline, `/api/mcp` for Kaneo). Email accounts are a separate entry:
 **Settings → Email accounts**.
 
+### MCP or REST API
+
+Outline and Kaneo can be connected in two ways (**Connect via** in the server dialog):
+
+- **MCP**: the server's MCP endpoint, with OAuth sign-in or a token. Needed for using their tools in chat.
+- **REST API (API key)**: their normal API with an API key, for syncing. Enter the server address and a key:
+  Outline → Settings → API & Apps → New API key; Kaneo → Settings → API keys. The key is sent as
+  `Authorization: Bearer` (Kaneo also gets `x-api-key`).
+
+Both ways run through the same sync code: the REST adapter (`mcp/RestApi.kt`) answers the sync's calls
+(`list_tasks`, `create_document`, …) with the matching REST requests, following Kaneo's own MCP tools, which are
+thin wrappers over its REST API. *Test* checks address and key (Kaneo lists the workspaces, Outline `auth.info`).
+
 **"No answer to initialize"**: the server replied, but not with an MCP answer. The message now says what came
 back: *a web page* (with its title, and the address it was redirected to) means the request did not reach the
 MCP endpoint: a wrong address or path, or a sign-in page / proxy in front of the server. Redirects (for example
@@ -84,6 +97,7 @@ Per server: **Tools in chat → Off / Project chats / All chats**. When the mode
 | `mcp/McpClient.kt` | JSON-RPC over Streamable HTTP (JSON or SSE answers, session id, re-initialise) |
 | `mcp/McpOAuth.kt` | protected-resource / auth-server discovery, client registration, PKCE, token refresh |
 | `mcp/McpServers.kt` | server config, connection with auth headers |
+| `mcp/RestApi.kt` | Outline and Kaneo over their REST API (same calls as the MCP tools) |
 | `mcp/sync/KaneoSync.kt`, `mcp/sync/OutlineSync.kt` | the two sync engines (pure Kotlin) |
 | `mcp/Connections.kt`, `mcp/OkHttpTransport.kt` | Android: encrypted storage, OkHttp, sign-in, chat tools |
 | `api/LlmClient.kt` | `chatEvents`: text + tool calls (streamed and not) |

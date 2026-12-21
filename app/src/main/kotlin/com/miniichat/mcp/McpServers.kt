@@ -21,6 +21,8 @@ data class McpServerConfig(
     /** The MCP endpoint, e.g. https://outline.example.com/mcp or https://kaneo.example.com/api/mcp */
     val url: String,
     val auth: McpAuthType = McpAuthType.BEARER,
+    /** Outline / Kaneo: use their REST API with an API key instead of MCP; [url] is then the API origin. */
+    val useApi: Boolean = false,
     /** Bearer token / API key, or the header value for [McpAuthType.HEADER]. */
     val token: String = "",
     val headerName: String = "",
@@ -64,7 +66,8 @@ data class McpServerConfig(
 
     companion object {
         /** Default MCP path when the user only enters the server address. */
-        fun endpointFor(kind: McpKind, base: String): String {
+        fun endpointFor(kind: McpKind, base: String, api: Boolean = false): String {
+            if (api && kind != McpKind.OTHER) return RestToolCaller.apiBase(base)
             val b = base.trim().trimEnd('/').let { if (it.startsWith("http")) it else "https://$it" }
             return when (kind) {
                 McpKind.OUTLINE -> if (b.endsWith("/mcp")) b else "$b/mcp"
@@ -91,6 +94,12 @@ class McpConnection(
         private set
 
     val client = McpClient(config.url, http, authHeaders = { headers() })
+
+    /** What the sync engines call: the MCP tools, or the same calls answered over the REST API. */
+    val rest: RestToolCaller? get() = if (config.useApi && config.kind != McpKind.OTHER)
+        RestToolCaller(config.kind, config.url, http) { headers() } else null
+    val caller: com.miniichat.mcp.sync.ToolCaller get() =
+        rest ?: com.miniichat.mcp.sync.ToolCaller { n, a -> client.callOk(n, a) }
 
     private suspend fun headers(): Map<String, String> {
         val c = config
