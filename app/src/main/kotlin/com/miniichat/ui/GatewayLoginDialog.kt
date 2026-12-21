@@ -98,7 +98,11 @@ fun GatewayLoginDialog(url: String, clientCert: String?, onDone: (Boolean) -> Un
                             return true
                         }
                     }
+                    // the server's start page: the MCP address answers a browser with a JSON error after the login
+                    val start = Uri.parse(url).buildUpon().path("/").clearQuery().fragment(null).build().toString()
                     webViewClient = object : WebViewClient() {
+                        private var sentOn = false
+
                         override fun onPageStarted(view: WebView, u: String?, favicon: android.graphics.Bitmap?) {
                             problem = null
                             host = Uri.parse(u.orEmpty()).host.orEmpty()
@@ -119,8 +123,13 @@ fun GatewayLoginDialog(url: String, clientCert: String?, onDone: (Boolean) -> Un
 
                         override fun onPageFinished(view: WebView, u: String?) {
                             val at = Uri.parse(u.orEmpty())
-                            if (!at.host.equals(target, ignoreCase = true) || GatewayLogin.isLoginPath(at.path)) return
                             val cookies = CookieManager.getInstance()
+                            if (!at.host.equals(target, ignoreCase = true)) {
+                                // logged in, but left on Authentik's home page: go on to the server, once
+                                if (!sentOn && at.path.orEmpty().contains("/if/user")) { sentOn = true; view.loadUrl(start) }
+                                return
+                            }
+                            if (GatewayLogin.isLoginPath(at.path)) return
                             if (GatewayLogin.sessionCookies(cookies.getCookie(url)) == null) return
                             cookies.flush()
                             finish(true)
@@ -136,8 +145,7 @@ fun GatewayLoginDialog(url: String, clientCert: String?, onDone: (Boolean) -> Un
                             }.start()
                         }
                     }
-                    // the server's start page: the MCP address answers a browser with a JSON error after the login
-                    loadUrl(Uri.parse(url).buildUpon().path("/").clearQuery().fragment(null).build().toString())
+                    loadUrl(start)
                 }
             }, onRelease = { it.stopLoading(); it.destroy() })
         }

@@ -31,6 +31,10 @@ import java.net.URLEncoder
  *  3. The flow sends back to the authorize page, which hands a code to the outpost's callback on the
  *     server; the outpost answers with its session cookie (`authentik_proxy_…`).
  *
+ * Where the login ends says little: a proxy set up for a whole domain may end on Authentik's own home
+ * page instead of the server. So the test is always a request to the server itself: once it gets past
+ * the proxy, the login worked.
+ *
  * That cookie is what a browser holds; it is returned and then sent with every request. Pure Kotlin
  * with OkHttp, so it runs in JVM tests.
  */
@@ -43,7 +47,7 @@ object AuthentikLogin {
 
     private const val MAX_HOPS = 30
     private const val MAX_STAGES = 12
-    private val FLOW_PAGE = Regex("^/if/flow/([^/]+)/?$")
+    private val FLOW_PAGE = Regex("^(.*)/if/flow/([^/]+)/?$") // Authentik may live under a path
     private val JSON = "application/json".toMediaType()
 
     /** Cookies (`authentik_proxy_…`) that make [serverUrl] let requests through. */
@@ -54,32 +58,42 @@ object AuthentikLogin {
             val server = serverUrl.toHttpUrl()
             // the server's start page: every path behind the proxy leads to the same login,
             // and the start page comes back as a page, not as an API error
-            var current: HttpUrl = server.newBuilder().encodedPath("/").query(null).build()
+            val start: HttpUrl = server.newBuilder().encodedPath("/").query(null).build()
+            var current = start
             var sawLogin = false
+            var restarted = false
+            val loginHosts = mutableSetOf<String>()
             repeat(MAX_HOPS) {
                 FLOW_PAGE.find(current.encodedPath)?.let { m ->
                     sawLogin = true
-                    val to = runFlow(http, jar, current, m.groupValues[1], current.encodedQuery.orEmpty(), user, password, code)
+                    loginHosts += current.host
+                    val to = runFlow(http, jar, current, m.groupValues[1], m.groupValues[2], current.encodedQuery.orEmpty(), user, password, code)
                     current = current.resolve(to) ?: throw Failed("Authentik sent an unusable address after the login: $to")
                     return@repeat
                 }
                 val req = Request.Builder().url(current).header("Accept", "text/html,application/json").get().build()
-                val next = http.newCall(req).execute().use { r ->
+                val next: HttpUrl = http.newCall(req).execute().use { r ->
                     val loc = r.header("Location")
-                    when {
-                        r.code in 300..399 && loc != null -> current.resolve(loc)
-                            ?: throw Failed("Bad redirect from ${current.host}${current.encodedPath}: $loc")
-                        r.isSuccessful && current.host.equals(server.host, true) -> {
-                            val got = jar.proxyCookies(server)
-                            if (got.isNotEmpty()) return@withContext got
-                            throw Failed(if (sawLogin) "The login went through, but ${server.host} gave no Authentik session back."
-                                else "No Authentik login in front of ${server.host}: the server answered by itself (HTTP ${r.code}).")
-                        }
-                        r.isSuccessful -> throw Failed("The login stopped at a page the app cannot answer: " +
-                            "${current.host}${current.encodedPath}")
-                        else -> throw Failed("HTTP ${r.code} from ${current.host}${current.encodedPath}" +
-                            (r.body?.string()?.trim()?.take(200)?.takeIf { it.isNotEmpty() }?.let { ": $it" } ?: ""))
-                    }
+                    if (r.code in 300..399 && loc != null) return@use current.resolve(loc)
+                        ?: throw Failed("Bad redirect from ${current.host}${current.encodedPath}: $loc")
+                    // the end of the way, wherever that is: does the server let us through now?
+                    val got = jar.proxyCookies(server)
+                    if (got.isNotEmpty() && passes(http, server)) return@withContext got
+                    // logged in to Authentik but sent elsewhere (its home page): go to the server once more,
+                    // Authentik knows the user now and hands out the session without asking
+                    if (sawLogin && r.isSuccessful && !restarted) { restarted = true; return@use start }
+                    val at = "${current.host}${current.encodedPath}"
+                    throw Failed(when {
+                        !r.isSuccessful -> "HTTP ${r.code} from $at" +
+                            (r.body?.string()?.trim()?.take(200)?.takeIf { it.isNotEmpty() }?.let { ": $it" } ?: "")
+                        current.host.equals(server.host, true) ->
+                            if (sawLogin) "The login went through, but ${server.host} still asks for it."
+                            else "No Authentik login in front of ${server.host}: the server answered by itself (HTTP ${r.code})."
+                        jar.proxyCookies(current).isNotEmpty() && current.host !in loginHosts ->
+                            "The login worked for ${current.host}, but this connection uses ${server.host}. " +
+                                "Change the address of the connection to ${current.host}."
+                        else -> "The login ended at $at, and ${server.host} still asks for it."
+                    })
                 }
                 if (GatewayLogin.isLoginPath(next.encodedPath) || !next.host.equals(server.host, true)) sawLogin = true
                 current = next
@@ -87,11 +101,19 @@ object AuthentikLogin {
             throw Failed("Too many redirects while logging in to ${server.host}.")
         }
 
+    /** Does a request to [server] get past the proxy? Any answer of the server itself counts, also "no API key". */
+    private fun passes(http: OkHttpClient, server: HttpUrl): Boolean =
+        http.newCall(Request.Builder().url(server).header("Accept", "application/json").get().build()).execute().use { r ->
+            val to = r.header("Location")?.takeIf { r.code in 300..399 }?.let { server.resolve(it) }
+            if (to != null) !GatewayLogin.isLoginRedirect(server.host, to.host, to.encodedPath)
+            else !(r.code == 401 && GatewayLogin.isRejection(r.body?.string().orEmpty()))
+        }
+
     /** Answers one Authentik flow; returns where the flow sends the browser next. */
-    private fun runFlow(http: OkHttpClient, jar: MemoryJar, page: HttpUrl, slug: String, query: String,
+    private fun runFlow(http: OkHttpClient, jar: MemoryJar, page: HttpUrl, prefix: String, slug: String, query: String,
                         user: String, password: String, code: String?): String {
         val origin = page.newBuilder().encodedPath("/").query(null).build().toString().trimEnd('/')
-        val api = "$origin/api/v3/flows/executor/${enc(slug)}/?query=${enc(query)}"
+        val api = "$origin$prefix/api/v3/flows/executor/${enc(slug)}/?query=${enc(query)}"
         // the flow page itself hands out the CSRF cookie the API wants once the user is known (consent)
         runCatching { http.newCall(Request.Builder().url(page).header("Accept", "text/html").get().build()).execute().close() }
         var challenge = call(http, jar, api, origin, page, null)

@@ -25,9 +25,15 @@ class AuthentikLoginTest {
     private var twoFactor = false
     private var proxy = true
     private var csrfMissing = false
+    /** The proxy covers the whole domain: after the callback it ends on Authentik's home page. */
+    private var endsAtHome = false
+    /** The login flow forgets where the user came from. */
+    private var forgetsNext = false
+    /** The proxy never accepts its own session. */
+    private var neverAccepts = false
 
     @Before fun start() {
-        http = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        http = HttpServer.create(InetSocketAddress(0), 0)
         port = http.address.port
         http.createContext("/") { ex -> runCatching { handle(ex) }.onFailure { send(ex, 500, it.toString()) } }
         http.start()
@@ -50,14 +56,15 @@ class AuthentikLoginTest {
         val host = ex.requestHeaders.getFirst("Host").substringBefore(':')
         val path = ex.requestURI.path
         val query = ex.requestURI.rawQuery.orEmpty()
-        if (host == "127.0.0.1") when {
+        if (host == "127.0.0.2") send(ex, 302, location = "$server/") // another name for the same server
+        else if (host == "127.0.0.1") when {
             path == "/outpost.goauthentik.io/start" ->
                 send(ex, 302, location = "$authentik/application/o/authorize/?client_id=x&state=st")
             path == "/outpost.goauthentik.io/callback" ->
                 if (query.contains("code=C") && query.contains("state=st"))
-                    send(ex, 302, location = "/", cookies = listOf("authentik_proxy_ab=S; HttpOnly"))
+                    send(ex, 302, location = if (endsAtHome) "$authentik/if/user/" else "/", cookies = listOf("authentik_proxy_ab=S; HttpOnly"))
                 else send(ex, 400, "bad callback")
-            !proxy || cookie(ex, "authentik_proxy_ab") == "S" -> send(ex, 200, "<html>Kaneo</html>")
+            !proxy || (cookie(ex, "authentik_proxy_ab") == "S" && !neverAccepts) -> send(ex, 200, "<html>Kaneo</html>")
             else -> send(ex, 302, location = "/outpost.goauthentik.io/start?rd=%2F")
         } else when {
             path == "/application/o/authorize/" ->
@@ -68,6 +75,7 @@ class AuthentikLoginTest {
             path == "/if/flow/default-authentication-flow/" ->
                 send(ex, 200, "<html>flow</html>", cookies = if (csrfMissing) emptyList() else listOf("authentik_csrf=T", "authentik_session=ANON"))
             path == "/api/v3/flows/executor/default-authentication-flow/" -> executor(ex, query)
+            path == "/if/user/" -> send(ex, 200, "<html>My applications</html>")
             else -> send(ex, 404, "nope")
         }
     }
@@ -93,7 +101,7 @@ class AuthentikLoginTest {
             "ak-stage-authenticator-validate" ->
                 if (body.str("code") == "123456" && body.obj("selected_challenge").str("device_class") == "totp") send(ex, 200, login)
                 else send(ex, 200, """{"component":"ak-stage-authenticator-validate","response_errors":{"code":[{"string":"Invalid Token","code":"invalid"}]}}""")
-            "ak-stage-user-login" -> send(ex, 200, """{"component":"xak-flow-redirect","to":${kotlinx.serialization.json.JsonPrimitive(next)}}""",
+            "ak-stage-user-login" -> send(ex, 200, """{"component":"xak-flow-redirect","to":${kotlinx.serialization.json.JsonPrimitive(if (forgetsNext) "/if/user/" else next)}}""",
                 cookies = listOf("authentik_session=LOGGED"))
             else -> send(ex, 400, "unexpected")
         }
@@ -129,5 +137,25 @@ class AuthentikLoginTest {
     @Test fun csrfRejectionIsReported() {
         csrfMissing = true
         try { login(); fail() } catch (e: AuthentikLogin.Failed) { assertTrue(e.message, e.message!!.contains("403")) }
+    }
+
+    @Test fun endingOnAuthentiksHomePageStillCounts() {
+        endsAtHome = true
+        assertEquals("S", login().single().value)
+    }
+
+    @Test fun goesBackToTheServerWhenTheFlowForgotIt() {
+        forgetsNext = true
+        assertEquals("S", login().single().value)
+    }
+
+    @Test fun aSessionTheServerRefusesIsNoSuccess() {
+        endsAtHome = true; neverAccepts = true
+        try { login(); fail() } catch (e: AuthentikLogin.Failed) { assertTrue(e.message, e.message!!.contains("still asks")) }
+    }
+
+    @Test fun otherAddressOfTheSameServerIsNamed() {
+        try { runBlocking { AuthentikLogin.login(OkHttpClient(), "http://127.0.0.2:$port", "anna", "pw") }; fail() }
+        catch (e: AuthentikLogin.Failed) { assertTrue(e.message, e.message!!.contains("Change the address")) }
     }
 }

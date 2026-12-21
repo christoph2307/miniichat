@@ -50,6 +50,8 @@ Company servers are often only reachable on the company Wi-Fi or VPN, so **nothi
   *Sign in* or choosing a Kaneo workspace meets that login, the app asks for the Authentik **username and password**
   (and a one-time code when 2FA is on) and logs in by itself, the way a browser does: outpost start → authorize →
   login flow answered through Authentik's flow executor API (`/api/v3/flows/executor/<slug>/`) → outpost callback.
+  Whether it worked is decided by a request to the server itself, not by the page the login ends on (that can be
+  Authentik's home page).
   Nothing has to be set up in Authentik. The resulting `authentik_proxy_…` cookie is sent along, only to the server
   it belongs to. Username and password stay encrypted on the phone, so an expired session renews itself; *Forget*
   under *Connections → Company login* removes them. Stages the app cannot answer (passkeys, push, captcha) fall back
