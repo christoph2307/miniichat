@@ -262,8 +262,12 @@ private fun ServerEditDialog(
                         FilterChip(selected = s.chatScope == c, onClick = { s = s.copy(chatScope = c) }, label = { Text(stringResource(l)) })
                     }
                 }
-                if (s.kind != McpKind.OTHER) SwitchRow(stringResource(R.string.connections_auto_sync), stringResource(R.string.connections_auto_sync_hint),
+                if (s.kind == McpKind.OUTLINE) SwitchRow(stringResource(R.string.connections_auto_sync), stringResource(R.string.connections_auto_sync_hint),
                     s.autoSync) { s = s.copy(autoSync = it) }
+                // Kaneo: the source of truth for tasks, synced only by hand with a review
+                if (s.kind == McpKind.KANEO) Text(stringResource(R.string.connections_kaneo_truth),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp))
                 SwitchRow(stringResource(R.string.connections_enabled), "", s.enabled) { s = s.copy(enabled = it) }
                 if (s.trustedTools.isNotEmpty()) TextButton(onClick = { s = s.copy(trustedTools = emptyList()) }) {
                     Text(stringResource(R.string.connections_reset_trust, s.trustedTools.size))

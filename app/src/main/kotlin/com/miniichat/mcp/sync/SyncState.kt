@@ -49,9 +49,12 @@ data class SyncReport(
     var pulledDone: Int = 0,
     var pulledNew: Int = 0,
     var deletedLocal: Int = 0,
+    var pulledChanged: Int = 0,
+    var createdProjects: Int = 0,
+    var discarded: Int = 0,
     val errors: MutableList<String> = mutableListOf()
 ) {
-    val changed get() = created + updated + deletedRemote + pulledDone + pulledNew + deletedLocal
+    val changed get() = created + updated + deletedRemote + pulledDone + pulledNew + deletedLocal + pulledChanged + createdProjects + discarded
 
     fun summary(): String = buildList {
         if (created > 0) add("$created new")
@@ -60,6 +63,9 @@ data class SyncReport(
         if (pulledDone > 0) add("$pulledDone ticked off there")
         if (pulledNew > 0) add("$pulledNew new from there")
         if (deletedLocal > 0) add("$deletedLocal deleted there")
+        if (pulledChanged > 0) add("$pulledChanged changed there")
+        if (createdProjects > 0) add("$createdProjects projects created")
+        if (discarded > 0) add("$discarded phone changes discarded")
         if (errors.isNotEmpty()) add("${errors.size} errors")
     }.joinToString(", ").ifBlank { "up to date" }
 }

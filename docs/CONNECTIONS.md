@@ -5,7 +5,7 @@ MiniiChat talks to servers through the **Model Context Protocol** (Streamable HT
 | Kind | What it does | Sign-in |
 | --- | --- | --- |
 | **Outline** | Sync: each project's page and its notes go into one Outline collection (default *MiniiChat*), updated in place. | API key (*Outline → Settings → API & Apps*) or browser sign-in |
-| **Kaneo** | Two-way sync of projects and tasks. | Browser sign-in (OAuth with PKCE; Kaneo's HTTP MCP needs it) |
+| **Kaneo** | Source of truth for tasks: manual sync with a reviewed diff. | Browser sign-in (OAuth with PKCE; Kaneo's HTTP MCP needs it) |
 | **Other MCP server** | Its tools can be used by the chat model. | API key / token, custom header, browser sign-in or none |
 
 Set them up in **Settings → Connections (MCP)**. For Outline and Kaneo you only enter the server address; the app
@@ -19,19 +19,36 @@ Company servers are often only reachable on the company Wi-Fi or VPN, so **nothi
 - If a server cannot be reached, the sync stops quickly (5 s connect timeout) with "not reachable — are you on the
   company network?". Nothing is lost: what changed in the meantime is sent with the next sync, because the app
   compares against what it sent last time (ids and content hashes in `files/mcp/<server>.json`).
-- Per server you can switch on **Also sync when the app opens**. It only does something when the server answers.
+- Outline can also sync when the app opens (**Also sync when the app opens**; only when the server answers). Kaneo never syncs by itself.
 
-## Kaneo sync
+## Kaneo sync: Kaneo is the source of truth
 
-- Each MiniiChat project ↔ one Kaneo project in the chosen workspace (matched by name the first time, otherwise
-  created; the project key is made from the title, e.g. "Sf3 SuperFaser3" → `SS`).
-- New and changed tasks, to-dos and appointments become Kaneo tasks. Appointments carry date, time and place in the
-  description and as due date. Items that were already finished before the first sync stay local.
-- Ticked off here → moved to Kaneo's done column. Moved to a done column in Kaneo → ticked off here (and reopened
-  when moved back).
-- Tasks created in Kaneo come in as new tasks of the project.
-- Deleted here → deleted in Kaneo. Deleted in Kaneo and unchanged here → deleted here.
-- Both sides changed since the last sync → the phone wins.
+Kaneo always wins; the phone follows it. Kaneo is synced **only by hand** (chat **+** → *Sync now*, project screen
+**⋮** → *Sync with Kaneo*, or *Sync* in Settings → Connections). There is no automatic Kaneo sync.
+
+A sync has two steps:
+
+1. **Compare** (read-only): the app reads the Kaneo projects and tasks and shows a diff. Nothing is changed yet.
+   If Kaneo can't be reached (not on the company network), nothing happens and you can try again later.
+2. **Review and apply** on the *Sync with Kaneo* screen:
+   - **From Kaneo**: new tasks, changed title, date, place, notes, done/reopened, deleted. These are always
+     taken over. If you had changed the same task on the phone, the row says *Replaces your change on the phone*.
+   - **From this phone**: tasks created, changed, ticked off or deleted on the phone, each with old → new values.
+     Only **ticked** rows are written to Kaneo (create / update / delete). *Discard* throws the phone change away
+     and takes Kaneo's version. Rows left unticked stay on the phone and are listed again at the next sync.
+   - Projects that are not in Kaneo yet are offered as *New project in Kaneo*; ticking one of their tasks ticks the
+     project too. A project with the same name in Kaneo is linked automatically.
+   - **Apply** does it all; the status line says what happened.
+
+Details:
+- Each MiniiChat project ↔ one Kaneo project in the chosen workspace (project key made from the title,
+  e.g. "Sf3 SuperFaser3" → `SS`).
+- Appointments carry date, time and place in the description (`📅 2027-01-20 09:00–10:30`, `📍 Ulm`) and as due
+  date. Editing that line in Kaneo moves the appointment on the phone.
+- Ticked off on the phone → moved to Kaneo's done column (when pushed). Moved to a done column in Kaneo → done on
+  the phone. Other board columns (e.g. *in progress*) are kept.
+- Items finished on the phone before they were ever in Kaneo stay local.
+- The AI task plan still pushes only the plan tasks you reviewed (task plan → *Push to Kaneo*).
 
 ## Outline sync
 
