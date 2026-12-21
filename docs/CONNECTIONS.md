@@ -13,7 +13,10 @@ adds the MCP path (`/mcp` for Outline, `/api/mcp` for Kaneo). Email accounts are
 **Settings → Email accounts**.
 
 **"No answer to initialize"**: the server replied, but not with an MCP answer. The message now says what came
-back: *a web page* means the address or MCP path is wrong (the web app answered instead of its MCP endpoint);
+back: *a web page* (with its title, and the address it was redirected to) means the request did not reach the
+MCP endpoint: a wrong address or path, or a sign-in page / proxy in front of the server. Redirects (for example
+http → https) are followed with the request intact, so only real detours end on a web page. For Kaneo, enter the
+address of its API (`KANEO_API_URL`; the app adds `/api/mcp`), which on some installs differs from the web address;
 *an empty body* usually means a server that only speaks the older SSE transport, or a wrong path. Answers that
 stream (SSE) are read until the reply arrives, so servers that keep the stream open no longer hang.
 
