@@ -437,7 +437,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             connections.load()
             wikiLoaded.await()
             projectStore.load()
-            val auto = connections.servers.value.filter { it.enabled && it.autoSync && it.syncs && it.signedIn }
+            // Kaneo is never synced by itself: its changes are reviewed first
+            val auto = connections.servers.value.filter { it.enabled && it.autoSync && it.syncs && it.signedIn && it.kind != com.miniichat.mcp.McpKind.KANEO }
             if (auto.isNotEmpty()) syncServers(auto.map { it.id }, quiet = true)
         }
     }
@@ -477,11 +478,87 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** "Sync now": all sync servers (Outline, Kaneo) or one. */
+    /** "Sync now": all sync servers or one. Outline syncs right away; Kaneo opens the review. */
     fun syncNow(serverId: String? = null) {
-        val ids = connections.servers.value.filter { it.enabled && it.syncs && (serverId == null || it.id == serverId) }.map { it.id }
-        if (ids.isEmpty()) { showToast(getApplication<Application>().getString(R.string.sync_no_servers)); return }
-        viewModelScope.launch { syncServers(ids, quiet = false) }
+        val servers = connections.servers.value.filter { it.enabled && it.syncs && (serverId == null || it.id == serverId) }
+        if (servers.isEmpty()) { showToast(getApplication<Application>().getString(R.string.sync_no_servers)); return }
+        val (kaneo, other) = servers.partition { it.kind == com.miniichat.mcp.McpKind.KANEO }
+        if (other.isNotEmpty()) viewModelScope.launch { syncServers(other.map { it.id }, quiet = false) }
+        kaneo.firstOrNull()?.let { startKaneoReview(it.id) }
+    }
+
+    // ---- Kaneo: compare, review, apply. Kaneo wins; only chosen phone changes are written there ----
+
+    enum class ReviewPhase { LOADING, READY, APPLYING }
+    data class KaneoReviewUi(
+        val serverId: String,
+        val serverName: String,
+        val phase: ReviewPhase,
+        val review: com.miniichat.mcp.sync.KaneoReview? = null,
+        val error: String? = null
+    )
+    private val _kaneoReview = MutableStateFlow<KaneoReviewUi?>(null)
+    val kaneoReview: StateFlow<KaneoReviewUi?> = _kaneoReview.asStateFlow()
+    /** The engine and its state between "compare" and "apply" (nothing is saved before apply). */
+    private var kaneoSession: Pair<com.miniichat.mcp.sync.KaneoSync, com.miniichat.mcp.sync.FileSyncState>? = null
+    private var kaneoJob: kotlinx.coroutines.Job? = null
+
+    fun hasKaneo(): Boolean = connections.servers.value.any { it.enabled && it.kind == com.miniichat.mcp.McpKind.KANEO }
+
+    fun startKaneoReview(serverId: String? = null) {
+        val s = connections.servers.value.firstOrNull { it.enabled && it.kind == com.miniichat.mcp.McpKind.KANEO && (serverId == null || it.id == serverId) }
+            ?: run { showToast(getApplication<Application>().getString(R.string.sync_no_servers)); return }
+        kaneoJob?.cancel()
+        _kaneoReview.value = KaneoReviewUi(s.id, s.name, ReviewPhase.LOADING)
+        kaneoJob = viewModelScope.launch {
+            try {
+                val state = com.miniichat.mcp.sync.FileSyncState(connections.stateFile(s.id))
+                val conn = connections.connection(s)
+                val engine = com.miniichat.mcp.sync.KaneoSync(com.miniichat.mcp.sync.ToolCaller { n, a -> conn.client.callOk(n, a) }, state, s.kaneoWorkspaceId)
+                val review = engine.compare(projectStore.projects.value, projectStore.items.value)
+                kaneoSession = engine to state
+                connections.update(s.id) { it.copy(lastReachable = System.currentTimeMillis()) }
+                _kaneoReview.value = KaneoReviewUi(s.id, s.name, ReviewPhase.READY, review)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e
+            } catch (e: Exception) {
+                _kaneoReview.value = KaneoReviewUi(s.id, s.name, ReviewPhase.READY, error = describeMcpError(null, e))
+            }
+        }
+    }
+
+    fun applyKaneoReview(choices: Map<String, com.miniichat.mcp.sync.Choice>) {
+        val ui = _kaneoReview.value ?: return
+        val review = ui.review ?: return
+        val (engine, state) = kaneoSession ?: return
+        if (!syncLock.tryLock()) { showToast(getApplication<Application>().getString(R.string.sync_running)); return }
+        _kaneoReview.value = ui.copy(phase = ReviewPhase.APPLYING)
+        _syncing.value = true
+        viewModelScope.launch {
+            try {
+                val (r, local) = engine.apply(review, choices)
+                local.save.forEach { projectStore.saveItem(it, "⇄ Kaneo: ${it.title}") }
+                local.delete.forEach { projectStore.deleteItem(it, "⇄ Kaneo ✗ ${it.title}") }
+                val now = System.currentTimeMillis()
+                val line = "${ui.serverName}: ${r.summary()}" + (r.errors.firstOrNull()?.let { " — $it" } ?: "")
+                connections.update(ui.serverId) { it.copy(lastSync = now, lastReachable = now, lastStatus = line) }
+                showToast(line)
+                _kaneoReview.value = null
+                kaneoSession = null
+            } catch (e: Exception) {
+                // what was done before the error is remembered (state is saved below); compare again
+                showToast(describeMcpError(ui.serverName, e))
+                _kaneoReview.value = ui.copy(phase = ReviewPhase.READY, review = null, error = describeMcpError(null, e))
+            } finally {
+                runCatching { state.save() }
+                _syncing.value = false
+                syncLock.unlock()
+            }
+        }
+    }
+
+    fun closeKaneoReview() {
+        if (_kaneoReview.value?.phase == ReviewPhase.APPLYING) return
+        kaneoJob?.cancel(); kaneoSession = null; _kaneoReview.value = null
     }
 
     private suspend fun syncServers(ids: List<String>, quiet: Boolean) {
@@ -500,13 +577,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val conn = connections.connection(s)
             val caller = com.miniichat.mcp.sync.ToolCaller { n, a -> conn.client.callOk(n, a) }
             val report = when (s.kind) {
-                com.miniichat.mcp.McpKind.KANEO -> {
-                    val (r, local) = com.miniichat.mcp.sync.KaneoSync(caller, state, s.kaneoWorkspaceId)
-                        .sync(projectStore.projects.value, projectStore.items.value)
-                    local.save.forEach { projectStore.saveItem(it, "⇄ Kaneo: ${it.title}") }
-                    local.delete.forEach { projectStore.deleteItem(it, "⇄ Kaneo ✗ ${it.title}") }
-                    r
-                }
+                com.miniichat.mcp.McpKind.KANEO -> return null   // see startKaneoReview
                 com.miniichat.mcp.McpKind.OUTLINE -> {
                     val notes = wikiStore.notes.value
                     val docs = projectStore.projects.value.filter { !it.archived }.flatMap { p ->

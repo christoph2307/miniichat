@@ -1,6 +1,11 @@
 package com.miniichat.mcp
 
+import com.miniichat.mcp.sync.Choice
+import com.miniichat.mcp.sync.DiffKind
+import com.miniichat.mcp.sync.Field
+import com.miniichat.mcp.sync.KaneoReview
 import com.miniichat.mcp.sync.KaneoSync
+import com.miniichat.mcp.sync.TaskDiff
 import com.miniichat.mcp.sync.MemorySyncState
 import com.miniichat.mcp.sync.OutlineDoc
 import com.miniichat.mcp.sync.OutlineSync
@@ -96,81 +101,131 @@ class KaneoSyncTest {
     private fun task(id: String, title: String, date: String? = null, status: ItemStatus = ItemStatus.OPEN) =
         ProjectItem(id, "p1", ItemKind.TASK, title, status = status, date = date)
 
-    private fun sync(k: FakeKaneo, st: MemorySyncState, items: List<ProjectItem>) =
-        runBlocking { KaneoSync({ n, a -> k.call(n, a).also { if (it.isError) throw McpProtocolError(it.text) } }, st, "ws1", zone, { 1000L }).sync(listOf(project), items) }
+    private fun engine(k: FakeKaneo, st: MemorySyncState) =
+        KaneoSync({ n, a -> k.call(n, a).also { if (it.isError) throw McpProtocolError(it.text) } }, st, "ws1", zone, { 1000L })
+    private fun compare(k: FakeKaneo, st: MemorySyncState, items: List<ProjectItem>) = runBlocking { engine(k, st).compare(listOf(project), items) }
+    /** Compare + apply with the given choices; returns the phone's items afterwards. */
+    private fun sync(k: FakeKaneo, st: MemorySyncState, items: List<ProjectItem>, choose: (TaskDiff) -> Choice = { Choice.SKIP }): Pair<KaneoReview, List<ProjectItem>> {
+        val review = compare(k, st, items)
+        val (_, local) = runBlocking { engine(k, st).apply(review, review.outgoing.associate { it.key to choose(it) }) }
+        val del = local.delete.map { it.id }.toSet()
+        val saved = local.save.associateBy { it.id }
+        val out = items.filter { it.id !in del }.map { saved[it.id] ?: it } + local.save.filter { s -> items.none { it.id == s.id } }
+        return review to out
+    }
+    private val push: (TaskDiff) -> Choice = { Choice.PUSH }
 
-    @Test fun createsProjectAndTasksOnce() {
+    @Test fun nothingIsWrittenToKaneoUnlessChosen() {
         val k = FakeKaneo(); val st = MemorySyncState()
-        val items = listOf(task("T-aaaa", "Arbeitspunkt ermitteln", "2027-01-10"),
-            ProjectItem("A-bbbb", "p1", ItemKind.APPOINTMENT, "Teststand", date = "2027-01-20", time = "09:00", location = "Ulm"),
+        val items = listOf(task("T-aaaa", "Arbeitspunkt ermitteln", "2027-01-10"), task("T-bbbb", "Second"),
             task("T-old1", "Old finished", status = ItemStatus.DONE))
-        val (r, local) = sync(k, st, items)
-        assertEquals(2, r.created); assertEquals(1, k.projects.size); assertEquals("Sf3 SuperFaser3", k.projects.values.first())
-        assertTrue(local.save.isEmpty())
-        val appt = k.tasks.values.first { it.title == "Teststand" }
-        assertTrue(appt.description.contains("📅 2027-01-20 09:00")); assertTrue(appt.description.contains("📍 Ulm"))
-        assertEquals("2027-01-20T08:00:00Z", appt.dueDate)
-        assertEquals("2027-01-10T11:00:00Z", k.tasks.values.first { it.title.startsWith("Arbeits") }.dueDate)
-        // second run: nothing to do
-        val (r2, _) = sync(k, st, items)
-        assertEquals(0, r2.changed); assertEquals(2, k.tasks.size)
-        assertEquals(0, k.calls.count { it == "create_project" } - 1)
+        val (r, _) = sync(k, st, items)
+        assertEquals(listOf(DiffKind.NEW_PROJECT, DiffKind.NEW, DiffKind.NEW), r.outgoing.map { it.kind })
+        assertTrue(r.incoming.isEmpty())
+        assertTrue(k.projects.isEmpty()); assertTrue(k.tasks.isEmpty())
+        assertTrue(k.calls.none { it.startsWith("create") || it.startsWith("update") || it.startsWith("delete") })
+        // choose the project and one task
+        sync(k, st, items) { d -> if (d.kind == DiffKind.NEW_PROJECT || d.key == "out:T-aaaa") Choice.PUSH else Choice.SKIP }
+        assertEquals(1, k.projects.size); assertEquals(listOf("Arbeitspunkt ermitteln"), k.tasks.values.map { it.title })
+        assertEquals("2027-01-10T11:00:00Z", k.tasks.values.first().dueDate)
+        // the skipped one is offered again, the pushed one is in sync
+        val (r3, _) = sync(k, st, items)
+        assertEquals(listOf("out:T-bbbb"), r3.outgoing.map { it.key })
+        assertTrue(r3.diffs.none { it.visible && it.key != "out:T-bbbb" })
     }
 
     @Test fun reusesExistingProjectByName() {
         val k = FakeKaneo(); k.projects["X1"] = "sf3 superfaser3"
-        sync(k, MemorySyncState(), listOf(task("T-aaaa", "A")))
+        val st = MemorySyncState()
+        val (r, _) = sync(k, st, listOf(task("T-aaaa", "A")), push)
+        assertTrue(r.outgoing.none { it.kind == DiffKind.NEW_PROJECT })
         assertEquals(1, k.projects.size); assertEquals("X1", k.tasks.values.first().projectId)
+        assertEquals("X1", st.get("p:p1"))
     }
 
-    @Test fun pushesLocalChangesAndCompletion() {
+    @Test fun kaneoChangesAreTakenOverWithoutAsking() {
         val k = FakeKaneo(); val st = MemorySyncState()
-        val t = task("T-aaaa", "Call", "2027-01-10")
-        sync(k, st, listOf(t))
+        var items = sync(k, st, listOf(task("T-aaaa", "Order parts", "2027-01-10")), push).second
+        val kt = k.tasks.values.first()
+        kt.title = "Order parts (Sfx)"; kt.dueDate = "2027-01-12T11:00:00Z"; kt.status = "done"
+        k.tasks["K99"] = FakeKaneo.Task("K99", kt.projectId, "From the board", "Details", "to-do", null)
+        val calls = k.calls.size
+        val (r, after) = sync(k, st, items)
+        assertEquals(setOf(DiffKind.CHANGED, DiffKind.NEW), r.incoming.filter { it.visible }.map { it.kind }.toSet())
+        val t = after.first { it.id == "T-aaaa" }
+        assertEquals("Order parts (Sfx)", t.title); assertEquals("2027-01-12", t.date); assertEquals(ItemStatus.DONE, t.status)
+        val n = after.first { it.title == "From the board" }
+        assertEquals("Details", n.notes); assertEquals(ItemStatus.OPEN, n.status)
+        assertTrue(k.calls.drop(calls).none { it.startsWith("create") || it.startsWith("update") || it.startsWith("delete") })
+        items = after
+        assertTrue(compare(k, st, items).isEmpty)
+    }
+
+    @Test fun kaneoWinsWhenBothChanged() {
+        val k = FakeKaneo(); val st = MemorySyncState()
+        val items = sync(k, st, listOf(task("T-aaaa", "Call")), push).second
+        k.tasks.values.first().title = "Call landlord"
+        val (r, after) = sync(k, st, items.map { it.copy(title = "Call the landlord today") }, push)
+        val d = r.incoming.single { it.visible }
+        assertTrue(d.overridesPhone); assertTrue(r.outgoing.isEmpty())
+        assertEquals("Call landlord", after.single().title); assertEquals("Call landlord", k.tasks.values.first().title)
+        assertTrue(compare(k, st, after).isEmpty)
+    }
+
+    @Test fun phoneChangeSkippedPushedOrDiscarded() {
+        val k = FakeKaneo(); val st = MemorySyncState()
+        val items = sync(k, st, listOf(task("T-aaaa", "Call", "2027-01-10")), push).second
         k.tasks.values.first().status = "in-progress"   // moved on the board, not done
-        sync(k, st, listOf(t.copy(title = "Call landlord")))
-        assertEquals("Call landlord", k.tasks.values.first().title)
-        assertEquals("in-progress", k.tasks.values.first().status)   // column kept
-        sync(k, st, listOf(t.copy(title = "Call landlord", status = ItemStatus.DONE)))
-        assertEquals("done", k.tasks.values.first().status)
+        val changed = items.map { it.copy(title = "Call landlord") }
+        // skip: Kaneo untouched, still pending
+        val (r1, a1) = sync(k, st, changed)
+        val out = r1.outgoing.single()
+        assertEquals(DiffKind.CHANGED, out.kind); assertEquals(Field.TITLE, out.changes.single().field)
+        assertEquals("Call", out.changes.single().old); assertEquals("Call landlord", out.changes.single().new)
+        assertEquals("Call", k.tasks.values.first().title); assertEquals("Call landlord", a1.single().title)
+        // discard: the phone takes Kaneo's version
+        val (_, a2) = sync(k, st, a1) { Choice.DISCARD }
+        assertEquals("Call", a2.single().title); assertTrue(compare(k, st, a2).isEmpty)
+        // push: written, column kept; ticking off moves it to done
+        val (_, a3) = sync(k, st, a2.map { it.copy(title = "Call landlord") }, push)
+        assertEquals("Call landlord", k.tasks.values.first().title); assertEquals("in-progress", k.tasks.values.first().status)
+        val (r4, _) = sync(k, st, a3.map { it.copy(status = ItemStatus.DONE) }, push)
+        assertEquals(DiffKind.DONE, r4.outgoing.single().kind); assertEquals("done", k.tasks.values.first().status)
     }
 
-    @Test fun pullsDoneAndNewTasks() {
+    @Test fun deletesOnlyWhenChosenAndFollowsKaneoDeletes() {
         val k = FakeKaneo(); val st = MemorySyncState()
-        val t = task("T-aaaa", "Order parts")
-        sync(k, st, listOf(t))
-        val pid = k.projects.keys.first()
-        k.tasks.values.first().status = "done"
-        k.tasks["K99"] = FakeKaneo.Task("K99", pid, "Created in Kaneo", "details", "to-do", "2027-02-01T11:00:00Z")
-        val (r, local) = sync(k, st, listOf(t))
-        assertEquals(1, r.pulledDone); assertEquals(1, r.pulledNew)
-        assertEquals(ItemStatus.DONE, local.save.first { it.id == "T-aaaa" }.status)
-        val imported = local.save.first { it.title == "Created in Kaneo" }
-        assertEquals("2027-02-01", imported.date); assertEquals("details", imported.notes)
-        // applying the local changes and syncing again changes nothing
-        val (r2, local2) = sync(k, st, local.save.toList())
-        assertEquals(0, r2.changed); assertTrue(local2.save.isEmpty())
+        val items = sync(k, st, listOf(task("T-aaaa", "A"), task("T-bbbb", "B")), push).second
+        // deleted on the phone: offered, not done by itself
+        val (r1, _) = sync(k, st, items.filter { it.id != "T-aaaa" })
+        assertEquals(DiffKind.DELETED, r1.outgoing.single().kind); assertEquals(2, k.tasks.size)
+        // discard → it comes back from Kaneo
+        val (_, back) = sync(k, st, items.filter { it.id != "T-aaaa" }) { Choice.DISCARD }
+        assertEquals(setOf("A", "B"), back.map { it.title }.toSet())
+        // push → deleted in Kaneo
+        sync(k, st, back.filter { it.id != "T-aaaa" }, push)
+        assertEquals(listOf("B"), k.tasks.values.map { it.title })
+        // deleted in Kaneo → deleted here, even if changed here
+        k.tasks.clear()
+        val (r2, after) = sync(k, st, back.filter { it.id == "T-bbbb" }.map { it.copy(title = "B2") })
+        assertTrue(r2.incoming.single { it.visible }.overridesPhone); assertTrue(after.isEmpty())
     }
 
-    @Test fun deletesBothWays() {
+    @Test fun appointmentsAndDateFormatsRoundTrip() {
         val k = FakeKaneo(); val st = MemorySyncState()
-        val a = task("T-aaaa", "A"); val b = task("T-bbbb", "B")
-        sync(k, st, listOf(a, b))
-        // A deleted on the phone, B deleted in Kaneo
-        k.tasks.remove(k.tasks.values.first { it.title == "B" }.id)
-        val (r, local) = sync(k, st, listOf(b))
-        assertEquals(1, r.deletedRemote); assertEquals(0, k.tasks.size)
-        assertEquals(listOf("T-bbbb"), local.delete.map { it.id })
-    }
-
-    @Test fun phoneWinsWhenBothChanged() {
-        val k = FakeKaneo(); val st = MemorySyncState()
-        val t = task("T-aaaa", "A")
-        sync(k, st, listOf(t))
-        k.tasks.values.first().status = "done"
-        val (_, local) = sync(k, st, listOf(t.copy(title = "A2")))
-        assertTrue(local.save.isEmpty())
-        assertEquals("to-do", k.tasks.values.first().status); assertEquals("A2", k.tasks.values.first().title)
+        val appt = ProjectItem("A-bbbb", "p1", ItemKind.APPOINTMENT, "Teststand", date = "2027-01-20", time = "09:00", endTime = "10:30",
+            location = "Ulm", notes = "Bring the probe")
+        val items = sync(k, st, listOf(appt), push).second
+        val kt = k.tasks.values.first()
+        assertTrue(kt.description.contains("📅 2027-01-20 09:00–10:30")); assertTrue(kt.description.contains("📍 Ulm"))
+        assertEquals("2027-01-20T08:00:00Z", kt.dueDate)
+        kt.dueDate = "2027-01-20T08:00:00.000Z"   // the server writes it its own way
+        assertTrue(compare(k, st, items).isEmpty)
+        // moved in Kaneo by editing the date line
+        kt.description = kt.description.replace("09:00–10:30", "13:00–14:00")
+        val (_, after) = sync(k, st, items)
+        assertEquals("13:00", after.single().time); assertEquals("14:00", after.single().endTime)
+        assertEquals("Bring the probe", after.single().notes); assertEquals("Ulm", after.single().location)
     }
 
     @Test fun projectKeys() {
@@ -180,7 +235,6 @@ class KaneoSyncTest {
     }
 }
 
-/** In-memory Outline. */
 class FakeOutline : ToolCaller {
     val docs = linkedMapOf<String, Triple<String, String, String?>>()   // id → title, text, parent
     val collections = mutableMapOf<String, String>()
@@ -242,7 +296,7 @@ class KaneoPlanPushTest {
         // a task that exists only in Kaneo and one that exists locally and was synced before
         k.projects["P0"] = "Pumpe"
         val existingItem = ProjectItem("T-old111", "p1", ItemKind.TASK, "Angebot einholen")
-        sync.sync(listOf(project), listOf(existingItem))
+        sync.compare(listOf(project), listOf(existingItem)).let { rv -> sync.apply(rv, rv.outgoing.associate { it.key to Choice.PUSH }) }
         val oldTaskId = st.get("i:T-old111")!!
         k.tasks["K50"] = FakeKaneo.Task("K50", "P0", "Kickoff", "Agenda", "to-do", null)   // created in Kaneo since
 
@@ -278,7 +332,9 @@ class KaneoPlanPushTest {
         assertEquals("nothing to do", again.summary())
         assertEquals(3, k.relations.size)
         val before = k.tasks.size
-        val (rep, local) = sync.sync(listOf(project), listOf(enhanced, parent, child))
+        val review = sync.compare(listOf(project), listOf(enhanced, parent, child))
+        assertTrue(review.outgoing.toString(), review.outgoing.isEmpty())
+        val (rep, local) = sync.apply(review, emptyMap())
         assertEquals(before, k.tasks.size)
         assertEquals(0, rep.created)
         // K50 was never linked to an item, so the sync brings it in as a new task

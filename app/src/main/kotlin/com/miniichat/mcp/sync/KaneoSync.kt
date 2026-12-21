@@ -37,14 +37,13 @@ data class LocalChanges(
 )
 
 /**
- * Two-way sync between MiniiChat projects and Kaneo, started by hand.
+ * Kaneo is the source of truth for tasks; the phone follows it. Syncing is started by hand and has
+ * two steps: [compare] (read-only) lists the differences, [apply] takes over every change made in
+ * Kaneo and writes only the phone changes the user chose (create / update / delete) to Kaneo.
  *
- * - Each project ↔ one Kaneo project (found by name the first time, else created).
- * - New / changed items are sent as Kaneo tasks (appointments too, with date and time in the description).
- * - Tasks moved to a "done" column in Kaneo are ticked off here (and reopened when moved back).
- * - Tasks created in Kaneo come in as new tasks of the project.
- * - Deleted here → deleted in Kaneo; deleted in Kaneo (and unchanged here) → deleted here.
- * When both sides changed, the phone wins.
+ * - Each project ↔ one Kaneo project (found by name, or created when chosen).
+ * - Appointments are tasks with date and time in the description.
+ * - When both sides changed a task, Kaneo wins.
  */
 class KaneoSync(
     private val tools: ToolCaller,
@@ -56,109 +55,232 @@ class KaneoSync(
     data class RemoteTask(val id: String, val title: String, val description: String, val status: String, val dueDate: String?)
     data class Columns(val open: String, val done: String, val final: Set<String>)
 
-    suspend fun sync(projects: List<Project>, items: List<ProjectItem>): Pair<SyncReport, LocalChanges> {
-        val report = SyncReport()
-        val local = LocalChanges()
+    // ── review: Kaneo wins, the phone follows; only chosen phone changes are written to Kaneo ──
+
+    /**
+     * Compare the phone with Kaneo without changing anything (read-only calls). Changes made in Kaneo
+     * are always taken over; phone changes are listed for review and only written when chosen.
+     */
+    suspend fun compare(projects: List<Project>, items: List<ProjectItem>): KaneoReview {
         if (workspaceId.isBlank()) throw McpProtocolError("Choose a Kaneo workspace first")
+        val diffs = mutableListOf<TaskDiff>()
+        val links = mutableListOf<ProjectLink>()
+        val errors = mutableListOf<String>()
         var existing: List<Pair<String, String>>? = null
         for (p in projects.filter { !it.archived }) {
             try {
-                val pid = state.get("p:${p.id}") ?: run {
+                val own = items.filter { it.projectId == p.id }
+                val linked = state.get("p:${p.id}")
+                val byName = if (linked == null) {
                     val list = existing ?: listProjects().also { existing = it }
-                    val found = list.firstOrNull { it.second.equals(p.title, ignoreCase = true) }?.first
-                    (found ?: createProject(p, list.map { it.second })).also { state.put("p:${p.id}", it) }
+                    list.firstOrNull { it.second.equals(p.title, ignoreCase = true) }?.first
+                } else null
+                val kid = linked ?: byName
+                if (kid == null) {
+                    // not in Kaneo yet: offer to create the project with its open tasks
+                    val open = own.filter { it.isOpen && state.get("i:${it.id}") == null }
+                    if (open.isEmpty()) continue
+                    val pk = "proj:${p.id}"
+                    links += ProjectLink(p, null, null, false)
+                    diffs += TaskDiff(pk, p.id, Dir.TO_KANEO, DiffKind.NEW_PROJECT, p.title)
+                    open.forEach { i -> diffs += TaskDiff("out:${i.id}", p.id, Dir.TO_KANEO, DiffKind.NEW, i.title,
+                        fieldsOf(i), needsProject = pk, item = i) }
+                    continue
                 }
-                syncProject(p, pid, items.filter { it.projectId == p.id }, report, local)
+                val cols = columns(kid)
+                links += ProjectLink(p, kid, cols, byName != null)
+                compareProject(p, cols, listTasks(kid), own, diffs)
             } catch (e: McpUnreachable) { throw e
             } catch (e: McpAuthRequired) { throw e
             } catch (e: Exception) {
-                report.errors += "${p.title}: ${e.message}"
+                errors += "${p.title}: ${e.message}"
             }
         }
-        return report to local
+        return KaneoReview(links, diffs, errors)
     }
 
-    private suspend fun syncProject(p: Project, kaneoProject: String, items: List<ProjectItem>, report: SyncReport, local: LocalChanges) {
-        val cols = columns(kaneoProject)
-        val remote = listTasks(kaneoProject).associateBy { it.id }
+    private fun compareProject(p: Project, cols: Columns, remoteList: List<RemoteTask>, items: List<ProjectItem>, diffs: MutableList<TaskDiff>) {
+        val remote = remoteList.associateBy { it.id }
         val byItem = items.associateBy { it.id }
-
-        // 1. local items
         for (item in items) {
             val taskId = state.get("i:${item.id}")
-            val hash = itemHash(item)
             if (taskId == null) {
-                if (!item.isOpen) continue          // old finished items stay local
-                val t = createTask(kaneoProject, item, cols)
-                remember(item, t, hash, if (item.isOpen) cols.open else cols.done)
-                report.created++
+                if (item.isOpen) diffs += TaskDiff("out:${item.id}", p.id, Dir.TO_KANEO, DiffKind.NEW, item.title, fieldsOf(item), item = item)
                 continue
             }
+            val changedHere = state.get("h:${item.id}") != itemHash(item)
             val r = remote[taskId]
-            val changedHere = state.get("h:${item.id}") != hash
             if (r == null) {
-                // gone in Kaneo
-                if (changedHere) {
-                    forget(item.id, taskId)
-                    if (item.isOpen) { remember(item, createTask(kaneoProject, item, cols), hash, cols.open); report.created++ }
-                } else {
-                    forget(item.id, taskId); local.delete += item; report.deletedLocal++
-                }
+                diffs += TaskDiff("in:$taskId", p.id, Dir.FROM_KANEO, DiffKind.DELETED, item.title,
+                    overridesPhone = changedHere, item = item, taskId = taskId)
                 continue
             }
-            val remoteDone = r.status in cols.final
-            if (changedHere) {
-                val status = when {
-                    !item.isOpen -> cols.done
-                    remoteDone -> cols.open
-                    else -> null   // keep its column on the board
-                }
-                updateTask(taskId, item, status)
-                remember(item, taskId, hash, status ?: r.status)
-                report.updated++
-            } else if (r.status != state.get("s:${item.id}")) {
-                val lastDone = state.get("s:${item.id}") in cols.final
-                val updated = when {
-                    remoteDone && item.isOpen -> item.copy(status = ItemStatus.DONE, completedAt = now(), updated = now()).also { report.pulledDone++ }
-                    !remoteDone && !item.isOpen && lastDone -> item.copy(status = ItemStatus.OPEN, completedAt = null, updated = now())
-                    else -> null
-                }
-                if (updated != null) local.save += updated
-                remember(updated ?: item, taskId, itemHash(updated ?: item), r.status)
+            val asKaneo = fromRemote(item, r, cols)
+            // Kaneo changed: its task (read as a phone item) differs from what both sides had at the last sync
+            val remoteChanged = state.get("rf:${item.id}")?.let { it != fieldsHash(asKaneo) } ?: (fieldChanges(item, asKaneo).isNotEmpty() && !changedHere)
+            if (remoteChanged) {
+                val ch = fieldChanges(item, asKaneo)
+                diffs += TaskDiff("in:$taskId", p.id, Dir.FROM_KANEO, kindOf(ch, asKaneo), r.title.ifBlank { item.title }, ch,
+                    overridesPhone = changedHere && ch.isNotEmpty(), item = item, result = asKaneo, taskId = taskId, remote = r)
+            } else if (changedHere) {
+                val ch = fieldChanges(asKaneo, item)
+                if (ch.isEmpty()) diffs += TaskDiff("in:$taskId", p.id, Dir.FROM_KANEO, DiffKind.CHANGED, item.title,
+                    item = item, result = item, taskId = taskId, remote = r)   // same on both sides: just remember
+                else diffs += TaskDiff("out:${item.id}", p.id, Dir.TO_KANEO, kindOf(ch, item), item.title, ch,
+                    item = item, result = asKaneo, taskId = taskId, remote = r)
             }
         }
-
-        // 2. deleted here → delete in Kaneo
+        // deleted on the phone
         for (key in state.keys("i:")) {
             val itemId = key.removePrefix("i:")
             if (state.get("ip:$itemId") != p.id || byItem.containsKey(itemId)) continue
             val taskId = state.get(key) ?: continue
-            if (remote.containsKey(taskId)) {
-                runCatching { tools.call("delete_task", buildJsonObject { put("taskId", taskId) }) }
-                    .onSuccess { report.deletedRemote++ }
-                    .onFailure { report.errors += "delete $taskId: ${it.message}" }
+            val r = remote[taskId]
+            val back = r?.let { newFromRemote(p.id, it, cols, itemId) }
+            when {
+                r == null || back == null -> diffs += TaskDiff("gone:$itemId", p.id, Dir.FROM_KANEO, DiffKind.FORGET, itemId, taskId = taskId)
+                state.get("rf:$itemId")?.let { it != fieldsHash(back) } == true -> {
+                    // changed in Kaneo after it was deleted here: Kaneo wins, it comes back
+                    diffs += TaskDiff("in:$taskId", p.id, Dir.FROM_KANEO, DiffKind.NEW, back.title, fieldsOf(back),
+                        overridesPhone = true, result = back, taskId = taskId, remote = r)
+                }
+                else -> diffs += TaskDiff("out:$itemId", p.id, Dir.TO_KANEO, DiffKind.DELETED, r.title,
+                    result = back, taskId = taskId, remote = r)
             }
-            forget(itemId, taskId)
         }
-
-        // 3. new in Kaneo → new task here
-        for (r in remote.values) {
+        // new in Kaneo
+        for (r in remoteList) {
             if (state.get("t:${r.id}") != null) continue
-            val item = ProjectItem(
-                id = ProjectItem.newId(ItemKind.TASK), projectId = p.id, kind = ItemKind.TASK,
-                title = r.title.ifBlank { "Kaneo task" },
-                status = if (r.status in cols.final) ItemStatus.DONE else ItemStatus.OPEN,
-                date = r.dueDate?.let { dueToLocal(it)?.first?.toString() },
-                time = r.dueDate?.let { dueToLocal(it)?.second?.toString() },
-                notes = stripFooter(r.description).take(2000),
-                source = "kaneo:${r.id}",
-                completedAt = if (r.status in cols.final) now() else null
-            )
-            local.save += item
-            remember(item, r.id, itemHash(item), r.status)
-            report.pulledNew++
+            val item = newFromRemote(p.id, r, cols, ProjectItem.newId(ItemKind.TASK))
+            diffs += TaskDiff("in:${r.id}", p.id, Dir.FROM_KANEO, DiffKind.NEW, item.title, fieldsOf(item), result = item, taskId = r.id, remote = r)
         }
     }
+
+    /**
+     * Apply a review: every change from Kaneo is taken over; each phone change is written to Kaneo
+     * ([Choice.PUSH]), replaced by Kaneo's version ([Choice.DISCARD]) or left for later ([Choice.SKIP]).
+     */
+    suspend fun apply(review: KaneoReview, choices: Map<String, Choice>): Pair<SyncReport, LocalChanges> {
+        val report = SyncReport()
+        val local = LocalChanges()
+        review.links.filter { it.foundByName && it.kaneoId != null }.forEach { state.put("p:${it.project.id}", it.kaneoId!!) }
+        val cols = review.links.filter { it.kaneoId != null }.associate { it.project.id to it.cols!! }.toMutableMap()
+        val kaneoIds = review.links.filter { it.kaneoId != null }.associate { it.project.id to it.kaneoId!! }.toMutableMap()
+
+        // 1. Kaneo → phone, always
+        for (d in review.incoming) {
+            when (d.kind) {
+                DiffKind.DELETED -> { d.item?.let { local.delete += it }; forget(d.item?.id ?: continue, d.taskId!!); report.deletedLocal++ }
+                DiffKind.FORGET -> forget(d.title, d.taskId!!)
+                else -> {
+                    val res = d.result ?: continue
+                    if (d.changes.isNotEmpty() || d.kind == DiffKind.NEW) {
+                        local.save += res
+                        if (d.kind == DiffKind.NEW) report.pulledNew++ else if (d.kind == DiffKind.DONE) report.pulledDone++ else report.pulledChanged++
+                    }
+                    remember(res, d.taskId!!, itemHash(res), d.remote!!.status, fieldsHash(res))
+                }
+            }
+        }
+
+        // 2. phone → Kaneo, only what was chosen
+        val all = review.outgoing
+        for (pd in all.filter { it.kind == DiffKind.NEW_PROJECT && choices[it.key] == Choice.PUSH }) {
+            val link = review.links.first { it.project.id == pd.projectId }
+            try {
+                val kid = createProject(link.project, emptyList())
+                state.put("p:${pd.projectId}", kid)
+                kaneoIds[pd.projectId] = kid
+                cols[pd.projectId] = columns(kid)
+                report.createdProjects++
+            } catch (e: McpUnreachable) { throw e
+            } catch (e: Exception) { report.errors += "${pd.title}: ${e.message}" }
+        }
+        for (d in all.filter { it.kind != DiffKind.NEW_PROJECT }) {
+            val choice = choices[d.key] ?: Choice.SKIP
+            if (choice == Choice.SKIP) continue
+            try {
+                if (choice == Choice.DISCARD) {
+                    when (d.kind) {
+                        DiffKind.NEW -> d.item?.let { local.delete += it }
+                        else -> d.result?.let { res ->
+                            local.save += res
+                            remember(res, d.taskId!!, itemHash(res), d.remote!!.status, fieldsHash(res))
+                        }
+                    }
+                    report.discarded++
+                    continue
+                }
+                val kid = kaneoIds[d.projectId]
+                val c = cols[d.projectId]
+                when (d.kind) {
+                    DiffKind.NEW -> {
+                        val item = d.item ?: continue
+                        if (kid == null || c == null) { report.errors += "${item.title}: project is not in Kaneo"; continue }
+                        val t = createTask(kid, item, c)
+                        remember(item, t, itemHash(item), if (item.isOpen) c.open else c.done, fieldsHash(item))
+                        report.created++
+                    }
+                    DiffKind.DELETED -> {
+                        tools.call("delete_task", buildJsonObject { put("taskId", d.taskId!!) })
+                        forget(d.key.removePrefix("out:"), d.taskId!!)
+                        report.deletedRemote++
+                    }
+                    else -> {
+                        val item = d.item ?: continue
+                        val r = d.remote!!
+                        val remoteDone = c != null && r.status in c.final
+                        val status = when {
+                            c == null -> null
+                            !item.isOpen -> c.done
+                            remoteDone -> c.open
+                            else -> null   // keep its column on the board
+                        }
+                        updateTask(d.taskId!!, item, status)
+                        remember(item, d.taskId, itemHash(item), status ?: r.status, fieldsHash(item))
+                        report.updated++
+                    }
+                }
+            } catch (e: McpUnreachable) { throw e
+            } catch (e: McpAuthRequired) { throw e
+            } catch (e: Exception) { report.errors += "${d.title}: ${e.message}" }
+        }
+        return report to local
+    }
+
+    /** The phone's item as Kaneo has it now (Kaneo's title, description, due date and column). */
+    fun fromRemote(base: ProjectItem, r: RemoteTask, cols: Columns): ProjectItem {
+        val done = r.status in cols.final
+        val d = parseDescription(r.description)
+        val due = r.dueDate?.let { dueToLocal(it) }
+        val appt = base.kind == ItemKind.APPOINTMENT && d.date != null
+        return base.copy(
+            title = r.title.ifBlank { base.title },
+            notes = d.notes,
+            date = if (appt) d.date else due?.first?.toString(),
+            time = if (appt) d.time else due?.second?.toString(),
+            endTime = if (appt) d.end else base.endTime,
+            location = d.location,
+            list = d.list,
+            status = when { done -> ItemStatus.DONE; base.status == ItemStatus.CANCELLED -> ItemStatus.CANCELLED; else -> ItemStatus.OPEN },
+            completedAt = if (done) (base.completedAt ?: now()) else null,
+            updated = if (base.title == r.title && !done == base.isOpen) base.updated else now()
+        )
+    }
+
+    private fun newFromRemote(projectId: String, r: RemoteTask, cols: Columns, id: String): ProjectItem {
+        val d = parseDescription(r.description)
+        val base = ProjectItem(id = id, projectId = projectId, kind = if (d.date != null) ItemKind.APPOINTMENT else ItemKind.TASK,
+            title = r.title.ifBlank { "Kaneo task" }, source = "kaneo:${r.id}")
+        return fromRemote(base, r, cols).copy(notes = d.notes.take(2000))
+    }
+
+    /** [fields]: the task as both sides had it after this sync ([fieldsHash]), to see later changes in Kaneo. */
+    private fun remember(item: ProjectItem, taskId: String, hash: String, status: String, fields: String) {
+        remember(item, taskId, hash, status)
+        state.put("rf:${item.id}", fields)
+    }
+
 
     // ── reviewed plan → Kaneo ──
 
@@ -208,13 +330,13 @@ class KaneoSync(
                             val hash = itemHash(item)
                             if (state.get("h:${item.id}") != hash) {
                                 updateTask(linked, item, null)
-                                remember(item, linked, hash, state.get("s:${item.id}") ?: cols.open)
+                                remember(item, linked, hash, state.get("s:${item.id}") ?: cols.open, fieldsHash(item))
                                 report.updated++
                             }
                             linked
                         } else {
                             createTask(pid, item, cols, p.startDate, t.priority).also {
-                                remember(item, it, itemHash(item), if (item.isOpen) cols.open else cols.done)
+                                remember(item, it, itemHash(item), if (item.isOpen) cols.open else cols.done, fieldsHash(item))
                                 report.created++
                             }
                         }
@@ -269,7 +391,7 @@ class KaneoSync(
     }
 
     private fun forget(itemId: String, taskId: String) {
-        listOf("i:", "h:", "s:", "ip:").forEach { state.remove(it + itemId) }
+        listOf("i:", "h:", "s:", "ip:", "rf:").forEach { state.remove(it + itemId) }
         state.remove("t:$taskId")
     }
 
@@ -399,6 +521,52 @@ class KaneoSync(
             val body = (if (footer != null) lines.dropLast(1) else lines).joinToString("\n").trimEnd()
             return listOf(body, add.trim(), footer).filter { !it.isNullOrBlank() }.joinToString("\n\n")
         }
+
+        /** The fields a Kaneo task carries, normalised (what survives the trip phone → Kaneo → phone). */
+        fun fieldsHash(i: ProjectItem): String = stableHash(listOf(i.title.take(500), i.notes.trim(), i.date, i.time,
+            if (i.kind == ItemKind.APPOINTMENT) i.endTime else "", i.location.trim(), i.list.trim(), i.isOpen.toString()).joinToString("\u0001"))
+
+        data class ParsedDescription(val notes: String, val date: String?, val time: String?, val end: String?,
+                                     val location: String, val list: String)
+
+        /** Split a task description written by [description] back into notes, appointment, place and list. */
+        fun parseDescription(desc: String): ParsedDescription {
+            var date: String? = null; var time: String? = null; var end: String? = null
+            var location = ""; var list = ""
+            val notes = mutableListOf<String>()
+            for (line in desc.lines()) {
+                when {
+                    line.startsWith(FOOTER) -> {}
+                    line.startsWith("📅 ") -> {
+                        val m = Regex("""(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?(?:\s*[–-]\s*(\d{1,2}:\d{2}))?""").find(line)
+                        if (m != null) { date = m.groupValues[1]; time = m.groupValues[2].ifBlank { null }; end = m.groupValues[3].ifBlank { null } }
+                        else notes += line
+                    }
+                    line.startsWith("📍 ") -> location = line.removePrefix("📍 ").trim()
+                    line.startsWith("☑ ") -> list = line.removePrefix("☑ ").trim()
+                    else -> notes += line
+                }
+            }
+            return ParsedDescription(notes.joinToString("\n").trim(), date, time, end, location, list)
+        }
+
+        /** Human-readable fields of an item, for "new" entries. */
+        fun fieldsOf(i: ProjectItem): List<FieldChange> = fieldChanges(i.copy(title = i.title, notes = "", date = null, time = null,
+            endTime = null, location = "", list = "", status = ItemStatus.OPEN), i).filter { it.field != Field.TITLE }
+
+        /** What differs between [from] and [to], field by field. */
+        fun fieldChanges(from: ProjectItem, to: ProjectItem): List<FieldChange> = buildList {
+            fun due(i: ProjectItem) = listOfNotNull(i.date, i.time?.let { t -> t + (i.endTime?.let { "–$it" } ?: "") }).joinToString(" ")
+            if (from.title != to.title) add(FieldChange(Field.TITLE, from.title, to.title))
+            if (due(from) != due(to)) add(FieldChange(Field.DUE, due(from), due(to)))
+            if (from.isOpen != to.isOpen) add(FieldChange(Field.STATUS, if (from.isOpen) "open" else "done", if (to.isOpen) "open" else "done"))
+            if (from.location != to.location) add(FieldChange(Field.LOCATION, from.location, to.location))
+            if (from.list != to.list) add(FieldChange(Field.LIST, from.list, to.list))
+            if (from.notes.trim() != to.notes.trim()) add(FieldChange(Field.NOTES, from.notes.trim(), to.notes.trim()))
+        }
+
+        internal fun kindOf(ch: List<FieldChange>, after: ProjectItem): DiffKind =
+            if (ch.size == 1 && ch[0].field == Field.STATUS) (if (after.isOpen) DiffKind.REOPENED else DiffKind.DONE) else DiffKind.CHANGED
 
         fun stripFooter(d: String): String = d.lines().filterNot { it.startsWith(FOOTER) }.joinToString("\n").trim()
 

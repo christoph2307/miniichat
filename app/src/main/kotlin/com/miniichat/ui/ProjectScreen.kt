@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.IosShare
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material3.DropdownMenu
@@ -88,7 +89,9 @@ fun ProjectScreen(
     onBack: () -> Unit,
     /** Start a chat about the project; true = start with a voice recording. */
     onTalk: (record: Boolean) -> Unit,
-    onNewChat: () -> Unit
+    onNewChat: () -> Unit,
+    /** Set when a Kaneo connection exists: opens the sync review. */
+    onSyncKaneo: (() -> Unit)? = null
 ) {
     val p = data.project
     val open = remember(data.items) { data.items.filter { it.isOpen } }
@@ -114,6 +117,7 @@ fun ProjectScreen(
                             text = { Text(stringResource(label), color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
                             leadingIcon = { Icon(icon, null, tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) },
                             onClick = { menu = false; action() })
+                    onSyncKaneo?.let { entry(Icons.Default.Sync, R.string.kaneo_sync_title, action = it) }
                     entry(Icons.Default.Edit, R.string.rename, action = cb.onRename)
                     entry(Icons.Default.IosShare, R.string.project_export, action = cb.onExport)
                     entry(Icons.Default.Archive, if (p.archived) R.string.unarchive else R.string.archive, action = cb.onArchive)

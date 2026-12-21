@@ -36,7 +36,7 @@ import com.miniichat.data.ProviderConfig
 import kotlinx.coroutines.launch
 
 private enum class Screen { Chat, Settings, Providers, ProviderEdit, Assistants, Speech, Wiki, Note, Export, ExportTargets,
-    Templates, Vocabulary, LocalModels, Today, Connections, Mail, Plan, Project }
+    Templates, Vocabulary, LocalModels, Today, Connections, Mail, Plan, Project, KaneoSync }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -264,6 +264,14 @@ fun AppRoot(vm: ChatViewModel) {
         activeProject?.let { vm.projectNotes(it, wikiIndex.notes) } ?: emptyList()
     }
     val recordRequest by vm.recordRequest.collectAsState()
+    // Kaneo sync review: opens over whatever screen started it and returns there
+    val kaneoReview by vm.kaneoReview.collectAsState()
+    var kaneoReturn by rememberSaveable { mutableStateOf(Screen.Chat) }
+    LaunchedEffect(kaneoReview != null) {
+        if (kaneoReview != null && screen != Screen.KaneoSync) { kaneoReturn = screen; screen = Screen.KaneoSync }
+        else if (kaneoReview == null && screen == Screen.KaneoSync) screen = kaneoReturn
+    }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.KaneoSync) { vm.closeKaneoReview() }
 
     fun projectCallbacks(p: com.miniichat.projects.Project?, from: Screen) = ProjectCallbacks(
         onToggle = { vm.toggleItem(it) },
@@ -570,6 +578,17 @@ fun AppRoot(vm: ChatViewModel) {
                     )
                 }
             }
+            Screen.KaneoSync -> {
+                kaneoReview?.let { ui ->
+                    KaneoSyncScreen(
+                        ui = ui,
+                        projects = projects,
+                        onApply = { vm.applyKaneoReview(it) },
+                        onRetry = { vm.startKaneoReview(ui.serverId) },
+                        onClose = { vm.closeKaneoReview() }
+                    )
+                } ?: LaunchedEffect(Unit) { screen = kaneoReturn }
+            }
             Screen.Project -> {
                 val pr = projectScreenId?.let { id -> projects.firstOrNull { it.id == id } }
                 if (pr == null) { LaunchedEffect(Unit) { screen = projectReturn } } else {
@@ -589,7 +608,8 @@ fun AppRoot(vm: ChatViewModel) {
                         onTab = { projectTab = it },
                         onBack = { screen = projectReturn },
                         onTalk = { record -> talkToProject(pr.id, record) },
-                        onNewChat = { talkToProject(pr.id, fresh = true) }
+                        onNewChat = { talkToProject(pr.id, fresh = true) },
+                        onSyncKaneo = if (mcpServers.any { it.enabled && it.kind == com.miniichat.mcp.McpKind.KANEO }) ({ vm.startKaneoReview() }) else null
                     )
                 }
             }
