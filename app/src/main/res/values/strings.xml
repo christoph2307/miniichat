@@ -654,7 +654,7 @@
     <string name="inbox">Inbox</string>
     <string name="home_inbox_sub">Quick chats and notes, not sorted yet · %1$d chats</string>
     <string name="home_active">Active</string>
-    <string name="home_no_projects">No projects yet. Start one below, or just chat in the Inbox.</string>
+    <string name="home_no_projects">No projects yet. Start one below.</string>
     <string name="new_project">New project</string>
     <string name="home_archived">Archived · %1$d</string>
     <string name="home_open_count">%1$d open</string>

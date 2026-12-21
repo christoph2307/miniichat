@@ -560,7 +560,7 @@
     <string name="inbox">Eingang</string>
     <string name="home_inbox_sub">Schnelle Chats und Notizen, noch nicht einsortiert · %1$d Chats</string>
     <string name="home_active">Aktiv</string>
-    <string name="home_no_projects">Noch keine Projekte. Leg unten eins an oder chatte einfach im Eingang.</string>
+    <string name="home_no_projects">Noch keine Projekte. Leg unten eins an.</string>
     <string name="new_project">Neues Projekt</string>
     <string name="home_archived">Archiviert · %1$d</string>
     <string name="home_open_count">%1$d offen</string>

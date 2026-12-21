@@ -10,13 +10,13 @@ The app opens on the **Projects** tab. The bar at the bottom has four tabs: **Pr
 (Today shows how many things are due, Mail how many mails are not assigned yet). Settings is the gear at the
 top of the Projects tab.
 
-**Every chat belongs to a project.** Quick questions go into the **Inbox**, pinned at the top of the Projects
-tab; a chat can be moved to another project later (chat ⋮ → *Move to project…*). On the update to 1.21,
+**Every chat belongs to a project.** Quick questions go into the **Inbox** (chosen under *New chat*; it is not
+listed on the Projects tab, its chats are found with the 🔍 search); a chat can be moved to another project later (chat ⋮ → *Move to project…*). On the update to 1.21,
 chats that had no project were moved into the Inbox; nothing was deleted.
 
 - **New chat** (button at the bottom right) asks *where*: Inbox, a recent project, all projects, or a new project.
-- The project rows show open tasks, the next date and the number of chats; *Today* marks projects with
-  something due. Archived projects are folded at the end. The 🔍 searches projects and chats.
+- The Projects tab lists only the projects (name and number of chats); tasks are on the **Today** tab and in
+  each project. Archived projects are folded at the end. The 🔍 searches projects and chats.
 - In a chat, ← goes back to the project's chats (or to where the chat was opened from); ⋮ has
   *Move to project…*, *Rename*, *Archive* and *Delete*. Templates and the model stay in the **+** menu.
 
