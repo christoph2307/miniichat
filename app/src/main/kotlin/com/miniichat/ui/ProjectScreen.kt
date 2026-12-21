@@ -144,16 +144,25 @@ fun ProjectScreen(
         }
 
         // ── tabs ──
-        // four tabs: scrollable so long (German) labels are never squeezed
-        androidx.compose.material3.ScrollableTabRow(selectedTabIndex = tab.ordinal, containerColor = MaterialTheme.colorScheme.background,
-            edgePadding = 8.dp, modifier = Modifier.padding(top = 8.dp)) {
+        // four fixed tabs that always fit the width: name on one line, count small below it
+        TabRow(selectedTabIndex = tab.ordinal, containerColor = MaterialTheme.colorScheme.background,
+            modifier = Modifier.padding(top = 8.dp)) {
             listOf(
-                ProjectTab.TASKS to stringResource(R.string.project_tab_tasks, open.size),
-                ProjectTab.CHATS to stringResource(R.string.project_tab_chats, chats.size),
-                ProjectTab.MAILS to stringResource(R.string.project_tab_mails, data.mails.size + importedMails.size),
-                ProjectTab.FILES to stringResource(R.string.project_tab_files, notes.size)
-            ).forEach { (t, label) ->
-                Tab(selected = tab == t, onClick = { onTab(t) }, text = { Text(label, maxLines = 1, softWrap = false) })
+                Triple(ProjectTab.TASKS, R.string.project_tab_tasks, open.size),
+                Triple(ProjectTab.CHATS, R.string.project_tab_chats, chats.size),
+                Triple(ProjectTab.MAILS, R.string.project_tab_mails, data.mails.size + importedMails.size),
+                Triple(ProjectTab.FILES, R.string.project_tab_files, notes.size)
+            ).forEach { (t, res, count) ->
+                // the strings read "Name (%d)": show the name alone, the count separately
+                val name = stringResource(res, count).substringBefore(" (").substringBefore("（").trim()
+                Tab(selected = tab == t, onClick = { onTab(t) }, text = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(name, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelLarge)
+                        Text(count.toString(), maxLines = 1, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                })
             }
         }
 
