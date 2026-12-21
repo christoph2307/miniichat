@@ -688,4 +688,9 @@
     <string name="mail_ignored">%1$d mails hidden</string>
     <string name="project_tab_mails">Mails (%1$d)</string>
     <string name="project_emails_imported">Imported emails</string>
+    <string name="client_cert_title">Client certificate</string>
+    <string name="client_cert_hint">If your company servers ask for a device certificate (the browser asks you to pick one), choose it here: the app then shows it to every connection.</string>
+    <string name="client_cert_none">None</string>
+    <string name="client_cert_choose">Choose</string>
+    <string name="client_cert_remove">Remove</string>
 </resources>

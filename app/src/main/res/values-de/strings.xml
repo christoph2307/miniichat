@@ -594,4 +594,9 @@
     <string name="mail_ignored">%1$d Mails ausgeblendet</string>
     <string name="project_tab_mails">Mails (%1$d)</string>
     <string name="project_emails_imported">Importierte E-Mails</string>
+    <string name="client_cert_title">Client-Zertifikat</string>
+    <string name="client_cert_hint">Wenn die Firmenserver ein Gerätezertifikat verlangen (der Browser fragt nach einem), wähle es hier: Die App zeigt es dann bei jeder Verbindung vor.</string>
+    <string name="client_cert_none">Keins</string>
+    <string name="client_cert_choose">Auswählen</string>
+    <string name="client_cert_remove">Entfernen</string>
 </resources>

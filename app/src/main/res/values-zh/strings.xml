@@ -229,4 +229,9 @@
     <string name="speech_bench_applied">已应用最快设置：%1$d 线程</string>
     <string name="speech_fast_short">短录音快速模式</string>
     <string name="speech_fast_short_hint">只编码实际语音长度而非完整 30 秒窗口：18 秒以下录音快 3–5 倍，测试中文本相同。</string>
+    <string name="client_cert_title">客户端证书</string>
+    <string name="client_cert_hint">如果公司服务器要求设备证书（浏览器会让你选择一个），请在此选择：应用会在每个连接中出示它。</string>
+    <string name="client_cert_none">无</string>
+    <string name="client_cert_choose">选择</string>
+    <string name="client_cert_remove">移除</string>
 </resources>

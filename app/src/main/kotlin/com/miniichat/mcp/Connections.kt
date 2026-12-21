@@ -29,7 +29,17 @@ import kotlinx.serialization.json.put
 class Connections(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val ser = ListSerializer(McpServerConfig.serializer())
-    val http: McpHttp = OkHttpTransport()
+    private val transport = OkHttpTransport(configure = { ClientCert.apply(it, context) })
+    val http: McpHttp = transport
+
+    /** The company's client certificate (alias in the Android certificate store), or null for none. */
+    private val _clientCert = MutableStateFlow(ClientCert.alias(context))
+    val clientCert: StateFlow<String?> = _clientCert.asStateFlow()
+    fun setClientCert(alias: String?) {
+        ClientCert.setAlias(context, alias)
+        _clientCert.value = alias
+        transport.reset()
+    }
     private val lock = Mutex()
 
     private val prefs: SharedPreferences by lazy {

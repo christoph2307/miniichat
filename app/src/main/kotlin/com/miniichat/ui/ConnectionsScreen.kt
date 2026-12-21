@@ -84,7 +84,10 @@ fun ConnectionsScreen(
     actions: ConnectionActions,
     onBack: () -> Unit,
     /** Further sections below the servers (mail accounts). */
-    extra: @Composable () -> Unit = {}
+    extra: @Composable () -> Unit = {},
+    /** The company's client certificate (alias in the Android certificate store). */
+    clientCert: String? = null,
+    onClientCert: (String?) -> Unit = {}
 ) {
     var editing by remember { mutableStateOf<McpServerConfig?>(null) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -118,6 +121,7 @@ fun ConnectionsScreen(
                 OutlinedButton(onClick = { editing = newServer(McpKind.KANEO) }) { Text("Kaneo") }
                 OutlinedButton(onClick = { editing = newServer(McpKind.OTHER) }) { Text(stringResource(R.string.connections_other)) }
             }
+            ClientCertRow(clientCert, onClientCert)
             extra()
         }
     }
@@ -303,6 +307,27 @@ private fun ServerEditDialog(
             Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } }
     )
+}
+
+/** Pick the device certificate from the Android certificate store (the same list the browser offers). */
+@Composable
+private fun ClientCertRow(alias: String?, onChange: (String?) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    Spacer(Modifier.height(16.dp))
+    Label(stringResource(R.string.client_cert_title))
+    Text(stringResource(R.string.client_cert_hint), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Text(alias ?: stringResource(R.string.client_cert_none), modifier = Modifier.weight(1f),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (alias != null) TextButton(onClick = { onChange(null) }) { Text(stringResource(R.string.client_cert_remove)) }
+        OutlinedButton(onClick = {
+            val activity = generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }
+                .filterIsInstance<android.app.Activity>().firstOrNull() ?: return@OutlinedButton
+            android.security.KeyChain.choosePrivateKeyAlias(activity, { chosen -> if (chosen != null) onChange(chosen) },
+                null, null, null, -1, alias)
+        }) { Text(stringResource(R.string.client_cert_choose)) }
+    }
 }
 
 @Composable

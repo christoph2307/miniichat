@@ -22,7 +22,11 @@ import java.util.concurrent.TimeUnit
  * has arrived: many servers keep the stream open (with keep-alive pings) after answering, and
  * reading it to the end would wait forever.
  */
-class OkHttpTransport(connectTimeoutSec: Long = 5, readTimeoutSec: Long = 60) : McpHttp {
+class OkHttpTransport(
+    connectTimeoutSec: Long = 5, readTimeoutSec: Long = 60,
+    /** Extra setup, e.g. the company's client certificate ([ClientCert]). */
+    configure: (OkHttpClient.Builder) -> OkHttpClient.Builder = { it }
+) : McpHttp {
     private val http = OkHttpClient.Builder()
         // HTTP/1.1 only, own pool: over HTTP/2 OkHttp reuses one connection for every host that shares
         // the IP address and a wildcard certificate (kaneo.example.com, outline.example.com behind one
@@ -50,7 +54,11 @@ class OkHttpTransport(connectTimeoutSec: Long = 5, readTimeoutSec: Long = 60) : 
         // and a GET on an MCP path usually returns the web app's HTML page
         .followRedirects(false)
         .followSslRedirects(false)
+        .let(configure)
         .build()
+
+    /** Drop open connections, so the next request does a fresh TLS handshake (certificate changed). */
+    fun reset() { http.connectionPool.evictAll() }
 
     override suspend fun request(method: String, url: String, headers: Map<String, String>, body: String?, contentType: String?): HttpResponse =
         withContext(Dispatchers.IO) {

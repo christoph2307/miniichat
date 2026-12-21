@@ -174,6 +174,7 @@ fun AppRoot(vm: ChatViewModel) {
     val pendingBundle by vm.pendingBundle.collectAsState()
     val mcpServers by vm.mcpServers.collectAsState()
     val syncing by vm.syncing.collectAsState()
+    val clientCert by vm.connections.clientCert.collectAsState()
     val toolApproval by vm.toolApproval.collectAsState()
     val browserRequest by vm.browserRequest.collectAsState()
     val appCtx = androidx.compose.ui.platform.LocalContext.current
@@ -694,7 +695,9 @@ fun AppRoot(vm: ChatViewModel) {
                         onSync = { vm.syncNow(it) },
                         onLoadWorkspaces = { id, cb -> vm.loadKaneoWorkspaces(id, cb) }
                     ),
-                    onBack = { screen = Screen.Settings }
+                    onBack = { screen = Screen.Settings },
+                    clientCert = clientCert,
+                    onClientCert = { vm.connections.setClientCert(it) }
                 )
             }
             Screen.Mail -> Tabbed {

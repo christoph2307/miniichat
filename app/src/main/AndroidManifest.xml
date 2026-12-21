@@ -35,7 +35,8 @@
         android:fullBackupContent="@xml/backup_rules"
         android:supportsRtl="true"
         android:theme="@style/Theme.MiniiChat"
-        android:enableOnBackInvokedCallback="true">
+        android:enableOnBackInvokedCallback="true"
+        android:networkSecurityConfig="@xml/network_security_config">
 
         <!-- GPU speech recognition: access to the vendor OpenCL driver (Android 12+ requirement) -->
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
