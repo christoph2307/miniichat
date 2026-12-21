@@ -24,6 +24,8 @@ import java.util.concurrent.TimeUnit
  */
 class OkHttpTransport(
     connectTimeoutSec: Long = 5, readTimeoutSec: Long = 60,
+    /** Company-login session for a URL as a Cookie header value, or null ([GatewayLogin]). */
+    private val gatewayCookies: (String) -> String? = { null },
     /** Extra setup, e.g. the company's client certificate ([ClientCert]). */
     configure: (OkHttpClient.Builder) -> OkHttpClient.Builder = { it }
 ) : McpHttp {
@@ -63,20 +65,26 @@ class OkHttpTransport(
     override suspend fun request(method: String, url: String, headers: Map<String, String>, body: String?, contentType: String?): HttpResponse =
         withContext(Dispatchers.IO) {
             var current = url.toHttpUrl()
-            val firstHost = current.host
             val hops = mutableListOf<String>()
             repeat(MAX_REDIRECTS + 1) {
                 val b = Request.Builder().url(current).header("User-Agent", "MiniiChat")
-                // credentials only go to the host they were entered for
-                headers.forEach { (k, v) -> if (current.host == firstHost || !k.equals("Authorization", true)) b.header(k, v) }
+                // redirects never leave the host (see below), so credentials stay where they belong
+                headers.forEach { (k, v) -> b.header(k, v) }
+                gatewayCookies(current.toString())?.let { b.header("Cookie", it) }
                 val rb = body?.toRequestBody((contentType ?: "application/json").toMediaType())
                 b.method(method, if (method == "GET" || method == "HEAD") null else (rb ?: "".toRequestBody(null)))
                 val next = http.newCall(b.build()).execute().use { r ->
                     val loc = r.header("Location")
-                    if (r.code in REDIRECTS && loc != null) current.resolve(loc)
+                    if (r.code in REDIRECTS && loc != null) current.resolve(loc)?.also { to ->
+                        // a login page, not a moved address: sending the request on would post it to the
+                        // login server, which answers 404
+                        if (GatewayLogin.isLoginRedirect(current.host, to.host, to.encodedPath))
+                            throw McpGatewayLogin(current.toString(), to.host)
+                    }
                     else {
                         val type = r.header("Content-Type").orEmpty()
                         val text = if (type.contains("text/event-stream")) readSse(r) else r.body?.string().orEmpty()
+                        if (r.code == 401 && GatewayLogin.isRejection(text)) throw McpGatewayLogin(current.toString(), current.host)
                         val h = r.headers.toMultimap().toMutableMap()
                         if (hops.isNotEmpty()) h[McpClient.FINAL_URL_HEADER] = listOf(current.toString())
                         // which machine answered: tells a wrong route (no VPN for this app, public DNS) apart

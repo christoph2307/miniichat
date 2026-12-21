@@ -31,7 +31,14 @@ interface McpHttp {
 }
 
 /** The server answered 401: sign in (OAuth) or check the token. */
-class McpAuthRequired(val wwwAuthenticate: String?, message: String = "Sign-in required") : Exception(message)
+open class McpAuthRequired(val wwwAuthenticate: String?, message: String = "Sign-in required") : Exception(message)
+
+/**
+ * A company login (Authentik or similar) in front of the server stopped the request: the server itself
+ * never saw it, so neither its API key nor its OAuth token helps. Needs a login session ([GatewayLogin]).
+ */
+class McpGatewayLogin(val url: String, val loginHost: String) :
+    McpAuthRequired(null, "The company login ($loginHost) stopped the request to $url")
 
 /** The host could not be reached (no company Wi-Fi, VPN off, server down). */
 class McpUnreachable(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -212,8 +219,8 @@ class McpClient(
             val hint = if (resp.code == 404) when {
                 body.contains("not_found") || body.contains("Not found. MCP") ->
                     " Outline answered itself: MCP is probably switched off for the workspace (Outline settings → AI / MCP)."
-                else -> " Kaneo and Outline do not answer 404 on their MCP path, so another machine answered: " +
-                    "check that this app is routed through the VPN (per-app / split-tunnel VPN) and that the IP above is the internal one."
+                else -> " Check the address and path. If they are right, something in front of the server answered " +
+                    "(reverse proxy, VPN gateway)."
             } else ""
             return "HTTP ${resp.code} from $target" + (if (who.isNotEmpty()) " ($who)" else "") + ": $said.$hint"
         }

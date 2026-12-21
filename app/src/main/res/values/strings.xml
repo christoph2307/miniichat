@@ -688,6 +688,8 @@
     <string name="mail_ignored">%1$d mails hidden</string>
     <string name="project_tab_mails">Mails (%1$d)</string>
     <string name="project_emails_imported">Imported emails</string>
+    <string name="gateway_login_title">Company login</string>
+    <string name="gateway_login_needed">company login needed. Open Settings → Tools and sync and tap Test to log in.</string>
     <string name="client_cert_title">Client certificate</string>
     <string name="client_cert_hint">If your company servers ask for a device certificate (the browser asks you to pick one), choose it here: the app then shows it to every connection.</string>
     <string name="client_cert_none">None</string>

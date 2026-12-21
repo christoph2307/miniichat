@@ -594,6 +594,8 @@
     <string name="mail_ignored">%1$d Mails ausgeblendet</string>
     <string name="project_tab_mails">Mails (%1$d)</string>
     <string name="project_emails_imported">Importierte E-Mails</string>
+    <string name="gateway_login_title">Firmen-Login</string>
+    <string name="gateway_login_needed">Firmen-Login nötig. Öffne die Verbindung in den Einstellungen und tippe auf „Testen“, um dich anzumelden.</string>
     <string name="client_cert_title">Client-Zertifikat</string>
     <string name="client_cert_hint">Wenn die Firmenserver ein Gerätezertifikat verlangen (der Browser fragt nach einem), wähle es hier: Die App zeigt es dann bei jeder Verbindung vor.</string>
     <string name="client_cert_none">Keins</string>

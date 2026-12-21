@@ -27,8 +27,8 @@ thin wrappers over its REST API. *Test* checks address and key (Kaneo lists the 
 
 **"No answer to initialize"**: the server replied, but not with an MCP answer. The message now says what came
 back: *a web page* (with its title, and the address it was redirected to) means the request did not reach the
-MCP endpoint: a wrong address or path, or a sign-in page / proxy in front of the server. Redirects (for example
-http → https) are followed with the request intact, so only real detours end on a web page. For Kaneo, enter the
+MCP endpoint: a wrong address or path, or a sign-in page / proxy in front of the server. Redirects on the same
+host (for example http → https) are followed with the request intact. For Kaneo, enter the
 address of its API (`KANEO_API_URL`; the app adds `/api/mcp`), which on some installs differs from the web address;
 *an empty body* usually means a server that only speaks the older SSE transport, or a wrong path. Answers that
 stream (SSE) are read until the reply arrives, so servers that keep the stream open no longer hang.
@@ -45,6 +45,13 @@ Company servers are often only reachable on the company Wi-Fi or VPN, so **nothi
 
 ## Company network: certificates and errors
 
+- **Company login (Authentik) in front of the servers.** Authentik redirects every request without its session
+  cookie to the login page, before Kaneo or Outline sees it, so an API key alone does not help. When *Test*,
+  *Sign in* or choosing a Kaneo workspace meets that login, the app opens it in a window; after the login it
+  continues by itself. Only the `authentik_proxy_…` cookie is sent along, and only to the server it belongs to. When
+  the session expires, tap *Test* again. Passkeys may not work in this window. Without a login in the app: let
+  `^/api/` and `^/\.well-known/` (Kaneo), `^/mcp`, `^/api/`, `^/oauth/` and `^/\.well-known/` (Outline) through in the
+  Authentik proxy provider (*Unauthenticated Paths*); both services still check their own key or token there.
 - **Client certificate.** If the company servers ask for a device certificate (the browser asks you to pick one),
   choose it once under *Connections → Client certificate*. Every MCP and API connection then presents it, also the
   token exchange after the browser sign-in. Certificate authorities installed on the phone are trusted, as in Chrome.
@@ -52,8 +59,7 @@ Company servers are often only reachable on the company Wi-Fi or VPN, so **nothi
   first. Over HTTP/2, one connection was shared by every host with the same IP address and wildcard certificate; a
   proxy that routes by TLS SNI then sent Kaneo requests to Outline or the other way round, and the answer was a 404.
 - **Errors name who answered.** An HTTP error shows the URL, the IP address and `Server` header that answered, and
-  the start of the reply. Kaneo and Outline never answer 404 on their MCP path or for a wrong API key (that is 401),
-  so a 404 means another machine answered: often the app is not routed through the VPN (per-app or split-tunnel VPN).
+  the start of the reply. A redirect to another host is reported as a login page and not followed.
   Outline's own 404 (`not_found`) means MCP is switched off for the workspace.
 
 ## Kaneo sync: Kaneo is the source of truth

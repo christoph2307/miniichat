@@ -99,6 +99,7 @@ object McpOAuth {
             put("application_type", "native")
         }.toString()
         val r = try { http.request("POST", endpoint, mapOf("Accept" to "application/json"), body, "application/json") }
+            catch (e: McpAuthRequired) { throw e }
             catch (e: Exception) { throw McpUnreachable(e.message ?: "unreachable", e) }
         if (!r.ok) throw McpProtocolError("Registration failed: HTTP ${r.code} ${r.body.take(200)}")
         val o = McpJson.parseToJsonElement(r.body) as JsonObject
@@ -153,6 +154,7 @@ object McpOAuth {
     private suspend fun tokenRequest(http: McpHttp, endpoint: String, form: List<Pair<String, String>>, now: Long): Tokens {
         val body = form.joinToString("&") { (k, v) -> "$k=${enc(v)}" }
         val r = try { http.request("POST", endpoint, mapOf("Accept" to "application/json"), body, "application/x-www-form-urlencoded") }
+            catch (e: McpAuthRequired) { throw e }
             catch (e: Exception) { throw McpUnreachable(e.message ?: "unreachable", e) }
         if (!r.ok) throw McpAuthRequired(null, "Sign-in failed: HTTP ${r.code} ${r.body.take(200)}")
         val o = McpJson.parseToJsonElement(r.body) as JsonObject
@@ -164,5 +166,5 @@ object McpOAuth {
     private suspend fun getJson(http: McpHttp, url: String): JsonObject? = runCatching {
         val r = http.request("GET", url, mapOf("Accept" to "application/json"))
         if (r.ok) McpJson.parseToJsonElement(r.body) as? JsonObject else null
-    }.getOrNull()
+    }.getOrElse { if (it is McpGatewayLogin) throw it else null }
 }

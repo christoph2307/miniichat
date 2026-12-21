@@ -29,7 +29,12 @@ import kotlinx.serialization.json.put
 class Connections(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val ser = ListSerializer(McpServerConfig.serializer())
-    private val transport = OkHttpTransport(configure = { ClientCert.apply(it, context) })
+    private val transport = OkHttpTransport(
+        gatewayCookies = { url ->
+            runCatching { GatewayLogin.sessionCookies(android.webkit.CookieManager.getInstance().getCookie(url)) }.getOrNull()
+        },
+        configure = { ClientCert.apply(it, context) }
+    )
     val http: McpHttp = transport
 
     /** The company's client certificate (alias in the Android certificate store), or null for none. */
@@ -113,7 +118,7 @@ class Connections(private val context: Context) {
             http.request("POST", s.url, mapOf("Accept" to "application/json, text/event-stream"),
                 """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"${McpClient.PROTOCOL_VERSION}","capabilities":{},"clientInfo":{"name":"MiniiChat","version":"1"}}}""",
                 "application/json").header("WWW-Authenticate")
-        }.getOrNull()
+        }.getOrElse { if (it is McpGatewayLogin) throw it else null }
         val p = try { McpOAuth.begin(http, s.url, www, s.oauthClientId) }
             catch (e: McpProtocolError) { if (s.oauthClientId.isNotBlank()) McpOAuth.begin(http, s.url, www, null) else throw e }
         pending = id to p

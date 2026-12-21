@@ -470,23 +470,41 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The company login (Authentik) must be passed first: shown as a WebView, then [retry] runs. */
+    data class GatewayLoginRequest(val url: String, val retry: () -> Unit)
+    private val _gatewayLogin = MutableStateFlow<GatewayLoginRequest?>(null)
+    val gatewayLogin: StateFlow<GatewayLoginRequest?> = _gatewayLogin.asStateFlow()
+
+    fun finishGatewayLogin(ok: Boolean) {
+        val r = _gatewayLogin.value ?: return
+        _gatewayLogin.value = null
+        if (ok) r.retry()
+    }
+
+    /** Show the error, or open the company login when that is what is missing (once, not in a loop). */
+    private fun connectionFailed(id: String, e: Throwable, afterLogin: Boolean, retry: () -> Unit) {
+        val url = connections.server(id)?.url
+        if (e is com.miniichat.mcp.McpGatewayLogin && !afterLogin && url != null) _gatewayLogin.value = GatewayLoginRequest(url, retry)
+        else showToast(describeMcpError(connections.server(id)?.name, e))
+    }
+
     fun saveServer(s: com.miniichat.mcp.McpServerConfig) { viewModelScope.launch { connections.save(s) } }
     fun deleteServer(id: String) { viewModelScope.launch { connections.delete(id) } }
 
-    fun testServer(id: String) {
+    fun testServer(id: String, afterLogin: Boolean = false) {
         viewModelScope.launch {
             val r = connections.test(id)
             val srv = connections.server(id)
-            showToast(r.fold({ t -> if (srv?.useApi == true) "✓ ${srv.name}: ${srv.lastStatus}" else "✓ ${srv?.name}: ${t.size} tools" },
-                { e -> describeMcpError(srv?.name, e) }))
+            r.onSuccess { t -> showToast(if (srv?.useApi == true) "✓ ${srv.name}: ${srv.lastStatus}" else "✓ ${srv?.name}: ${t.size} tools") }
+                .onFailure { e -> connectionFailed(id, e, afterLogin) { testServer(id, true) } }
         }
     }
 
-    fun signInServer(id: String) {
+    fun signInServer(id: String, afterLogin: Boolean = false) {
         viewModelScope.launch {
             runCatching { connections.beginSignIn(id) }
                 .onSuccess { _browserRequest.value = it }
-                .onFailure { showToast(describeMcpError(connections.server(id)?.name, it)) }
+                .onFailure { connectionFailed(id, it, afterLogin) { signInServer(id, true) } }
         }
     }
 
@@ -499,11 +517,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun loadKaneoWorkspaces(id: String, onResult: (List<Pair<String, String>>) -> Unit) {
+    fun loadKaneoWorkspaces(id: String, afterLogin: Boolean = false, onResult: (List<Pair<String, String>>) -> Unit) {
         viewModelScope.launch {
             runCatching { connections.kaneoWorkspaces(id) }
                 .onSuccess(onResult)
-                .onFailure { showToast(describeMcpError(connections.server(id)?.name, it)) }
+                .onFailure { connectionFailed(id, it, afterLogin) { loadKaneoWorkspaces(id, true, onResult) } }
         }
     }
 
@@ -640,6 +658,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val who = name?.let { "$it: " } ?: ""
         return who + when (e) {
             is com.miniichat.mcp.McpUnreachable -> app.getString(R.string.mcp_unreachable)
+            is com.miniichat.mcp.McpGatewayLogin -> app.getString(R.string.gateway_login_needed)
             is com.miniichat.mcp.McpAuthRequired -> app.getString(R.string.mcp_sign_in_needed) + " (" + (e.message ?: "") + ")"
             else -> e.message ?: e.javaClass.simpleName
         }

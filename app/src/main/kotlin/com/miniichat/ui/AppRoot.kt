@@ -185,6 +185,8 @@ fun AppRoot(vm: ChatViewModel) {
                 .onFailure { vm.showToast(it.message ?: "No browser") }
         }
     }
+    val gatewayLogin by vm.gatewayLogin.collectAsState()
+    gatewayLogin?.let { r -> GatewayLoginDialog(r.url, clientCert) { ok -> vm.finishGatewayLogin(ok) } }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Connections) { screen = Screen.Settings }
     var mailAccountsReturn by rememberSaveable { mutableStateOf(Screen.Settings) }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.MailAccounts) { screen = mailAccountsReturn }
@@ -693,7 +695,7 @@ fun AppRoot(vm: ChatViewModel) {
                         onTest = { vm.testServer(it) },
                         onSignIn = { vm.signInServer(it) },
                         onSync = { vm.syncNow(it) },
-                        onLoadWorkspaces = { id, cb -> vm.loadKaneoWorkspaces(id, cb) }
+                        onLoadWorkspaces = { id, cb -> vm.loadKaneoWorkspaces(id, onResult = cb) }
                     ),
                     onBack = { screen = Screen.Settings },
                     clientCert = clientCert,
