@@ -620,7 +620,7 @@
     <string name="kaneo_sync_from_kaneo">From Kaneo · %1$d</string>
     <string name="kaneo_sync_from_kaneo_hint">Taken over on the phone when you apply.</string>
     <string name="kaneo_sync_from_phone">From this phone · %1$d</string>
-    <string name="kaneo_sync_from_phone_hint">Tick what should be created, changed or deleted in Kaneo. Not ticked: stays on the phone for the next sync. Discard: take Kaneo's version.</string>
+    <string name="kaneo_sync_from_phone_hint">Tick what should be created, changed or deleted in Kaneo. Not ticked: stays on the phone for the next sync. Discard: take Kaneo\'s version.</string>
     <string name="kaneo_sync_select_all">Select all</string>
     <string name="kaneo_sync_select_none">Select none</string>
     <string name="kaneo_sync_summary">%1$d from Kaneo · %2$d to Kaneo · %3$d discarded · %4$d later</string>
@@ -643,7 +643,7 @@
     <string name="kaneo_status_done">done</string>
     <string name="kaneo_status_open">open</string>
     <string name="kaneo_overrides_phone">Replaces your change on the phone</string>
-    <string name="kaneo_discarded">Discarded: Kaneo's version is kept</string>
+    <string name="kaneo_discarded">Discarded: Kaneo\'s version is kept</string>
     <string name="kaneo_keep">Keep</string>
     <string name="kaneo_discard">Discard</string>
     <string name="connections_kaneo_truth">Kaneo is the source of truth for tasks. It is synced only by hand: changes made in Kaneo are taken over, and your phone changes are sent only after you review and tick them.</string>
