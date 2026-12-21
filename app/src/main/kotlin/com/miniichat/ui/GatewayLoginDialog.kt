@@ -3,8 +3,16 @@ package com.miniichat.ui
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.security.KeyChain
+import android.net.http.SslError
+import android.view.ViewGroup
 import android.webkit.ClientCertRequest
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.SslErrorHandler
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.background
@@ -15,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +42,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.miniichat.R
 import com.miniichat.mcp.GatewayLogin
+import com.miniichat.util.AppLog
 
 /**
  * The company login (Authentik) in front of a server. Opens the server's own address; the login page
@@ -44,6 +54,14 @@ fun GatewayLoginDialog(url: String, clientCert: String?, onDone: (Boolean) -> Un
     val target = remember(url) { Uri.parse(url).host.orEmpty() }
     var host by remember(url) { mutableStateOf(target) }
     var finished by remember(url) { mutableStateOf(false) }
+    var progress by remember(url) { mutableStateOf(0) }
+    var problem by remember(url) { mutableStateOf<String?>(null) }
+    /** Shown in the window and kept in the error log. Without the query: it can hold login codes. */
+    fun report(what: String, at: Uri?) {
+        val line = what + (at?.let { " — ${it.host.orEmpty()}${it.path.orEmpty()}" } ?: "")
+        problem = line
+        AppLog.e("company login: $line (WebView ${WebView.getCurrentWebViewPackage()?.versionName})")
+    }
     fun finish(ok: Boolean) { if (!finished) { finished = true; onDone(ok) } }
 
     Dialog(onDismissRequest = { finish(false) },
@@ -58,15 +76,45 @@ fun GatewayLoginDialog(url: String, clientCert: String?, onDone: (Boolean) -> Un
                 }
                 TextButton(onClick = { finish(false) }) { Text(stringResource(R.string.cancel)) }
             }
+            if (progress in 0..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+            problem?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 4,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
             AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { ctx ->
                 WebView(ctx).apply {
+                    // without this the WebView counts as "wrap content": it lays pages out with zero height,
+                    // and a page sized to the screen (Authentik's login) shows nothing but its background
+                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onProgressChanged(view: WebView, newProgress: Int) { progress = newProgress }
+                        override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                            if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR)
+                                report(m.message().substringBefore('?').take(300), Uri.parse(m.sourceId().orEmpty()))
+                            return true
+                        }
+                    }
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView, u: String?, favicon: android.graphics.Bitmap?) {
+                            problem = null
                             host = Uri.parse(u.orEmpty()).host.orEmpty()
+                        }
+
+                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) =
+                            report("${error.description} (${error.errorCode})", request.url)
+
+                        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                            // the server's own page may well answer 401/404 to a browser: only the login's files matter
+                            if (!request.url.host.equals(target, ignoreCase = true)) report("HTTP ${response.statusCode}", request.url)
+                        }
+
+                        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                            handler.cancel()
+                            report("Certificate not trusted (${error.primaryError})", Uri.parse(error.url))
                         }
 
                         override fun onPageFinished(view: WebView, u: String?) {
