@@ -1,0 +1,44 @@
+name: TEMP ARM speed test
+on:
+  push:
+    paths: ['.github/workflows/tmp-arm-bench.yml']
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build variants
+        run: |
+          lscpu | grep -E "Model name|^CPU\(s\)|Flags" 
+          sudo apt-get install -y -q espeak-ng sox > /dev/null
+          git clone -q --depth 1 -b v1.9.5 https://github.com/ggml-org/whisper.cpp w
+          cp -r w wp
+          cmake -DGGML_CPU_C=$PWD/wp/ggml/src/ggml-cpu/ggml-cpu.c -P app/src/main/cpp/patch-ggml-barrier.cmake
+          b() { cmake -S $2 -B $1 -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF -DGGML_CPU_ARM_ARCH=$3 $4 > $1.log 2>&1 && cmake --build $1 -j4 --target whisper-cli whisper-quantize >> $1.log 2>&1 && echo "built $1" || { echo "FAILED $1"; tail -20 $1.log; }; }
+          b orig w armv8.2-a+dotprod+fp16
+          b now wp armv8.2-a+dotprod+fp16
+          b i8mm wp armv8.2-a+dotprod+fp16+i8mm
+          b kleidi wp armv8.2-a+dotprod+fp16+i8mm -DGGML_CPU_KLEIDIAI=ON
+      - name: Models and audio
+        run: |
+          R=https://github.com/christoph2307/miniichat/releases/download/whisper-models
+          curl -sL -o q5_0.bin $R/ggml-large-v3-turbo-german-q5_0.bin &
+          curl -sL -o q8_0.bin $R/ggml-large-v3-turbo-german-q8_0.bin &
+          curl -sL -o f16.bin https://huggingface.co/cstr/whisper-large-v3-turbo-german-ggml/resolve/main/ggml-model.bin &
+          wait
+          ./now/bin/whisper-quantize f16.bin q4_0.bin q4_0 | tail -3
+          ls -la *.bin
+          cat > t.txt <<'T'
+          Heute Vormittag war ich auf der Baustelle in der Lindenstraße und habe mit dem Bauleiter gesprochen. Die Lieferung der Fenster verspätet sich um zwei Wochen, deshalb müssen wir den Innenputz verschieben. Der Druck in der Heizungsanlage liegt bei eins Komma acht Bar, das ist in Ordnung. Bitte schick mir bis Freitag das Angebot für die Dämmung, ungefähr vierhundert Quadratmeter. Außerdem brauchen wir einen Termin mit dem Elektriker, am besten nächsten Dienstag um halb zehn. Die Kosten für den Estrich sind höher als geplant, nämlich zwölftausend fünfhundert Euro. Ich schlage vor, dass wir das mit dem Kunden am Telefon klären und danach den Zeitplan anpassen.
+          T
+          espeak-ng -v de -s 150 -f t.txt -w a.wav && sox a.wav -r 16000 -c 1 -b 16 de.wav && soxi -D de.wav
+      - name: Measure
+        run: |
+          run() { echo "== $1 $2 beam=$3"; ./$1/bin/whisper-cli -m $2.bin -f de.wav -l de -t 4 -bs $3 -bo $3 -nt > o.txt 2> e.txt; grep -E "encode time|decode time|batchd time|total time|fallbacks" e.txt | sed 's/whisper_print_timings: *//'; md5sum < o.txt; }
+          run now q5_0 5 > /dev/null
+          for r in 1 2; do for m in q5_0 q8_0 q4_0; do for v in now i8mm kleidi; do run $v $m 5; done; done; done
+          run orig q5_0 5; run i8mm q5_0 1; run i8mm q8_0 1
+          for m in q5_0 q8_0 q4_0; do echo "-- $m"; ./i8mm/bin/whisper-cli -m $m.bin -f de.wav -l de -t 4 -bs 5 -nt -np; done
