@@ -647,4 +647,7 @@
     <string name="links_no_pages">Keine Seiten gefunden.</string>
     <string name="links_show_pages">Seiten anzeigen</string>
     <string name="links_hide_pages">Seiten ausblenden</string>
+    <string name="speech_background">Hintergrund und Standby</string>
+    <string name="speech_background_hint">Lange Aufnahmen werden auch bei ausgeschaltetem Bildschirm transkribiert. Manche Handys halten Apps im Standby trotzdem an, um Akku zu sparen. Erlaube MiniiChat, weiterzuarbeiten:</string>
+    <string name="speech_background_allow">Im Standby erlauben</string>
 </resources>

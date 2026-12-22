@@ -271,4 +271,7 @@
     <string name="links_no_pages">未找到页面。</string>
     <string name="links_show_pages">显示页面</string>
     <string name="links_hide_pages">隐藏页面</string>
+    <string name="speech_background">后台与待机</string>
+    <string name="speech_background_hint">屏幕关闭时也会继续转写长录音。部分手机仍会在待机时暂停应用以省电。请允许 MiniiChat 继续运行：</string>
+    <string name="speech_background_allow">允许待机时运行</string>
 </resources>

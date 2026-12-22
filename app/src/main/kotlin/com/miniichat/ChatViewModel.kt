@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -126,7 +127,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** In-memory overlay for the message currently being streamed.
      *  Avoids a DataStore write on every token while keeping the UI live. */
     private val _streamingOverlay = MutableStateFlow<Pair<String, String>?>(null)
-    val streamingOverlay: StateFlow<Pair<String, String>?> = _streamingOverlay.asStateFlow()
+    /**
+     * The answer being written, for the screen. The whole text is formatted again for every update, so
+     * they come at most ~12 times a second, less often for long answers; the last one always arrives.
+     */
+    val streamingOverlay: StateFlow<Pair<String, String>?> = _streamingOverlay
+        .transform { v -> emit(v); if (v != null) kotlinx.coroutines.delay(80 + v.second.length / 200L) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _activeId = MutableStateFlow<String?>(null)
     val activeId: StateFlow<String?> = _activeId.asStateFlow()
@@ -186,14 +193,39 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun setDraftText(text: String) = updateDraft { it.copy(text = text) }
     fun setDraftAttachments(list: List<Attachment>) = updateDraft { it.copy(attachments = list) }
 
-    /** Send the current draft and clear it. */
+    init {
+        // a recording that ended by itself (microphone error, app killed): attach what there is
+        DictaphoneRecorder.recover(app)
+        viewModelScope.launch {
+            DictaphoneRecorder.interrupted.collect { if (it != null) attachInterruptedRecording() }
+        }
+    }
+
+    private suspend fun attachInterruptedRecording() {
+        val s = settingsRepo.settings.first()   // at app start [settings] still holds the defaults
+        val r = DictaphoneRecorder.claimInterrupted(getApplication()) ?: return
+        r.recording?.let { rec ->
+            val key = draftKey()
+            val att = recordingToAttachment(rec)
+            updateDraft(key) { it.copy(attachments = it.attachments + att) }
+            com.miniichat.data.DraftRepository.flush()
+            if (s.autoTranscribe && com.miniichat.whisper.TranscriptionManager.hasModel(s.whisperModel))
+                com.miniichat.whisper.TranscriptionManager.enqueueTranscription(att, key)
+        }
+        _error.value = when {
+            r.recording == null -> r.error ?: "Recording failed"
+            r.error != null -> "The recording stopped early: ${r.error}. Everything up to then is attached to this chat."
+            else -> "The app was closed during a recording. Everything up to then is attached to this chat."
+        }
+    }
+
+    /** Send the current draft; it is cleared once the message is stored in the chat (not if sending is refused). */
     fun sendDraft() {
         val key = draftKey()
         val d = com.miniichat.data.DraftRepository.get(key)
         if (d.isEmpty) return
         if (_isStreaming.value) return
-        com.miniichat.data.DraftRepository.remove(key)
-        sendMessage(d.text, d.attachments)
+        sendMessage(d.text, d.attachments, onStored = { com.miniichat.data.DraftRepository.removeSent(key, d) })
     }
 
     /** Persist immediately (called when the app goes to background). */
@@ -243,11 +275,20 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         return files.size to files.sumOf { it.length() }
     }
 
-    /** Deletes recordings not referenced by any saved conversation. */
+    /** Deletes recordings not used by any chat, draft or pending transcription. */
     fun deleteUnusedRecordings() {
         viewModelScope.launch(Dispatchers.IO) {
-            val used = store.snapshot().flatMap { c -> c.messages.flatMap { m -> m.attachments } }
-                .mapNotNull { android.net.Uri.parse(it.uri).path }.toSet()
+            val chats = store.completeSnapshot()
+            if (chats == null) {
+                _error.value = "Some chats can't be read, so it is not certain which recordings are unused. Nothing was deleted."
+                return@launch
+            }
+            // unsent drafts and the transcription queue need their recordings as well
+            val used = (chats.flatMap { c -> c.messages.flatMap { m -> m.attachments } } +
+                com.miniichat.data.DraftRepository.drafts.value.values.flatMap { it.attachments })
+                .mapNotNull { android.net.Uri.parse(it.uri).path }.toSet() +
+                com.miniichat.whisper.TranscriptionManager.filesInUse() +
+                listOfNotNull(DictaphoneRecorder.interrupted.value?.recording?.file?.absolutePath)
             var n = 0
             DictaphoneRecorder.recordingsDir(getApplication()).listFiles()?.forEach { f ->
                 if (f.absolutePath !in used && DictaphoneRecorder.state.value.file != f) {
@@ -425,7 +466,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val loose = store.snapshot().filter { it.projectId == null }
         if (loose.isEmpty()) return
         val inbox = ensureInbox()
-        store.save(store.snapshot().map { if (it.projectId == null) it.copy(projectId = inbox.id) else it })
+        store.updateAll { if (it.projectId == null) it.copy(projectId = inbox.id) else it }
         projectStore.appendLog(inbox.id, listOf("${loose.size} chats without a project moved here"))
     }
 
@@ -1225,6 +1266,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 store.upsert(conv.copy(messages = conv.messages.subList(0, idx), updatedAt = System.currentTimeMillis()))
                 _toast.value = "Answer discarded"
             } else {
+                if (sendTarget() == null) return@launch   // the old answer stays
                 undoChangesOfRemoved(conv, conv.messages.subList(0, userIdx))
                 store.upsert(conv.copy(messages = conv.messages.subList(0, userIdx), updatedAt = System.currentTimeMillis()))
                 sendMessage(prompt.content, prompt.attachments, feedback, previous = prompt)
@@ -1243,7 +1285,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** "Send again": explicitly re-send the unanswered prompt. */
     fun resendLastPrompt() {
-        if (_isStreaming.value) return
+        if (_isStreaming.value || sendTarget() == null) return
         viewModelScope.launch {
             val (conv, prompt) = trailingPrompt() ?: return@launch
             store.upsert(conv.copy(messages = conv.messages.takeWhile { it.id != prompt.id }, updatedAt = System.currentTimeMillis()))
@@ -1668,19 +1710,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         text.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() && !com.miniichat.dictation.TranscriptPreprocessor.RECORDING_LABEL.matches(it) }
             .orEmpty()
 
-    fun sendMessage(
-        text: String,
-        attachments: List<com.miniichat.data.Attachment> = emptyList(),
-        /** Transient instruction for this request only (e.g. reviewer feedback after a rejection). */
-        extraInstruction: String? = null,
-        /** The message this one re-sends (keeps its cached "organised notes"). */
-        previous: Message? = null
-    ) {
-        // Reject re-entrant sends while a stream is in flight (debounce double-tap)
-        if (_isStreaming.value || streamingJob?.isActive == true) return
-        val trimmed = text.trim()
-        if (trimmed.isEmpty() && attachments.isEmpty()) return
-
+    /** Provider and model for the next message; null (with the reason in [error]) if it can't be sent. */
+    private fun sendTarget(): Pair<ProviderConfig, String>? {
         val current = settings.value
         val assistant = activeAssistant()
 
@@ -1690,14 +1721,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             ?: activeProvider()
         if (provider == null) {
             _error.value = "No provider configured."
-            return
+            return null
         }
 
         val model = assistant?.preferredModel?.takeIf { it.isNotBlank() }
             ?: current.activeModel
         if (model.isBlank()) {
             _error.value = "No model selected."
-            return
+            return null
         }
         val isLocal = com.miniichat.llm.LocalLlm.isLocalProvider(provider)
 
@@ -1708,8 +1739,32 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             && !provider.baseUrl.startsWith("http://192.168.")
         ) {
             _error.value = "API key is empty for ${provider.name}."
-            return
+            return null
         }
+        return provider to model
+    }
+
+    fun sendMessage(
+        text: String,
+        attachments: List<com.miniichat.data.Attachment> = emptyList(),
+        /** Transient instruction for this request only (e.g. reviewer feedback after a rejection). */
+        extraInstruction: String? = null,
+        /** The message this one re-sends (keeps its cached "organised notes"). */
+        previous: Message? = null,
+        /** Called when the message is saved in the chat. */
+        onStored: () -> Unit = {}
+    ) {
+        // Reject re-entrant sends while a stream is in flight (debounce double-tap)
+        if (_isStreaming.value || streamingJob?.isActive == true) return
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() && attachments.isEmpty()) return
+
+        val current = settings.value
+        val assistant = activeAssistant()
+        val (provider, model) = sendTarget() ?: return
+        val isLocal = com.miniichat.llm.LocalLlm.isLocalProvider(provider)
+        // from here on the message is accepted; set at once, so a double tap can't send it twice
+        _isStreaming.value = true
 
         // Temperature: assistant override, else the global value only if "Send temperature" is on,
         // and never for models that don't accept it.
@@ -1778,8 +1833,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             store.upsert(updated)
+            onStored()
 
-            _isStreaming.value = true
             val builder = StringBuilder()
             var finished = false
 
@@ -1986,12 +2041,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      * @param contentOverride text to send instead of [Message.content] (cleaned / organised)
      * @param transcriptFilter clean-up applied to transcripts of attached recordings
      */
-    private fun buildUserMessage(
+    private suspend fun buildUserMessage(
         msg: Message,
         sendAudio: Boolean,
         contentOverride: String? = null,
         transcriptFilter: (String) -> String = { it }
-    ): ChatMessage {
+    ): ChatMessage = withContext(Dispatchers.IO) { // reads and encodes photos and recordings
         val resolver = getApplication<Application>().contentResolver
         val parts = mutableListOf<com.miniichat.api.ChatPart>()
         val notes = mutableListOf<String>()
@@ -2044,21 +2099,20 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val text = listOf(content, notes.joinToString("\n\n"))
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
-        if (parts.isEmpty()) return ChatMessage(msg.role, text)
+        if (parts.isEmpty()) return@withContext ChatMessage(msg.role, text)
         val all = mutableListOf<com.miniichat.api.ChatPart>()
         if (text.isNotBlank()) all.add(com.miniichat.api.ChatPart(type = "text", text = text))
         all.addAll(parts)
-        return ChatMessage(msg.role, text, all)
+        ChatMessage(msg.role, text, all)
     }
 
-    private suspend fun appendAssistant(convId: String, msgId: String, content: String) {
-        val list = store.snapshot()
-        val conv = list.firstOrNull { it.id == convId } ?: return
-        val newMsgs = conv.messages.map { if (it.id == msgId) it.copy(content = content) else it }
-        store.upsert(conv.copy(messages = newMsgs, updatedAt = System.currentTimeMillis()))
+    private suspend fun appendAssistant(convId: String, msgId: String, content: String) = store.update(convId) { conv ->
+        conv.copy(messages = conv.messages.map { if (it.id == msgId) it.copy(content = content) else it },
+            updatedAt = System.currentTimeMillis())
     }
 
     fun regenerate() {
+        if (_isStreaming.value || sendTarget() == null) return
         viewModelScope.launch {
             val convId = _activeId.value ?: return@launch
             val conv = store.snapshot().firstOrNull { it.id == convId } ?: return@launch
@@ -2076,6 +2130,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Branch from a specific user message — drops everything after it and re-sends. */
     fun regenerateFrom(messageId: String) {
+        if (_isStreaming.value || sendTarget() == null) return
         viewModelScope.launch {
             val convId = _activeId.value ?: return@launch
             val conv = store.snapshot().firstOrNull { it.id == convId } ?: return@launch

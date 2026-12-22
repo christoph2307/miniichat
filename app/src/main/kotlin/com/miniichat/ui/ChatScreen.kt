@@ -352,7 +352,7 @@ fun ChatScreen(
             attachments = draft.attachments,
             onAttachmentsChange = onDraftAttachmentsChange,
             onSend = {
-                input = ""
+                // the field empties itself when the draft is gone; it stays if sending is refused
                 onSendDraft()
             },
             onStop = onStop,

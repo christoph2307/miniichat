@@ -25,6 +25,8 @@ object LlamaLib {
     external fun nativeApplyTemplate(handle: Long, roles: Array<ByteArray>, contents: Array<ByteArray>): ByteArray?
     external fun nativeCountTokens(handle: Long, text: ByteArray): Int
     external fun nativeAbort()
+    /** Clear an earlier [nativeAbort]; call it when a request starts, before checking for cancellation. */
+    external fun nativeResetAbort()
     /** 0 = done, 1 = context full, 2 = aborted, < 0 = error */
     external fun nativeGenerate(handle: Long, prompt: ByteArray, maxTokens: Int, temperature: Float, topP: Float,
                                 seed: Int, listener: TokenListener): Int

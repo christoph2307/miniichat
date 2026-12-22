@@ -1,5 +1,7 @@
 package com.miniichat.mcp
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
 /**
  * Company login in front of the servers (Authentik proxy provider / forward auth). The browser gets
  * through with a session cookie; the app gets one by letting the user log in once in a WebView
@@ -32,7 +34,8 @@ object GatewayLogin {
 
     /** Both hosts under the same domain (wiki.firma.de, outline.firma.de): the API key may follow a move. */
     fun sameDomain(a: String, b: String): Boolean {
-        fun domain(h: String) = h.lowercase().split('.').takeLast(2).joinToString(".")
-        return a.equals(b, true) || (a.contains('.') && domain(a) == domain(b) && a.last().isLetter())
+        // public suffix list: under co.uk or duckdns.org the next label is what belongs to one owner
+        fun domain(h: String) = "https://$h/".toHttpUrlOrNull()?.topPrivateDomain()
+        return a.equals(b, true) || domain(a).let { it != null && it == domain(b) }
     }
 }

@@ -1,7 +1,9 @@
 package com.miniichat.mcp
 
+import com.miniichat.util.abortOnCancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ConnectionPool
@@ -76,7 +78,9 @@ class OkHttpTransport(
                 gatewayCookies(current.toString())?.let { b.header("Cookie", it) }
                 val rb = body?.toRequestBody((contentType ?: "application/json").toMediaType())
                 b.method(method, if (method == "GET" || method == "HEAD") null else (rb ?: "".toRequestBody(null)))
-                val next = http.newCall(b.build()).execute().use { r ->
+                val call = http.newCall(b.build())
+                // answer, or the address to go on to
+                val next: Any = abortOnCancel<Any?>(call::cancel) { call.execute().use { r ->
                     val loc = r.header("Location")
                     if (r.code in REDIRECTS && loc != null) current.resolve(loc)?.also { to ->
                         // a login page, not a moved address: sending the request on would post it to the
@@ -92,11 +96,12 @@ class OkHttpTransport(
                         if (hops.isNotEmpty()) h[McpClient.FINAL_URL_HEADER] = listOf(current.toString())
                         // which machine answered: tells a wrong route (no VPN for this app, public DNS) apart
                         r.header(PEER)?.let { h[McpClient.PEER_HEADER] = listOf(it) }
-                        return@withContext HttpResponse(r.code, h, text)
+                        HttpResponse(r.code, h, text)
                     }
-                } ?: throw java.io.IOException("Bad redirect from $current")
+                } } ?: throw java.io.IOException("Bad redirect from $current")
+                if (next is HttpResponse) return@withContext next
                 hops += current.toString()
-                current = next
+                current = next as HttpUrl
             }
             throw java.io.IOException("Too many redirects: " + hops.joinToString(" → "))
         }

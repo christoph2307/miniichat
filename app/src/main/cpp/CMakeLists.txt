@@ -76,6 +76,9 @@ else()
         GIT_REPOSITORY https://github.com/ggml-org/whisper.cpp.git
         GIT_TAG        ${WHISPER_CPP_TAG}
         GIT_SHALLOW    TRUE
+        # threads must not busy-wait for each other when Android gives us fewer cores
+        PATCH_COMMAND  ${CMAKE_COMMAND} -DGGML_CPU_C=<SOURCE_DIR>/ggml/src/ggml-cpu/ggml-cpu.c
+                       -P ${CMAKE_CURRENT_LIST_DIR}/patch-ggml-barrier.cmake
     )
     FetchContent_MakeAvailable(whisper)
 endif()

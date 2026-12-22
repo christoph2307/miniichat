@@ -85,11 +85,12 @@ class AudioPlayback {
         runCatching {
             p.setDataSource(ctx, Uri.parse(uri))
             p.setOnCompletionListener { stop() }
-            p.prepare()
-            p.start()
+            p.setOnErrorListener { _, _, _ -> stop(); true }
+            p.setOnPreparedListener { if (player === p) p.start() }
             player = p
             playingUri = uri
-        }.onFailure { p.release() }
+            p.prepareAsync()
+        }.onFailure { if (player === p) stop() else p.release() }
     }
 
     fun stop() {
@@ -265,6 +266,12 @@ fun RecorderSheet(
     LaunchedEffect(state.elapsedMs / 100) {
         history.add(state.level)
         while (history.size > 60) history.removeAt(0)
+    }
+
+    // ended without a button press (microphone error): the ViewModel reports it and attaches the file
+    var wasActive by remember { mutableStateOf(false) }
+    LaunchedEffect(state.status) {
+        if (state.status != RecorderStatus.Idle) wasActive = true else if (wasActive) onDismiss()
     }
 
     val latestOnFinished by androidx.compose.runtime.rememberUpdatedState(onFinished)

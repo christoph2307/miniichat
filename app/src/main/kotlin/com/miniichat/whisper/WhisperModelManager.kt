@@ -2,20 +2,25 @@ package com.miniichat.whisper
 
 import android.content.Context
 import android.net.Uri
+import com.miniichat.util.downloadResumable
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class DownloadProgress(val bytes: Long, val total: Long, val error: String? = null) {
@@ -48,7 +53,7 @@ class WhisperModelManager(
     private val _downloads = MutableStateFlow<Map<String, DownloadProgress>>(emptyMap())
     val downloads: StateFlow<Map<String, DownloadProgress>> = _downloads.asStateFlow()
 
-    private val jobs = mutableMapOf<String, Job>()
+    private val jobs = ConcurrentHashMap<String, Job>()
 
     fun fileFor(fileName: String): File = File(dir, fileName)
 
@@ -59,65 +64,38 @@ class WhisperModelManager(
 
     fun download(fileName: String, url: String) {
         if (jobs[fileName]?.isActive == true) return
-        jobs[fileName] = scope.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             val target = fileFor(fileName)
             val part = File(dir, "$fileName.part")
             try {
-                val existing = if (part.exists()) part.length() else 0L
-                val req = Request.Builder().url(url).apply {
-                    if (existing > 0) header("Range", "bytes=$existing-")
-                }.build()
-                http.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw RuntimeException("HTTP ${resp.code}")
-                    val body = resp.body ?: throw RuntimeException("Empty body")
-                    val append = resp.code == 206
-                    val start = if (append) existing else 0L
-                    val total = body.contentLength().let { if (it > 0) it + start else -1L }
-                    var done = start
-                    _downloads.value = _downloads.value + (fileName to DownloadProgress(done, total))
-                    FileOutputStream(part, append).use { out ->
-                        body.byteStream().use { input ->
-                            val buf = ByteArray(256 * 1024)
-                            var lastEmit = 0L
-                            while (isActive) {
-                                val n = input.read(buf)
-                                if (n < 0) break
-                                out.write(buf, 0, n)
-                                done += n
-                                val now = System.currentTimeMillis()
-                                if (now - lastEmit > 250) {
-                                    _downloads.value = _downloads.value + (fileName to DownloadProgress(done, total))
-                                    lastEmit = now
-                                }
-                            }
-                        }
-                    }
-                    if (!isActive) return@launch
-                    if (total > 0 && done < total) throw RuntimeException("Download incomplete")
+                downloadResumable(http, url, part, isActive = { isActive }) { done, total ->
+                    if (isActive) _downloads.update { it + (fileName to DownloadProgress(done, total)) }
                 }
+                ensureActive()
                 if (target.exists()) target.delete()
                 if (!part.renameTo(target)) throw RuntimeException("Could not move model file")
-                _downloads.value = _downloads.value - fileName
+                _downloads.update { it - fileName }
                 refresh()
             } catch (e: Exception) {
                 if (isActive) {
-                    _downloads.value = _downloads.value +
-                        (fileName to DownloadProgress(0, 0, e.message ?: "Download failed"))
+                    _downloads.update { it + (fileName to DownloadProgress(0, 0, e.message ?: "Download failed")) }
                 }
             } finally {
-                jobs.remove(fileName)
+                jobs.remove(fileName, coroutineContext.job)
             }
         }
+        jobs[fileName] = job
+        job.start()
     }
 
     fun cancel(fileName: String) {
         jobs.remove(fileName)?.cancel()
         File(dir, "$fileName.part").delete()
-        _downloads.value = _downloads.value - fileName
+        _downloads.update { it - fileName }
     }
 
     fun clearError(fileName: String) {
-        if (_downloads.value[fileName]?.error != null) _downloads.value = _downloads.value - fileName
+        if (_downloads.value[fileName]?.error != null) _downloads.update { it - fileName }
     }
 
     fun delete(fileName: String) {
@@ -131,9 +109,16 @@ class WhisperModelManager(
         if (!name.endsWith(extension)) name += extension
         if (extension == ".bin" && !name.startsWith("ggml-")) name = "ggml-$name"
         val target = fileFor(name)
-        app.contentResolver.openInputStream(uri).use { input ->
-            requireNotNull(input) { "Cannot open file" }
-            FileOutputStream(target).use { input.copyTo(it, 256 * 1024) }
+        // copy under another name first: a copy that breaks off must not look like (or replace) a model
+        val tmp = File(dir, "$name.import")
+        try {
+            app.contentResolver.openInputStream(uri).use { input ->
+                requireNotNull(input) { "Cannot open file" }
+                FileOutputStream(tmp).use { input.copyTo(it, 256 * 1024) }
+            }
+            if (!tmp.renameTo(target)) throw java.io.IOException("Could not store the model file")
+        } finally {
+            tmp.delete()
         }
         refresh()
         name

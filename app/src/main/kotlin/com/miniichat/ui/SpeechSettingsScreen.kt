@@ -222,6 +222,9 @@ fun SpeechSettingsScreen(
                 }
             }
 
+            // ---------- Background / standby ----------
+            BatteryExemptionCard()
+
             // ---------- Recognition options ----------
             SectionHeader(stringResource(R.string.speech_options))
             SectionCard {
@@ -513,6 +516,31 @@ private fun LanguagePicker(selected: String, onSelect: (String) -> Unit) {
                     onClick = { onSelect(code); open = false }
                 )
             }
+        }
+    }
+}
+
+/** Offers to exclude the app from battery optimisation, so long jobs also survive standby; gone once granted. */
+@android.annotation.SuppressLint("BatteryLife") // user-started jobs that run for many minutes with the screen off
+@Composable
+private fun BatteryExemptionCard() {
+    val ctx = LocalContext.current
+    fun exempt() = ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+    var done by remember { mutableStateOf(exempt()) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { done = exempt() }
+    if (done) return
+    SectionHeader(stringResource(R.string.speech_background))
+    SectionCard {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(stringResource(R.string.speech_background_hint), style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = {
+                runCatching {
+                    ask.launch(android.content.Intent(
+                        android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
+                }.onFailure {
+                    runCatching { ask.launch(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                }
+            }) { Text(stringResource(R.string.speech_background_allow)) }
         }
     }
 }

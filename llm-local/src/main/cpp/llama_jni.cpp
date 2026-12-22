@@ -173,6 +173,10 @@ Java_com_miniichat_llm_LlamaLib_nativeCountTokens(JNIEnv * env, jobject, jlong p
 JNIEXPORT void JNICALL
 Java_com_miniichat_llm_LlamaLib_nativeAbort(JNIEnv *, jobject) { g_abort.store(true); }
 
+/** Called once at the start of a request. Not done in nativeGenerate: an abort just before it must count. */
+JNIEXPORT void JNICALL
+Java_com_miniichat_llm_LlamaLib_nativeResetAbort(JNIEnv *, jobject) { g_abort.store(false); }
+
 /**
  * Generate a reply for an already formatted prompt. Calls listener.onToken(byte[]) for every
  * piece; generation stops when it returns false, at end-of-generation, after max_tokens or on
@@ -184,7 +188,7 @@ Java_com_miniichat_llm_LlamaLib_nativeGenerate(JNIEnv * env, jobject, jlong ptr,
                                                jobject listener) {
     auto * h = reinterpret_cast<Handle *>(ptr);
     if (!h) return -1;
-    g_abort.store(false);
+    if (g_abort.load()) return 2;
 
     jclass cls = env->GetObjectClass(listener);
     jmethodID on_token = env->GetMethodID(cls, "onToken", "([B)Z");

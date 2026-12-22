@@ -190,6 +190,8 @@ object WhisperLib {
     external fun logLine(line: String)
     external fun freeContext(ptr: Long)
     external fun requestAbort()
+    /** Clear an earlier [requestAbort]; call it when a job starts, before checking for cancellation. */
+    external fun resetAbort()
     external fun transcribe(
         ptr: Long,
         samples: FloatArray,
@@ -198,7 +200,8 @@ object WhisperLib {
         translate: Boolean,
         initialPrompt: String?,
         listener: WhisperListener?,
-        audioCtx: Int,
+        /** Shorter encoder window when at most ~18 s of speech are left (much faster) */
+        fastShort: Boolean,
         /** > 1: beam search with this many beams; 1 = greedy */
         beamSize: Int,
         /** Path of a Silero VAD model, or null for no voice activity detection */

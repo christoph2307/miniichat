@@ -4,8 +4,13 @@ import android.content.Context
 import com.miniichat.api.ChatMessage
 import com.miniichat.data.AppSettings
 import com.miniichat.data.ProviderConfig
+import com.miniichat.util.abortOnCancel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +36,9 @@ object LocalLlm {
     private val mutex = Mutex()
     private var handle = 0L
     private var loadedKey: String? = null
+    private const val IDLE_MS = 5 * 60_000L
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var idleJob: Job? = null
 
     /** Human readable state for the settings screen ("Loaded: …", "Generating 12 tok/s", …). */
     private val _status = MutableStateFlow("")
@@ -49,6 +57,18 @@ object LocalLlm {
 
     /** Free the model's memory (settings screen, low memory). */
     suspend fun unload() = mutex.withLock { freeLocked() }
+
+    /** Low memory: free the model unless it is in use right now. */
+    fun unloadIfIdle() {
+        if (mutex.tryLock()) try { freeLocked() } finally { mutex.unlock() }
+    }
+
+    /** The model takes 1–3 GB: give them back a few minutes after the last reply. */
+    @Synchronized
+    private fun unloadWhenIdle() {
+        idleJob?.cancel()
+        idleJob = scope.launch { delay(IDLE_MS); unloadIfIdle() }
+    }
 
     private fun freeLocked() {
         if (handle != 0L) LlamaLib.nativeFree(handle)
@@ -118,6 +138,10 @@ object LocalLlm {
         val worker = launch(Dispatchers.IO) {
             mutex.withLock {
                 val threads = settings.localThreads.takeIf { it > 0 } ?: com.miniichat.whisper.Transcriber.defaultThreads()
+                idleJob?.cancel()
+                LlamaLib.loadError?.let { throw IllegalStateException(it.message ?: "On-device engine unavailable") }
+                LlamaLib.nativeResetAbort()
+                ensureActive()
                 ensureLoaded(File(dir, modelFile), settings.localContextSize.coerceIn(1024, 32768), threads)
                 val h = handle
                 val maxTokens = settings.localMaxTokens.coerceIn(128, 8192)
@@ -125,10 +149,11 @@ object LocalLlm {
                 val prompt = fitPrompt(h, toPairs(messages), (ctx - maxTokens).coerceAtLeast(256))
                 val decoder = Utf8Stream()
                 val job = coroutineContext[Job]
+                ensureActive()
                 val started = System.currentTimeMillis()
                 var count = 0
                 _status.value = "Generating with ${LocalModels.label(modelFile)}…"
-                val rc = LlamaLib.nativeGenerate(h, prompt, maxTokens, temperature ?: DEFAULT_TEMPERATURE, 0.9f,
+                val rc = abortOnCancel(LlamaLib::nativeAbort) { LlamaLib.nativeGenerate(h, prompt, maxTokens, temperature ?: DEFAULT_TEMPERATURE, 0.9f,
                     (System.nanoTime() and 0x7fffffff).toInt(), object : TokenListener {
                         override fun onToken(bytes: ByteArray): Boolean {
                             count++
@@ -136,7 +161,7 @@ object LocalLlm {
                             if (s.isNotEmpty()) trySend(s)
                             return job?.isActive != false
                         }
-                    })
+                    }) }
                 decoder.flush().takeIf { it.isNotEmpty() }?.let { trySend(it) }
                 val secs = (System.currentTimeMillis() - started) / 1000.0
                 _status.value = "Loaded: ${LocalModels.label(modelFile)} · last reply %.1f tok/s".format(if (secs > 0) count / secs else 0.0)
@@ -146,12 +171,11 @@ object LocalLlm {
                 }
             }
         }
-        worker.invokeOnCompletion { e -> if (e == null) close() else close(e.takeIf { it !is kotlinx.coroutines.CancellationException }) }
+        worker.invokeOnCompletion { e ->
+            unloadWhenIdle()
+            if (e == null) close() else close(e.takeIf { it !is kotlinx.coroutines.CancellationException }) }
         awaitClose {
-            if (worker.isActive) {
-                LlamaLib.nativeAbort()
-                worker.cancel()
-            }
+            worker.cancel() // aborts the native call, but only if it is this request that is running
         }
     }
 

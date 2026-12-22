@@ -33,9 +33,13 @@ class VocabStore private constructor(context: Context) {
     private val _entries = MutableStateFlow(load())
     val entries: StateFlow<List<VocabEntry>> = _entries.asStateFlow()
 
-    private fun load(): List<VocabEntry> = runCatching {
-        if (file.exists()) json.decodeFromString(ListSerializer(VocabEntry.serializer()), file.readText()) else emptyList()
-    }.getOrDefault(emptyList())
+    private fun load(): List<VocabEntry> {
+        if (!file.exists()) return emptyList()
+        val read = runCatching { json.decodeListLenient(VocabEntry.serializer(), file.readText()) }.getOrNull()
+        // the next change writes the file again: keep what could not be read
+        if (read?.complete != true) runCatching { file.copyTo(File(dir, "vocabulary.unreadable.json")) }
+        return read?.items.orEmpty()
+    }
 
     private suspend fun write(list: List<VocabEntry>) = withContext(Dispatchers.IO) {
         val sorted = list.sortedBy { it.term.lowercase() }

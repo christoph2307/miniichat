@@ -41,8 +41,9 @@ object AppLog {
 
     private fun write(level: String, message: String, error: Throwable?) {
         val f = file ?: return
+        val time = synchronized(this) { fmt.format(Date()) } // SimpleDateFormat is not thread-safe
         val line = buildString {
-            append(fmt.format(Date())).append(' ').append(level).append("  ").append(message.trim()).append('\n')
+            append(time).append(' ').append(level).append("  ").append(message.trim()).append('\n')
             if (error != null) {
                 val sw = StringWriter()
                 error.printStackTrace(PrintWriter(sw))
