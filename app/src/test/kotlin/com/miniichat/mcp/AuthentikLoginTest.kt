@@ -3,6 +3,7 @@ package com.miniichat.mcp
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -31,6 +32,8 @@ class AuthentikLoginTest {
     private var forgetsNext = false
     /** The proxy never accepts its own session. */
     private var neverAccepts = false
+    /** Another gateway than Authentik's own proxy: its session cookie has its own name. */
+    private var gate = "authentik_proxy_ab"
 
     @Before fun start() {
         http = HttpServer.create(InetSocketAddress(0), 0)
@@ -62,9 +65,10 @@ class AuthentikLoginTest {
                 send(ex, 302, location = "$authentik/application/o/authorize/?client_id=x&state=st")
             path == "/outpost.goauthentik.io/callback" ->
                 if (query.contains("code=C") && query.contains("state=st"))
-                    send(ex, 302, location = if (endsAtHome) "$authentik/if/user/" else "/", cookies = listOf("authentik_proxy_ab=S; HttpOnly"))
+                    send(ex, 302, location = if (endsAtHome) "$authentik/if/user/" else "/", cookies = listOf("$gate=S; HttpOnly", "accessToken=web"))
                 else send(ex, 400, "bad callback")
-            !proxy || (cookie(ex, "authentik_proxy_ab") == "S" && !neverAccepts) -> send(ex, 200, "<html>Kaneo</html>")
+            !proxy || (cookie(ex, gate) == "S" && !neverAccepts) ->
+                if (path == "/api/auth.info") send(ex, 401, """{"ok":false,"error":"authentication_required"}""") else send(ex, 200, "<html>Kaneo</html>")
             else -> send(ex, 302, location = "/outpost.goauthentik.io/start?rd=%2F")
         } else when {
             path == "/application/o/authorize/" ->
@@ -110,7 +114,7 @@ class AuthentikLoginTest {
     // ── tests ──
 
     private fun login(code: String? = null) = runBlocking {
-        AuthentikLogin.login(OkHttpClient(), "$server/api/mcp", "anna", "pw", code)
+        AuthentikLogin.login(OkHttpClient(), "$server/api/mcp", "anna", "pw", code).cookies
     }
 
     @Test fun logsInWithoutAPage() {
@@ -131,7 +135,7 @@ class AuthentikLoginTest {
 
     @Test fun noProxyInFront() {
         proxy = false
-        try { login(); fail() } catch (e: AuthentikLogin.Failed) { assertTrue(e.message, e.message!!.contains("No Authentik login")) }
+        try { login(); fail() } catch (e: AuthentikLogin.Failed) { assertTrue(e.message, e.message!!.contains("No company login")) }
     }
 
     @Test fun csrfRejectionIsReported() {
@@ -151,11 +155,35 @@ class AuthentikLoginTest {
 
     @Test fun aSessionTheServerRefusesIsNoSuccess() {
         endsAtHome = true; neverAccepts = true
-        try { login(); fail() } catch (e: AuthentikLogin.Failed) { assertTrue(e.message, e.message!!.contains("still asks")) }
+        try { login(); fail() } catch (e: AuthentikLogin.Failed) { assertTrue(e.message, e.message!!.contains("still turns the app away") && e.message!!.contains("authentik_proxy_ab")) }
     }
 
     @Test fun otherAddressOfTheSameServerIsNamed() {
-        try { runBlocking { AuthentikLogin.login(OkHttpClient(), "http://127.0.0.2:$port", "anna", "pw") }; fail() }
-        catch (e: AuthentikLogin.Failed) { assertTrue(e.message, e.message!!.contains("Change the address")) }
+        val r = runBlocking { AuthentikLogin.login(OkHttpClient(), "http://127.0.0.2:$port/mcp", "anna", "pw") }
+        assertEquals(server, r.origin)
+        assertEquals("S", r.cookies.single().value)
+    }
+
+    @Test fun anyCookieNameOfTheGatewayWorks() {
+        gate = "_company_gate"
+        assertEquals(listOf("_company_gate" to "S"), login().map { it.name to it.value })
+    }
+
+    @Test fun movedAddressNeedsNoPassword() {
+        val r = runBlocking { AuthentikLogin.login(OkHttpClient(), "http://127.0.0.2:$port/mcp", "", "",
+            known = { if (it.startsWith(server)) "$gate=S" else null }) }
+        assertEquals(server, r.origin)
+    }
+
+    @Test fun withoutPasswordTheLoginIsAskedFor() {
+        try { runBlocking { AuthentikLogin.login(OkHttpClient(), "$server/mcp", "", "") }; fail() } catch (e: AuthentikLogin.NeedsLogin) { }
+    }
+
+    @Test fun webWindowOnTheOtherAddressIsRecognised() {
+        fun u(s: String) = s.toHttpUrl()
+        val blocked = u("http://127.0.0.2:$port/mcp")
+        assertEquals(server, AuthentikLogin.probe(OkHttpClient(), blocked, u("$server/home")) { "$gate=S" }.origin)
+        // Authentik's own page is not the server
+        assertEquals(null, AuthentikLogin.probe(OkHttpClient(), blocked, u("$authentik/if/user/")) { "$gate=S" }.origin)
     }
 }

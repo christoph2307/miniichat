@@ -50,64 +50,111 @@ object AuthentikLogin {
     private val FLOW_PAGE = Regex("^(.*)/if/flow/([^/]+)/?$") // Authentik may live under a path
     private val JSON = "application/json".toMediaType()
 
-    /** Cookies (`authentik_proxy_…`) that make [serverUrl] let requests through. */
-    suspend fun login(base: OkHttpClient, serverUrl: String, user: String, password: String, code: String? = null): List<Cookie> =
+    /** The login flow was reached, but there is no username and password to answer it with. */
+    class NeedsLogin : Failed("The company login asks for username and password.")
+
+    /** [origin] lets requests through with [cookies]; it differs from the asked server when that one moved. */
+    data class Result(val cookies: List<Cookie>, val origin: String)
+
+    /** [origin] is where the server lets requests through, or null; [why] tells what was tried. */
+    data class Probe(val origin: String?, val why: String)
+
+    /**
+     * Gets past the login in front of [blockedUrl] (the request that was sent to the login). With an empty
+     * [user] only what works without a password is tried: a moved address, or a session in [known] cookies.
+     */
+    suspend fun login(base: OkHttpClient, blockedUrl: String, user: String, password: String, code: String? = null,
+                      known: (String) -> String? = { null }): Result =
         withContext(Dispatchers.IO) {
-            val jar = MemoryJar()
+            val jar = MemoryJar(known)
             val http = base.newBuilder().cookieJar(jar).followRedirects(false).followSslRedirects(false).build()
-            val server = serverUrl.toHttpUrl()
-            // the server's start page: every path behind the proxy leads to the same login,
-            // and the start page comes back as a page, not as an API error
-            val start: HttpUrl = server.newBuilder().encodedPath("/").query(null).build()
-            var current = start
+            val blocked = blockedUrl.toHttpUrl()
+            // first the way the blocked request was sent, then the start page: a gateway may guard only one of them,
+            // and after a login that ended elsewhere the second try gets the session without asking again
+            val starts = ArrayDeque(listOf(blocked, origin(blocked)).distinct())
+            var current = starts.removeFirst()
             var sawLogin = false
-            var restarted = false
+            val trail = mutableListOf<String>()
             val loginHosts = mutableSetOf<String>()
             repeat(MAX_HOPS) {
                 FLOW_PAGE.find(current.encodedPath)?.let { m ->
                     sawLogin = true
                     loginHosts += current.host
+                    if (user.isBlank()) throw NeedsLogin()
+                    trail += "login at ${current.host}"
                     val to = runFlow(http, jar, current, m.groupValues[1], m.groupValues[2], current.encodedQuery.orEmpty(), user, password, code)
                     current = current.resolve(to) ?: throw Failed("Authentik sent an unusable address after the login: $to")
                     return@repeat
                 }
                 val req = Request.Builder().url(current).header("Accept", "text/html,application/json").get().build()
                 val next: HttpUrl = http.newCall(req).execute().use { r ->
+                    trail += "${r.code} ${current.host}${current.encodedPath}"
                     val loc = r.header("Location")
                     if (r.code in 300..399 && loc != null) return@use current.resolve(loc)
                         ?: throw Failed("Bad redirect from ${current.host}${current.encodedPath}: $loc")
                     // the end of the way, wherever that is: does the server let us through now?
-                    val got = jar.proxyCookies(server)
-                    if (got.isNotEmpty() && passes(http, server)) return@withContext got
-                    // logged in to Authentik but sent elsewhere (its home page): go to the server once more,
-                    // Authentik knows the user now and hands out the session without asking
-                    if (sawLogin && r.isSuccessful && !restarted) { restarted = true; return@use start }
-                    val at = "${current.host}${current.encodedPath}"
-                    throw Failed(when {
-                        !r.isSuccessful -> "HTTP ${r.code} from $at" +
-                            (r.body?.string()?.trim()?.take(200)?.takeIf { it.isNotEmpty() }?.let { ": $it" } ?: "")
-                        current.host.equals(server.host, true) ->
-                            if (sawLogin) "The login went through, but ${server.host} still asks for it."
-                            else "No Authentik login in front of ${server.host}: the server answered by itself (HTTP ${r.code})."
-                        jar.proxyCookies(current).isNotEmpty() && current.host !in loginHosts ->
-                            "The login worked for ${current.host}, but this connection uses ${server.host}. " +
-                                "Change the address of the connection to ${current.host}."
-                        else -> "The login ended at $at, and ${server.host} still asks for it."
-                    })
+                    val page = current.takeIf { it.host !in loginHosts }
+                    val probe = if (sawLogin) probe(base, blocked, page) { jar.header(it) } else Probe(null, "")
+                    probe.origin?.let { o -> return@withContext Result(jar.setFor(o.toHttpUrl()), o) }
+                    starts.removeFirstOrNull()?.let { return@use it }
+                    throw Failed((if (sawLogin) "The login ended, but the server still turns the app away. ${probe.why}"
+                        else "No company login in front of ${blocked.host}: the server answered by itself.") +
+                        "\nWay: " + trail.joinToString(" → "))
                 }
-                if (GatewayLogin.isLoginPath(next.encodedPath) || !next.host.equals(server.host, true)) sawLogin = true
+                if (GatewayLogin.isLoginPath(next.encodedPath) || !next.host.equals(blocked.host, true)) sawLogin = true
                 current = next
             }
-            throw Failed("Too many redirects while logging in to ${server.host}.")
+            throw Failed("Too many redirects while logging in to ${blocked.host}.\nWay: " + trail.takeLast(8).joinToString(" → "))
         }
 
-    /** Does a request to [server] get past the proxy? Any answer of the server itself counts, also "no API key". */
-    private fun passes(http: OkHttpClient, server: HttpUrl): Boolean =
-        http.newCall(Request.Builder().url(server).header("Accept", "application/json").get().build()).execute().use { r ->
-            val to = r.header("Location")?.takeIf { r.code in 300..399 }?.let { server.resolve(it) }
-            if (to != null) !GatewayLogin.isLoginRedirect(server.host, to.host, to.encodedPath)
-            else !(r.code == 401 && GatewayLogin.isRejection(r.body?.string().orEmpty()))
+    /**
+     * Where does the blocked request get through with these cookies: at its own address, or at the address of
+     * [page], when the browser ended there and it is the same kind of server (Outline or Kaneo)?
+     */
+    fun probe(base: OkHttpClient, blocked: HttpUrl, page: HttpUrl?, cookies: (HttpUrl) -> String?): Probe {
+        val http = base.newBuilder().cookieJar(CookieJar.NO_COOKIES).followRedirects(false).followSslRedirects(false).build()
+        val refusal = refusal(http, blocked, cookies) ?: return Probe(address(blocked), "")
+        if (page == null || address(page) == address(blocked)) return Probe(null, refusal)
+        val moved = blocked.newBuilder().scheme(page.scheme).host(page.host).port(page.port).build()
+        // never step down from https, the key goes to this address
+        if (blocked.isHttps && !page.isHttps) return Probe(null, refusal)
+        val there = refusal(http, moved, cookies)
+        if (there == null && isService(http, moved, cookies)) return Probe(address(moved), "")
+        return Probe(null, "$refusal; " + (there ?: "${page.host} is not Outline or Kaneo"))
+    }
+
+    /** Null when the server itself answers (also "no API key"), otherwise what stopped the request. */
+    private fun refusal(http: OkHttpClient, url: HttpUrl, cookies: (HttpUrl) -> String?): String? = send(http, url, cookies, null).use { r ->
+        val to = r.header("Location")?.takeIf { r.code in 300..399 }?.let { url.resolve(it) }
+        val names = cookies(url)?.split(';')?.joinToString(", ") { it.substringBefore('=').trim() } ?: "none"
+        when {
+            to != null && GatewayLogin.isLoginRedirect(url.host, to.host, to.encodedPath) ->
+                "${url.host}${url.encodedPath} → HTTP ${r.code} to ${to.host}${to.encodedPath} (cookies: $names)"
+            r.code == 401 && GatewayLogin.isRejection(r.body?.string().orEmpty()) ->
+                "${url.host}${url.encodedPath} → refused by the login (cookies: $names)"
+            else -> null
         }
+    }
+
+    /** Outline answers auth.info with {"ok":…}, Kaneo its public config: neither is a login page's answer. */
+    private fun isService(http: OkHttpClient, url: HttpUrl, cookies: (HttpUrl) -> String?): Boolean {
+        fun json(path: String, body: String?): JsonObject? = runCatching {
+            send(http, origin(url).newBuilder().encodedPath(path).build(), cookies, body).use { r ->
+                if (r.code in 300..399 || r.code == 404) null else McpJson.parseToJsonElement(r.body?.string().orEmpty()) as? JsonObject
+            }
+        }.getOrNull()
+        return json("/api/auth.info", "{}")?.containsKey("ok") == true || json("/api/config", null)?.isNotEmpty() == true
+    }
+
+    private fun send(http: OkHttpClient, url: HttpUrl, cookies: (HttpUrl) -> String?, body: String?): okhttp3.Response {
+        val b = Request.Builder().url(url).header("Accept", "application/json").header("User-Agent", "MiniiChat")
+        cookies(url)?.let { b.header("Cookie", it) }
+        if (body != null) b.post(body.toRequestBody(JSON)) else b.get()
+        return http.newCall(b.build()).execute()
+    }
+
+    private fun origin(url: HttpUrl): HttpUrl = url.newBuilder().encodedPath("/").query(null).fragment(null).build()
+    private fun address(url: HttpUrl): String = origin(url).toString().trimEnd('/')
 
     /** Answers one Authentik flow; returns where the flow sends the browser next. */
     private fun runFlow(http: OkHttpClient, jar: MemoryJar, page: HttpUrl, prefix: String, slug: String, query: String,
@@ -186,15 +233,23 @@ object AuthentikLogin {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     /** Cookies by host, like a browser keeps them for the length of the login. */
-    private class MemoryJar : CookieJar {
+    private class MemoryJar(private val known: (String) -> String?) : CookieJar {
         private val cookies = mutableListOf<Cookie>()
         @Synchronized override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
             cookies.forEach { c -> this.cookies.removeAll { it.name == c.name && it.domain == c.domain && it.path == c.path } }
             this.cookies += cookies.filter { it.expiresAt > System.currentTimeMillis() }
         }
-        @Synchronized override fun loadForRequest(url: HttpUrl): List<Cookie> =
-            cookies.filter { it.matches(url) && it.expiresAt > System.currentTimeMillis() }
+        /** What this login collected, plus older cookies of the app's web window it has not replaced. */
+        @Synchronized override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            val own = cookies.filter { it.matches(url) && it.expiresAt > System.currentTimeMillis() }
+            val old = known(url.toString()).orEmpty().split(';').mapNotNull { Cookie.parse(url, it.trim()) }
+            return own + old.filter { o -> own.none { it.name == o.name } }
+        }
         fun value(url: HttpUrl, name: String): String? = loadForRequest(url).firstOrNull { it.name == name }?.value
-        fun proxyCookies(url: HttpUrl): List<Cookie> = loadForRequest(url).filter { it.name.startsWith("authentik_proxy_") }
+        /** The cookies as requests of the app will carry them. */
+        fun header(url: HttpUrl): String? =
+            GatewayLogin.sessionCookies(loadForRequest(url).joinToString("; ") { "${it.name}=${it.value}" })
+        @Synchronized fun setFor(url: HttpUrl): List<Cookie> =
+            cookies.filter { it.matches(url) && GatewayLogin.sessionCookies("${it.name}=${it.value}") != null }
     }
 }

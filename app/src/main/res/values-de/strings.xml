@@ -609,4 +609,5 @@
     <string name="company_login_window">Stattdessen im Webfenster anmelden</string>
     <string name="company_login_saved">Firmen-Login (Authentik)</string>
     <string name="company_login_forget">Vergessen</string>
+    <string name="company_login_done">Fertig</string>
 </resources>

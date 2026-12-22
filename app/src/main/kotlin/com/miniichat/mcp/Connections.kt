@@ -1,6 +1,8 @@
 package com.miniichat.mcp
 
 import android.content.Context
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
@@ -50,23 +52,55 @@ class Connections(private val context: Context) {
         return u to p
     }
 
+    private fun webCookies(url: String): String? =
+        runCatching { android.webkit.CookieManager.getInstance().getCookie(url) }.getOrNull()
+
     /**
-     * Logs in to the Authentik proxy in front of [url] and keeps its session where every request finds it.
-     * With [remember] the username and password are kept (encrypted), so an expired session renews itself.
+     * Gets past the login in front of [url] and keeps its session where every request finds it. With an empty
+     * [user] only without a password (moved address, session of the web window). A login that worked is kept
+     * (encrypted), so an expired session renews itself.
      */
-    suspend fun authentikLogin(url: String, user: String, password: String, code: String? = null, remember: Boolean = true) {
-        val cookies = AuthentikLogin.login(transport.client, url, user.trim(), password, code)
-        val origin = java.net.URI(url).let { "${it.scheme}://${it.authority}" }
+    suspend fun authentikLogin(url: String, user: String, password: String, code: String? = null) {
+        val r = AuthentikLogin.login(transport.client, url, user.trim(), password, code, ::webCookies)
         withContext(Dispatchers.Main) {
             val cm = android.webkit.CookieManager.getInstance()
-            cookies.forEach { cm.setCookie(origin, it.toString()) }
+            r.cookies.forEach { cm.setCookie(r.origin, it.toString()) }
             cm.flush()
         }
-        if (remember) {
+        moveTo(url, r.origin)
+        if (user.isNotBlank()) {
             prefs.edit().putString("authentik_user", user.trim()).putString("authentik_password", password).apply()
             _authentikUser.value = user.trim()
         }
         transport.reset()
+    }
+
+    /** The web window shows [page]: does the server let the app through now? Null when it does, else why not. */
+    suspend fun webLoginDone(url: String, page: String): String? {
+        val p = withContext(Dispatchers.IO) {
+            AuthentikLogin.probe(transport.client, url.toHttpUrl(), page.toHttpUrlOrNull()) { GatewayLogin.sessionCookies(webCookies(it.toString())) }
+        }
+        val origin = p.origin ?: return p.why
+        moveTo(url, origin)
+        withContext(Dispatchers.Main) { android.webkit.CookieManager.getInstance().flush() }
+        transport.reset()
+        return null
+    }
+
+    /** The server answers at another address of the same company: use that one from now on. */
+    private suspend fun moveTo(url: String, origin: String) {
+        val from = url.toHttpUrl(); val to = origin.toHttpUrl()
+        if (from.host == to.host && from.port == to.port && from.scheme == to.scheme) return
+        if (!GatewayLogin.sameDomain(from.host, to.host))
+            throw AuthentikLogin.Failed("The server is at ${to.host}, not at ${from.host}. Change the address of the connection.")
+        lock.withLock {
+            persist(_servers.value.map { s ->
+                val u = s.url.toHttpUrlOrNull()
+                if (u == null || u.host != from.host || u.port != from.port) s
+                else s.copy(url = u.newBuilder().scheme(to.scheme).host(to.host).port(to.port).build().toString()
+                    .let { if (s.url.endsWith("/")) it else it.trimEnd('/') })
+            })
+        }
     }
 
     fun forgetAuthentik() {

@@ -87,7 +87,10 @@ class GatewayLoginTest {
     }
 
     @Test fun onlyTheLoginCookieIsSent() {
-        assertEquals("authentik_proxy_ab=S", GatewayLogin.sessionCookies("accessToken=x; authentik_proxy_ab=S; a=b"))
+        assertEquals("authentik_proxy_ab=S; _gate=b", GatewayLogin.sessionCookies("accessToken=x; authentik_proxy_ab=S; __Secure-better-auth.session_token=t; _gate=b"))
+        assertTrue(GatewayLogin.sameDomain("wiki.firma.de", "outline.firma.de"))
+        assertFalse(GatewayLogin.sameDomain("wiki.firma.de", "wiki.other.de"))
+        assertFalse(GatewayLogin.sameDomain("10.0.0.1", "10.1.0.1"))
         assertNull(GatewayLogin.sessionCookies("accessToken=x"))
         assertNull(GatewayLogin.sessionCookies(null))
         assertTrue(GatewayLogin.isLoginRedirect("kaneo.firma.de", "auth.firma.de", "/application/o/authorize/"))

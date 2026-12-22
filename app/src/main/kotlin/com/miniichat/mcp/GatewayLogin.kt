@@ -7,7 +7,6 @@ package com.miniichat.mcp
  */
 object GatewayLogin {
     private const val OUTPOST = "/outpost.goauthentik.io"
-    private const val COOKIE = "authentik_proxy_"
 
     /** Pages of the login itself, also when they are served on the app's own host. */
     fun isLoginPath(path: String?): Boolean = path.orEmpty().startsWith(OUTPOST)
@@ -20,9 +19,20 @@ object GatewayLogin {
     fun isRejection(body: String): Boolean = body.contains("Receive header authentication", ignoreCase = true)
 
     /**
-     * Only the login session from a cookie string. The WebView also holds the cookies of Kaneo and
-     * Outline themselves; sending those would mix the web session with the API key.
+     * The login session from a cookie string. Its name depends on the gateway (authentik_proxy_…, _oauth2_proxy,
+     * a name of the company's own), so everything goes along except the web sessions of Outline and Kaneo
+     * themselves: those would mix with the API key.
      */
     fun sessionCookies(all: String?): String? = all?.split(';')?.map { it.trim() }
-        ?.filter { it.startsWith(COOKIE) }?.joinToString("; ")?.takeIf { it.isNotEmpty() }
+        ?.filter { it.contains('=') && !isServiceCookie(it.substringBefore('=')) }?.joinToString("; ")?.takeIf { it.isNotEmpty() }
+
+    private fun isServiceCookie(name: String): Boolean =
+        name in setOf("accessToken", "csrfToken", "lastSignedIn", "sessions") ||
+            name.contains("better-auth", ignoreCase = true) || name.startsWith("kaneo", ignoreCase = true)
+
+    /** Both hosts under the same domain (wiki.firma.de, outline.firma.de): the API key may follow a move. */
+    fun sameDomain(a: String, b: String): Boolean {
+        fun domain(h: String) = h.lowercase().split('.').takeLast(2).joinToString(".")
+        return a.equals(b, true) || (a.contains('.') && domain(a) == domain(b) && a.last().isLetter())
+    }
 }

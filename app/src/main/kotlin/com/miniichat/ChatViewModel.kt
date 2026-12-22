@@ -491,6 +491,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (ok) r.retry()
     }
 
+    /** The web window shows [page]: null when the server lets the app through now, otherwise the reason. */
+    suspend fun checkGatewayWindow(url: String, page: String): String? =
+        runCatching { connections.webLoginDone(url, page) }.getOrElse { it.message ?: it.javaClass.simpleName }
+            ?.also { com.miniichat.util.AppLog.e("company login window: $it") }
+
     fun openGatewayLoginWindow() { _gatewayLogin.value = _gatewayLogin.value?.copy(window = true) }
 
     /** Log in with what the user typed (and the one-time code, when Authentik asked for one). */
@@ -513,18 +518,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Show the error, or log in to the company login when that is what is missing (once, not in a loop). */
     private fun connectionFailed(id: String, e: Throwable, afterLogin: Boolean, retry: () -> Unit) {
-        val url = connections.server(id)?.url
-        if (e !is com.miniichat.mcp.McpGatewayLogin || afterLogin || url == null) {
+        if (e !is com.miniichat.mcp.McpGatewayLogin || afterLogin) {
             showToast(describeMcpError(connections.server(id)?.name, e)); return
         }
-        val saved = connections.savedAuthentik()
-        if (saved == null) { _gatewayLogin.value = GatewayLoginRequest(url, retry); return }
-        // the saved login: the session only ran out, log in again without asking
-        val r = GatewayLoginRequest(url, retry, user = saved.first, password = saved.second)
+        // without asking first: the saved login (the session only ran out), a moved address, a web session
+        val (user, password) = connections.savedAuthentik() ?: ("" to "")
+        val r = GatewayLoginRequest(e.url, retry, user = user, password = password)
         viewModelScope.launch {
-            runCatching { connections.authentikLogin(url, saved.first, saved.second) }
+            runCatching { connections.authentikLogin(e.url, user, password) }
                 .onSuccess { retry() }
-                .onFailure { err -> gatewayLoginFailed(r, err) }
+                .onFailure { err -> if (err is com.miniichat.mcp.AuthentikLogin.NeedsLogin) _gatewayLogin.value = r else gatewayLoginFailed(r, err) }
         }
     }
 
@@ -700,7 +703,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val who = name?.let { "$it: " } ?: ""
         return who + when (e) {
             is com.miniichat.mcp.McpUnreachable -> app.getString(R.string.mcp_unreachable)
-            is com.miniichat.mcp.McpGatewayLogin -> app.getString(R.string.gateway_login_needed)
+            is com.miniichat.mcp.McpGatewayLogin -> app.getString(R.string.gateway_login_needed) + " (" + e.message?.substringBefore('?') + ")"
             is com.miniichat.mcp.McpAuthRequired -> app.getString(R.string.mcp_sign_in_needed) + " (" + (e.message ?: "") + ")"
             else -> e.message ?: e.javaClass.simpleName
         }

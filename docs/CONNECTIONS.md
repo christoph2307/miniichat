@@ -52,7 +52,10 @@ Company servers are often only reachable on the company Wi-Fi or VPN, so **nothi
   login flow answered through Authentik's flow executor API (`/api/v3/flows/executor/<slug>/`) → outpost callback.
   Whether it worked is decided by a request to the server itself, not by the page the login ends on (that can be
   Authentik's home page).
-  Nothing has to be set up in Authentik. The resulting `authentik_proxy_…` cookie is sent along, only to the server
+  The web window (*use browser*) runs the same check after every page, and on *Done*. If the server turns out to
+  live at another address of the same domain, the connection's address is changed to that one.
+  Nothing has to be set up in Authentik. The resulting session cookie (any name; the web sessions of Outline and
+  Kaneo themselves are left out) is sent along, only to the server
   it belongs to. Username and password stay encrypted on the phone, so an expired session renews itself; *Forget*
   under *Connections → Company login* removes them. Stages the app cannot answer (passkeys, push, captcha) fall back
   to **Log in in a web window**, which opens the server's start page. Without a login in the app: let

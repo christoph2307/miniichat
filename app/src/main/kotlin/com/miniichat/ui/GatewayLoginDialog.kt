@@ -7,7 +7,6 @@ import android.net.http.SslError
 import android.view.ViewGroup
 import android.webkit.ClientCertRequest
 import android.webkit.ConsoleMessage
-import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -31,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,14 +43,16 @@ import androidx.compose.ui.window.DialogProperties
 import com.miniichat.R
 import com.miniichat.mcp.GatewayLogin
 import com.miniichat.util.AppLog
+import kotlinx.coroutines.launch
 
 /**
  * The company login (Authentik) in front of a server. Opens the server's own address; the login page
- * comes up by itself. Once the server's page loads with a login session, [onDone] gets true.
+ * comes up by itself. After every page [check] asks the server whether it lets the app through now
+ * (null: yes, otherwise why not); then [onDone] gets true. "Done" runs the same check by hand.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun GatewayLoginDialog(url: String, clientCert: String?, onDone: (Boolean) -> Unit) {
+fun GatewayLoginDialog(url: String, clientCert: String?, check: suspend (page: String) -> String?, onDone: (Boolean) -> Unit) {
     val target = remember(url) { Uri.parse(url).host.orEmpty() }
     var host by remember(url) { mutableStateOf(target) }
     var finished by remember(url) { mutableStateOf(false) }
@@ -62,7 +64,19 @@ fun GatewayLoginDialog(url: String, clientCert: String?, onDone: (Boolean) -> Un
         problem = line
         AppLog.e("company login: $line (WebView ${WebView.getCurrentWebViewPackage()?.versionName})")
     }
+    val scope = rememberCoroutineScope()
+    var web by remember(url) { mutableStateOf<WebView?>(null) }
     fun finish(ok: Boolean) { if (!finished) { finished = true; onDone(ok) } }
+
+    fun checkNow(page: String?, byHand: Boolean) {
+        val at = Uri.parse(page.orEmpty())
+        // still on the login itself
+        if (!byHand && (GatewayLogin.isLoginPath(at.path) || at.path.orEmpty().contains("/if/flow/"))) return
+        scope.launch {
+            val why = check(page.orEmpty())
+            if (why == null) finish(true) else if (byHand || at.host.equals(target, ignoreCase = true)) problem = why
+        }
+    }
 
     Dialog(onDismissRequest = { finish(false) },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
@@ -75,14 +89,16 @@ fun GatewayLoginDialog(url: String, clientCert: String?, onDone: (Boolean) -> Un
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { finish(false) }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = { checkNow(web?.url, true) }) { Text(stringResource(R.string.company_login_done)) }
             }
             if (progress in 0..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
             problem?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 4,
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 8,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
             AndroidView(modifier = Modifier.fillMaxWidth().weight(1f), factory = { ctx ->
                 WebView(ctx).apply {
+                    web = this
                     // without this the WebView counts as "wrap content": it lays pages out with zero height,
                     // and a page sized to the screen (Authentik's login) shows nothing but its background
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -123,16 +139,9 @@ fun GatewayLoginDialog(url: String, clientCert: String?, onDone: (Boolean) -> Un
 
                         override fun onPageFinished(view: WebView, u: String?) {
                             val at = Uri.parse(u.orEmpty())
-                            val cookies = CookieManager.getInstance()
-                            if (!at.host.equals(target, ignoreCase = true)) {
-                                // logged in, but left on Authentik's home page: go on to the server, once
-                                if (!sentOn && at.path.orEmpty().contains("/if/user")) { sentOn = true; view.loadUrl(start) }
-                                return
-                            }
-                            if (GatewayLogin.isLoginPath(at.path)) return
-                            if (GatewayLogin.sessionCookies(cookies.getCookie(url)) == null) return
-                            cookies.flush()
-                            finish(true)
+                            // logged in, but left on Authentik's home page: go on to the server, once
+                            if (!sentOn && at.path.orEmpty().contains("/if/user")) { sentOn = true; view.loadUrl(start); return }
+                            checkNow(u, false)
                         }
 
                         override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {

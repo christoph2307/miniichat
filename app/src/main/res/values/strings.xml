@@ -703,4 +703,5 @@
     <string name="company_login_window">Log in in a web window instead</string>
     <string name="company_login_saved">Company login (Authentik)</string>
     <string name="company_login_forget">Forget</string>
+    <string name="company_login_done">Done</string>
 </resources>

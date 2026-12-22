@@ -187,7 +187,7 @@ fun AppRoot(vm: ChatViewModel) {
     }
     val gatewayLogin by vm.gatewayLogin.collectAsState()
     gatewayLogin?.let { r ->
-        if (r.window) GatewayLoginDialog(r.url, clientCert) { ok -> vm.finishGatewayLogin(ok) }
+        if (r.window) GatewayLoginDialog(r.url, clientCert, check = { page -> vm.checkGatewayWindow(r.url, page) }) { ok -> vm.finishGatewayLogin(ok) }
         else CompanyLoginDialog(r, onSubmit = { u, pw, code -> vm.submitGatewayLogin(u, pw, code) },
             onWindow = { vm.openGatewayLoginWindow() }, onCancel = { vm.finishGatewayLogin(false) })
     }

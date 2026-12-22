@@ -244,4 +244,5 @@
     <string name="company_login_window">改用网页窗口登录</string>
     <string name="company_login_saved">公司登录（Authentik）</string>
     <string name="company_login_forget">忘记</string>
+    <string name="company_login_done">完成</string>
 </resources>
