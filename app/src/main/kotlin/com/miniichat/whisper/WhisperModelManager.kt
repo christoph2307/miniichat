@@ -1,5 +1,6 @@
 package com.miniichat.whisper
 
+import com.miniichat.util.tr
 import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.CoroutineScope
@@ -69,7 +70,7 @@ class WhisperModelManager(
                 }.build()
                 http.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) throw RuntimeException("HTTP ${resp.code}")
-                    val body = resp.body ?: throw RuntimeException("Empty body")
+                    val body = resp.body ?: throw RuntimeException(tr("Empty body", "Leere Antwort"))
                     val append = resp.code == 206
                     val start = if (append) existing else 0L
                     val total = body.contentLength().let { if (it > 0) it + start else -1L }
@@ -93,16 +94,16 @@ class WhisperModelManager(
                         }
                     }
                     if (!isActive) return@launch
-                    if (total > 0 && done < total) throw RuntimeException("Download incomplete")
+                    if (total > 0 && done < total) throw RuntimeException(tr("Download incomplete", "Download unvollständig"))
                 }
                 if (target.exists()) target.delete()
-                if (!part.renameTo(target)) throw RuntimeException("Could not move model file")
+                if (!part.renameTo(target)) throw RuntimeException(tr("Could not move model file", "Modelldatei lässt sich nicht verschieben"))
                 _downloads.value = _downloads.value - fileName
                 refresh()
             } catch (e: Exception) {
                 if (isActive) {
                     _downloads.value = _downloads.value +
-                        (fileName to DownloadProgress(0, 0, e.message ?: "Download failed"))
+                        (fileName to DownloadProgress(0, 0, e.message ?: tr("Download failed", "Download fehlgeschlagen")))
                 }
             } finally {
                 jobs.remove(fileName)
@@ -132,7 +133,7 @@ class WhisperModelManager(
         if (extension == ".bin" && !name.startsWith("ggml-")) name = "ggml-$name"
         val target = fileFor(name)
         app.contentResolver.openInputStream(uri).use { input ->
-            requireNotNull(input) { "Cannot open file" }
+            requireNotNull(input) { tr("Cannot open file", "Datei lässt sich nicht öffnen") }
             FileOutputStream(target).use { input.copyTo(it, 256 * 1024) }
         }
         refresh()

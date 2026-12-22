@@ -1,5 +1,6 @@
 package com.miniichat.mcp.sync
 
+import com.miniichat.util.tr
 import com.miniichat.mcp.McpProtocolError
 import com.miniichat.mcp.McpToolResult
 import com.miniichat.mcp.McpUnreachable
@@ -62,7 +63,7 @@ class KaneoSync(
      * are always taken over; phone changes are listed for review and only written when chosen.
      */
     suspend fun compare(projects: List<Project>, items: List<ProjectItem>): KaneoReview {
-        if (workspaceId.isBlank()) throw McpProtocolError("Choose a Kaneo workspace first")
+        if (workspaceId.isBlank()) throw McpProtocolError(tr("Choose a Kaneo workspace first", "Wähle zuerst einen Kaneo-Arbeitsbereich"))
         val diffs = mutableListOf<TaskDiff>()
         val links = mutableListOf<ProjectLink>()
         val errors = mutableListOf<String>()
@@ -235,7 +236,7 @@ class KaneoSync(
                 when (d.kind) {
                     DiffKind.NEW -> {
                         val item = d.item ?: continue
-                        if (kid == null || c == null) { report.errors += "${item.title}: project is not in Kaneo"; continue }
+                        if (kid == null || c == null) { report.errors += tr("${item.title}: project is not in Kaneo", "${item.title}: Das Projekt ist nicht in Kaneo"); continue }
                         val t = createTask(kid, item, c)
                         remember(item, t, itemHash(item), if (item.isOpen) c.open else c.done, fieldsHash(item))
                         report.created++
@@ -290,7 +291,7 @@ class KaneoSync(
     private fun newFromRemote(projectId: String, r: RemoteTask, cols: Columns, id: String): ProjectItem {
         val d = parseDescription(r.description)
         val base = ProjectItem(id = id, projectId = projectId, kind = if (d.date != null) ItemKind.APPOINTMENT else ItemKind.TASK,
-            title = r.title.ifBlank { "Kaneo task" }, source = "kaneo:${r.id}")
+            title = r.title.ifBlank { tr("Kaneo task", "Kaneo-Aufgabe") }, source = "kaneo:${r.id}")
         return fromRemote(base, r, cols).copy(notes = d.notes.take(2000))
     }
 
@@ -313,11 +314,11 @@ class KaneoSync(
         val taskIds: MutableMap<String, String> = linkedMapOf()
     ) {
         fun summary() = buildList {
-            if (created > 0) add("$created created")
-            if (updated > 0) add("$updated updated")
-            if (relations > 0) add("$relations links")
-            if (errors.isNotEmpty()) add("${errors.size} errors")
-        }.joinToString(", ").ifEmpty { "nothing to do" }
+            if (created > 0) add(tr("$created created", "$created angelegt"))
+            if (updated > 0) add(tr("$updated updated", "$updated aktualisiert"))
+            if (relations > 0) add(tr("$relations links", "$relations Verknüpfungen"))
+            if (errors.isNotEmpty()) add(tr("${errors.size} errors", "${errors.size} Fehler"))
+        }.joinToString(", ").ifEmpty { tr("nothing to do", "nichts zu tun") }
     }
 
     /**
@@ -326,7 +327,7 @@ class KaneoSync(
      * (dependency → task) relations. Pushing the same plan again only adds what is missing.
      */
     suspend fun pushPlan(project: Project, push: List<PlanPush>): PlanPushReport {
-        if (workspaceId.isBlank()) throw McpProtocolError("Choose a Kaneo workspace first")
+        if (workspaceId.isBlank()) throw McpProtocolError(tr("Choose a Kaneo workspace first", "Wähle zuerst einen Kaneo-Arbeitsbereich"))
         val report = PlanPushReport()
         val pid = state.get("p:${project.id}") ?: run {
             val list = listProjects()
@@ -417,7 +418,7 @@ class KaneoSync(
     // ── Kaneo tools ──
 
     suspend fun listProjects(): List<Pair<String, String>> {
-        if (workspaceId.isBlank()) throw McpProtocolError("Choose a Kaneo workspace first")
+        if (workspaceId.isBlank()) throw McpProtocolError(tr("Choose a Kaneo workspace first", "Wähle zuerst einen Kaneo-Arbeitsbereich"))
         val r = tools.call("list_projects", buildJsonObject { put("workspaceId", workspaceId) })
         return r.jsonValues().flatMap { objects(it) }.mapNotNull { o ->
             val id = o.s("id") ?: return@mapNotNull null
@@ -435,10 +436,10 @@ class KaneoSync(
                 val r = tools.call("create_project", buildJsonObject {
                     put("name", p.title); put("workspaceId", workspaceId); put("icon", "Layout"); put("slug", slug)
                 })
-                return r.jsonValues().firstNotNullOfOrNull { findId(it) } ?: throw McpProtocolError("create_project: no id")
+                return r.jsonValues().firstNotNullOfOrNull { findId(it) } ?: throw McpProtocolError(tr("create_project: no id", "create_project: keine ID"))
             } catch (e: McpProtocolError) { lastError = e }
         }
-        throw lastError ?: McpProtocolError("create_project failed")
+        throw lastError ?: McpProtocolError(tr("create_project failed", "create_project fehlgeschlagen"))
     }
 
     private suspend fun columns(projectId: String): Columns {
@@ -488,7 +489,7 @@ class KaneoSync(
             startDate?.let { put("startDate", ZonedDateTime.of(it, LocalTime.of(8, 0), zone).toInstant().toString()) }
             dueDate(item)?.let { put("dueDate", it) }
         })
-        return r.jsonValues().firstNotNullOfOrNull { findId(it) } ?: throw McpProtocolError("create_task: no id")
+        return r.jsonValues().firstNotNullOfOrNull { findId(it) } ?: throw McpProtocolError(tr("create_task: no id", "create_task: keine ID"))
     }
 
     private suspend fun updateTask(taskId: String, item: ProjectItem, status: String?) {

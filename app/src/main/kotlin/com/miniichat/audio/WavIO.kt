@@ -1,5 +1,6 @@
 package com.miniichat.audio
 
+import com.miniichat.util.tr
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -80,7 +81,7 @@ object WavIO {
      * Only 16 kHz PCM16 is supported here (everything we store is normalised to that).
      */
     fun readFloats(file: File, info: Info, startSample: Long, maxSamples: Int): FloatArray {
-        require(info.bits == 16) { "Only 16-bit PCM WAV supported" }
+        require(info.bits == 16) { tr("Only 16-bit PCM WAV supported", "Nur WAV mit 16-Bit-PCM wird unterstützt") }
         val frameBytes = 2 * info.channels
         val totalFrames = info.dataBytes / frameBytes
         if (startSample >= totalFrames) return FloatArray(0)

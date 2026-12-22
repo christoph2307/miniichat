@@ -1,5 +1,6 @@
 package com.miniichat.audio
 
+import com.miniichat.util.tr
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -20,7 +21,7 @@ object AudioDecoder {
         extractor.setDataSource(ctx, uri, null)
         val track = (0 until extractor.trackCount).firstOrNull {
             extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-        } ?: run { extractor.release(); throw IllegalArgumentException("No audio track found") }
+        } ?: run { extractor.release(); throw IllegalArgumentException(tr("No audio track found", "Keine Tonspur gefunden")) }
         extractor.selectTrack(track)
         val format = extractor.getTrackFormat(track)
         val mime = format.getString(MediaFormat.KEY_MIME)!!

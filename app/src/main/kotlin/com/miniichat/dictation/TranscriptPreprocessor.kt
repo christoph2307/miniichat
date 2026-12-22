@@ -1,5 +1,7 @@
 package com.miniichat.dictation
 
+import com.miniichat.util.tr
+
 /**
  * Local (no AI, no network) clean-up of speech-recognition output before it goes to a language
  * model, plus a rough "how chaotic is this dictation" assessment that decides how the model is
@@ -283,7 +285,7 @@ object TranscriptPreprocessor {
      * Rules for writing from dictation, appended to the system prompt whenever the message
      * contains transcripts. The extra lines depend on what the local analysis found.
      */
-    fun dictationGuidance(stats: Stats): String = buildString {
+    fun dictationGuidance(stats: Stats): String = if (tr("en", "de") == "de") dictationGuidanceGerman(stats) else buildString {
         append("\n\n---\nDICTATION INPUT: parts of the user's message are speech-to-text transcripts of spoken notes. ")
         append("They are not in document order and may contain mis-heard words. Rules:\n")
         append("1. Arrange the content by topic / template section, not by the order in which it was said.\n")
@@ -297,7 +299,8 @@ object TranscriptPreprocessor {
     }
 
     /** System prompt of the first ("organise") pass of two-step processing. */
-    fun organizeSystemPrompt(sections: List<String>, vocabGlossary: String): String = buildString {
+    fun organizeSystemPrompt(sections: List<String>, vocabGlossary: String): String =
+        if (tr("en", "de") == "de") organizeSystemPromptGerman(sections, vocabGlossary) else buildString {
         append("You prepare raw dictated notes for a document writer. Do NOT write the final document and do not add any facts.\n")
         append("Input: speech-to-text transcripts (spoken, unordered, may contain mis-heard words and self-corrections) and typed notes.\n")
         append("Output: a clean, complete fact list in Markdown:\n")
@@ -312,6 +315,37 @@ object TranscriptPreprocessor {
         append("- If the order of actions matters (procedures, timelines), add a heading ## Sequence listing the steps in the order they happened.\n")
         append("- Repair obvious speech-recognition errors; mark doubtful words with [?].\n")
         append("- Keep the language of the input. Drop fillers, repetitions and off-topic talk.\n")
+        append(vocabGlossary)
+    }
+
+    private fun dictationGuidanceGerman(stats: Stats): String = buildString {
+        append("\n\n---\nDIKTAT: Teile der Nachricht des Nutzers sind automatisch erkannte Transkripte gesprochener Notizen. ")
+        append("Sie stehen nicht in der Reihenfolge des Dokuments und können falsch verstandene Wörter enthalten. Regeln:\n")
+        append("1. Ordne den Inhalt nach Thema / Abschnitt der Vorlage, nicht danach, wann etwas gesagt wurde.\n")
+        append("2. Wenn sich der Sprecher korrigiert („nein, ich meine…“, „Korrektur“, „nicht … sondern …“, „I mean“, „scratch that“), nimm nur die korrigierte Fassung.\n")
+        append("3. Eine spätere Aussage ersetzt eine frühere, die ihr widerspricht; ist das unklar, behalte beide und markiere mit [?].\n")
+        append("4. Berichtige offensichtliche Erkennungsfehler (nutze die Wortliste, falls vorhanden); markiere zweifelhafte Wörter mit [?].\n")
+        append("5. Lass Zögern, Wiederholungen und Abschweifungen weg, aber behalte jede Tatsache, Zahl, Einheit und jeden Namen.\n")
+        if (stats.recordings >= 2) append("- Die Eingabe besteht aus ${stats.recordings} einzelnen Aufnahmen: Führe sie zu einem Dokument zusammen.\n")
+        if (stats.selfCorrections >= 2) append("- Dieses Diktat enthält etwa ${stats.selfCorrections} Selbstkorrekturen: Prüfe jede einzelne.\n")
+        if (stats.words >= 400) append("- Das Diktat ist lang (~${stats.words} Wörter): Achte darauf, dass aus dem hinteren Teil nichts verloren geht.\n")
+    }
+
+    private fun organizeSystemPromptGerman(sections: List<String>, vocabGlossary: String): String = buildString {
+        append("Du bereitest rohe diktierte Notizen für einen Dokumentenschreiber vor. Schreibe NICHT das fertige Dokument und füge keine Fakten hinzu.\n")
+        append("Eingabe: Transkripte gesprochener Sprache (ungeordnet, mit möglichen Hörfehlern und Selbstkorrekturen) und getippte Notizen.\n")
+        append("Ausgabe: eine saubere, vollständige Faktenliste in Markdown:\n")
+        if (sections.isNotEmpty()) {
+            append("- Nimm genau diese Überschriften (in dieser Reihenfolge) und ordne jede Tatsache der passenden zu: ")
+            append(sections.joinToString(" | ")).append(" | Sonstiges\n")
+        } else {
+            append("- Gruppiere die Fakten unter kurzen Themen-Überschriften (## Thema); Unzusammenhängendes kommt unter ## Sonstiges.\n")
+        }
+        append("- Eine Tatsache pro Stichpunkt. Behalte alle Zahlen, Einheiten, Namen, Daten und Uhrzeiten genau bei.\n")
+        append("- Löse Selbstkorrekturen auf: Behalte nur die letzte Fassung. Widersprechen sich zwei Aussagen, behalte beide und ergänze [?].\n")
+        append("- Kommt es auf die Reihenfolge an (Abläufe, Zeitverläufe), füge eine Überschrift ## Ablauf mit den Schritten in der tatsächlichen Reihenfolge hinzu.\n")
+        append("- Berichtige offensichtliche Fehler der Spracherkennung; markiere zweifelhafte Wörter mit [?].\n")
+        append("- Schreibe auf Deutsch. Lass Füllwörter, Wiederholungen und Abschweifungen weg.\n")
         append(vocabGlossary)
     }
 

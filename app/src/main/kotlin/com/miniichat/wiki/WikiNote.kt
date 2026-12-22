@@ -1,5 +1,6 @@
 package com.miniichat.wiki
 
+import com.miniichat.util.tr
 import java.time.Instant
 
 /**
@@ -46,7 +47,7 @@ data class WikiNote(
         /** Characters that would break [[wikilinks]] or file names. */
         fun sanitizeTitle(t: String): String =
             t.replace(Regex("[\\[\\]|#^\\\\/:*?\"<>\\n\\r\\t]"), " ").replace(Regex("\\s+"), " ").trim()
-                .ifBlank { "Untitled" }.take(120)
+                .ifBlank { tr("Untitled", "Ohne Titel") }.take(120)
     }
 }
 

@@ -1,5 +1,6 @@
 package com.miniichat.importer
 
+import com.miniichat.util.tr
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.net.URLDecoder
@@ -28,7 +29,7 @@ object TextBundleImport {
     private val TEXT_NAMES = listOf("text.markdown", "text.md", "text.txt")
     private val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "heic")
 
-    class TooLarge : Exception("The export is too large")
+    class TooLarge : Exception(tr("The export is too large", "Der Export ist zu groß"))
 
     /** All entries of a zip (nested .textpack files unpacked in place). Unsafe paths are skipped. */
     fun entries(input: InputStream, prefix: String = "", budget: LongArray = longArrayOf(MAX_TOTAL)): Map<String, ByteArray> {

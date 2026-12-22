@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.security.KeyChain
@@ -134,7 +135,7 @@ fun GatewayLoginDialog(url: String, clientCert: String?, check: suspend (page: S
 
                         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                             handler.cancel()
-                            report("Certificate not trusted (${error.primaryError})", Uri.parse(error.url))
+                            report(tr("Certificate not trusted (${error.primaryError})", "Zertifikat nicht vertrauenswürdig (${error.primaryError})"), Uri.parse(error.url))
                         }
 
                         override fun onPageFinished(view: WebView, u: String?) {

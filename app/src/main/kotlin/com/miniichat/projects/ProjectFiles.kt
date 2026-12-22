@@ -1,5 +1,6 @@
 package com.miniichat.projects
 
+import com.miniichat.util.tr
 import com.miniichat.wiki.Frontmatter
 import java.time.Instant
 
@@ -65,7 +66,7 @@ object ProjectFiles {
             id = strOrNull(f, "id")?.takeIf { ProjectItem.ID_RE.matches(it) } ?: fallbackId,
             projectId = strOrNull(f, "project") ?: fallbackProject,
             kind = kind,
-            title = str(f, "title").ifBlank { "Untitled" },
+            title = str(f, "title").ifBlank { tr("Untitled", "Ohne Titel") },
             status = ItemStatus.parse(f["status"] as? String),
             date = strOrNull(f, "date")?.let { Dates.normDate(it) },
             time = strOrNull(f, "time")?.let { Dates.normTime(it) },
@@ -103,7 +104,7 @@ object ProjectFiles {
         val now = System.currentTimeMillis()
         return Project(
             id = strOrNull(f, "id") ?: fallbackId,
-            title = str(f, "title").ifBlank { "Project" },
+            title = str(f, "title").ifBlank { tr("Project", "Projekt") },
             description = p.body.trim(),
             icon = str(f, "icon").ifBlank { "📁" },
             archived = str(f, "archived").equals("true", true),

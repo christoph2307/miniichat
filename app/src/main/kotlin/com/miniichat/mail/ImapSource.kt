@@ -1,5 +1,6 @@
 package com.miniichat.mail
 
+import com.miniichat.util.tr
 import com.sun.mail.imap.IMAPFolder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,7 +32,7 @@ class ImapSource(private val account: MailAccount) : MailSource {
         try {
             store.connect(account.host, account.port, account.user, account.password)
         } catch (e: AuthenticationFailedException) {
-            throw MailAuthFailed(e.message ?: "Login failed")
+            throw MailAuthFailed(e.message ?: tr("Login failed", "Anmeldung fehlgeschlagen"))
         } catch (e: Exception) {
             throw MailUnreachable(e.message ?: e.javaClass.simpleName, e)
         }
@@ -76,8 +77,8 @@ class ImapSource(private val account: MailAccount) : MailSource {
     override suspend fun download(remoteId: String): ByteArray = withContext(Dispatchers.IO) {
         val (validity, uid) = remoteId.split(':').let { (it.getOrNull(0)?.toLongOrNull() ?: -1L) to (it.getOrNull(1)?.toLongOrNull() ?: -1L) }
         withFolder<ByteArray> { f ->
-            if (validity >= 0 && f.uidValidity != validity) throw MailUnreachable("Mailbox changed (UIDVALIDITY); fetch the list again")
-            val m = f.getMessageByUID(uid) ?: throw MailUnreachable("Mail no longer on the server")
+            if (validity >= 0 && f.uidValidity != validity) throw MailUnreachable(tr("Mailbox changed (UIDVALIDITY); fetch the list again", "Das Postfach hat sich geändert (UIDVALIDITY); rufe die Liste neu ab"))
+            val m = f.getMessageByUID(uid) ?: throw MailUnreachable(tr("Mail no longer on the server", "Die Mail ist nicht mehr auf dem Server"))
             ByteArrayOutputStream().also { m.writeTo(it) }.toByteArray()
         }
     }

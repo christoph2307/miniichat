@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -356,7 +357,7 @@ private fun AiPage(
                 Slider(value = temperature, onValueChange = { temperature = it; onChange { s -> s.copy(temperature = it) } },
                     valueRange = 0f..2f, steps = 19)
             }
-            WikiToggle(stringResource(R.string.setting_stream), "Server-Sent Events", settings.stream) { v -> onChange { s -> s.copy(stream = v) } }
+            WikiToggle(stringResource(R.string.setting_stream), tr("Server-Sent Events", "Text erscheint, während er entsteht (Server-Sent Events)"), settings.stream) { v -> onChange { s -> s.copy(stream = v) } }
         }
     }
 }

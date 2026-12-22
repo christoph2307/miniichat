@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
@@ -19,12 +21,15 @@ class AssistantStore(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     val assistantsFlow: Flow<List<Assistant>> =
-        context.assistantsDataStore.data.map { prefs ->
+        combine(
+            context.assistantsDataStore.data,
+            SettingsRepository(context).settings.map { it.language }.distinctUntilChanged()
+        ) { prefs, language ->
             val raw = prefs[key]
-            if (raw.isNullOrBlank()) AssistantPresets.defaults()
+            AssistantPresets.localized(if (raw.isNullOrBlank()) AssistantPresets.defaults()
             else runCatching {
                 json.decodeFromString(ListSerializer(Assistant.serializer()), raw)
-            }.getOrDefault(AssistantPresets.defaults())
+            }.getOrDefault(AssistantPresets.defaults()), com.miniichat.util.AppLocale.isGerman(language))
         }
 
     suspend fun snapshot(): List<Assistant> = assistantsFlow.first()

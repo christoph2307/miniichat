@@ -1,5 +1,6 @@
 package com.miniichat.plan
 
+import com.miniichat.util.tr
 import com.miniichat.mcp.sync.KaneoSync
 import com.miniichat.mcp.sync.ToolCaller
 import kotlinx.serialization.json.Json
@@ -59,7 +60,7 @@ object PlanSources {
 
     /** Markdown note text for the model: embeds and wiki-link brackets removed. */
     fun noteText(body: String): String = body
-        .replace(Regex("!\\[\\[([^\\]]+)]]"), "[file: $1]")
+        .replace(Regex("!\\[\\[([^\\]]+)]]"), tr("[file: $1]", "[Datei: $1]"))
         .replace(Regex("\\[\\[([^\\]|]+)\\|([^\\]]+)]]"), "$2")
         .replace(Regex("\\[\\[([^\\]]+)]]"), "$1")
         .trim()

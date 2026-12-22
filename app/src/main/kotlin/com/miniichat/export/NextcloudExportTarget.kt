@@ -1,5 +1,6 @@
 package com.miniichat.export
 
+import com.miniichat.util.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -34,29 +35,29 @@ class NextcloudExportTarget(
 ) : ExportTarget {
     override val id = "nextcloud"
     override val name = "Nextcloud"
-    override val description = "Uploads notes (Markdown + images, or a ZIP) to a folder in your Nextcloud via WebDAV."
+    override val description: String get() = tr("Uploads notes (Markdown + images, or a ZIP) to a folder in your Nextcloud via WebDAV.", "Lädt Notizen (Markdown + Bilder oder ZIP) per WebDAV in einen Ordner deiner Nextcloud.")
     override val capabilities = ExportCapabilities(assets = true, folders = true, preferredLinkStyle = LinkStyle.WIKILINK)
-    override val fields = listOf(
-        ConfigField("server_url", "Server URL", FieldType.URL, "https://cloud.example.org", required = true),
-        ConfigField("login_name", "User", FieldType.TEXT, "filled in by “Log in with Nextcloud”", required = true),
-        ConfigField("app_password", "App password", FieldType.SECRET, "filled in by login (or create one under Settings → Security)", required = true),
-        ConfigField("folder", "Target folder", FieldType.TEXT, "MiniiChat Wiki", default = "MiniiChat Wiki"),
-        ConfigField("mode", "Upload as", FieldType.CHOICE, default = "files",
-            choices = listOf("files" to "Markdown files + assets", "zip" to "Single ZIP file"))
+    override val fields get() = listOf(
+        ConfigField("server_url", tr("Server URL", "Server-URL"), FieldType.URL, "https://cloud.example.org", required = true),
+        ConfigField("login_name", tr("User", "Benutzer"), FieldType.TEXT, tr("filled in by “Log in with Nextcloud”", "wird durch „Mit Nextcloud anmelden“ ausgefüllt"), required = true),
+        ConfigField("app_password", tr("App password", "App-Passwort"), FieldType.SECRET, tr("filled in by login (or create one under Settings → Security)", "wird beim Anmelden ausgefüllt (oder unter Einstellungen → Sicherheit anlegen)"), required = true),
+        ConfigField("folder", tr("Target folder", "Zielordner"), FieldType.TEXT, "MiniiChat Wiki", default = "MiniiChat Wiki"),
+        ConfigField("mode", tr("Upload as", "Hochladen als"), FieldType.CHOICE, default = "files",
+            choices = listOf("files" to tr("Markdown files + assets", "Markdown-Dateien + Anhänge"), "zip" to tr("Single ZIP file", "Eine ZIP-Datei")))
     )
 
     override val login = object : InteractiveLogin {
-        override val label = "Log in with Nextcloud"
+        override val label get() = tr("Log in with Nextcloud", "Mit Nextcloud anmelden")
         override val credentialKeys = listOf("login_name", "app_password")
 
         override suspend fun begin(config: Map<String, String>): LoginStart = withContext(Dispatchers.IO) {
-            val server = normalizeServer(config["server_url"] ?: throw IllegalArgumentException("Enter the server URL first"))
+            val server = normalizeServer(config["server_url"] ?: throw IllegalArgumentException(tr("Enter the server URL first", "Gib zuerst die Server-URL ein")))
             val req = Request.Builder().url("$server/index.php/login/v2")
                 .post(ByteArray(0).toRequestBody(null))
                 .header("User-Agent", USER_AGENT)
                 .build()
             http.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) throw RuntimeException("Login flow not available (HTTP ${r.code}). Is this a Nextcloud ≥ 16 server?")
+                if (!r.isSuccessful) throw RuntimeException(tr("Login flow not available (HTTP ${r.code}). Is this a Nextcloud ≥ 16 server?", "Anmeldung nicht verfügbar (HTTP ${r.code}). Ist das ein Nextcloud-Server ab Version 16?"))
                 val o = Json.parseToJsonElement(r.body!!.string()).jsonObject
                 val poll = o["poll"]!!.jsonObject
                 LoginStart(
@@ -82,14 +83,14 @@ class NextcloudExportTarget(
                         )
                     }
                     404 -> null // not yet authorised
-                    else -> throw RuntimeException("Login failed (HTTP ${r.code})")
+                    else -> throw RuntimeException(tr("Login failed (HTTP ${r.code})", "Anmeldung fehlgeschlagen (HTTP ${r.code})"))
                 }
             }
         }
 
         override fun describe(config: Map<String, String>): String? =
             config["login_name"]?.takeIf { it.isNotBlank() && !config["app_password"].isNullOrBlank() }
-                ?.let { "Logged in as $it" }
+                ?.let { tr("Logged in as $it", "Angemeldet als $it") }
     }
 
     private fun auth(config: Map<String, String>) =
@@ -102,14 +103,14 @@ class NextcloudExportTarget(
                 .header("OCS-APIRequest", "true").header("Authorization", auth(config))
                 .header("User-Agent", USER_AGENT).get().build()
             http.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) return@use ExportResult(false, "HTTP ${r.code} — check user/app password")
+                if (!r.isSuccessful) return@use ExportResult(false, tr("HTTP ${r.code} — check user/app password", "HTTP ${r.code}: Benutzer und App-Passwort prüfen"))
                 val name = runCatching {
                     Json.parseToJsonElement(r.body!!.string()).jsonObject["ocs"]!!.jsonObject["data"]!!.jsonObject["display-name"]
                         .let { (it as JsonPrimitive).content }
                 }.getOrNull()
-                ExportResult(true, "Connected" + (name?.let { " as $it" } ?: ""))
+                ExportResult(true, tr("Connected", "Verbunden") + (name?.let { tr(" as $it", " als $it") } ?: ""))
             }
-        }.getOrElse { ExportResult(false, it.message ?: "Connection failed") }
+        }.getOrElse { ExportResult(false, it.message ?: tr("Connection failed", "Verbindung fehlgeschlagen")) }
     }
 
     override suspend fun export(bundle: ExportBundle, config: Map<String, String>, state: ExportState, progress: ExportProgress): ExportResult =
@@ -136,7 +137,7 @@ class NextcloudExportTarget(
                         .header("Authorization", authHeader).header("User-Agent", USER_AGENT).build()
                     http.newCall(req).execute().use { r ->
                         // 201 created, 405 already exists
-                        if (r.code != 201 && r.code != 405) throw RuntimeException("Cannot create folder $p (HTTP ${r.code})")
+                        if (r.code != 201 && r.code != 405) throw RuntimeException(tr("Cannot create folder $p (HTTP ${r.code})", "Ordner $p lässt sich nicht anlegen (HTTP ${r.code})"))
                     }
                 }
             }
@@ -145,7 +146,7 @@ class NextcloudExportTarget(
                 val req = Request.Builder().url(url(path)).put(body)
                     .header("Authorization", authHeader).header("User-Agent", USER_AGENT).build()
                 http.newCall(req).execute().use { r ->
-                    if (!r.isSuccessful) throw RuntimeException("Upload of ${path.substringAfterLast('/')} failed (HTTP ${r.code})")
+                    if (!r.isSuccessful) throw RuntimeException(tr("Upload of ${path.substringAfterLast('/')} failed (HTTP ${r.code})", "Hochladen von ${path.substringAfterLast('/')} fehlgeschlagen (HTTP ${r.code})"))
                 }
             }
 
@@ -159,7 +160,7 @@ class NextcloudExportTarget(
                         tmp.outputStream().use { ZipWriter.write(bundle, it, progress) }
                         put("$folder/wiki-export-$stamp.zip", tmp.asRequestBody("application/zip".toMediaType()))
                     } finally { tmp.delete() }
-                    return@withContext ExportResult(true, "Uploaded ZIP with ${bundle.documents.size} notes to /$folder",
+                    return@withContext ExportResult(true, tr("Uploaded ZIP with ${bundle.documents.size} notes to /$folder", "ZIP mit ${bundle.documents.size} Notizen nach /$folder hochgeladen"),
                         bundle.documents.map { ItemResult(it.id, true) }, webUrl)
                 }
 
@@ -196,10 +197,10 @@ class NextcloudExportTarget(
                 }
                 val failed = results.count { !it.ok }
                 ExportResult(failed == 0,
-                    if (failed == 0) "Uploaded ${results.size} notes to /$folder" else "$failed of ${results.size} failed",
+                    if (failed == 0) tr("Uploaded ${results.size} notes to /$folder", "${results.size} Notizen nach /$folder hochgeladen") else tr("$failed of ${results.size} failed", "$failed von ${results.size} fehlgeschlagen"),
                     results, webUrl)
             } catch (e: Exception) {
-                ExportResult(false, e.message ?: "Upload failed", location = webUrl)
+                ExportResult(false, e.message ?: tr("Upload failed", "Hochladen fehlgeschlagen"), location = webUrl)
             }
         }
 
@@ -207,7 +208,7 @@ class NextcloudExportTarget(
         const val USER_AGENT = "MiniiChat Lab (Android)"
         fun normalizeServer(s: String): String {
             var u = s.trim().trimEnd('/')
-            require(u.isNotEmpty()) { "Server URL missing" }
+            require(u.isNotEmpty()) { tr("Server URL missing", "Server-URL fehlt") }
             if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://$u"
             return u.removeSuffix("/index.php").removeSuffix("/remote.php/webdav")
         }

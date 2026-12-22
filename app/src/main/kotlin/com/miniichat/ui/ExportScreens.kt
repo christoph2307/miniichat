@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -85,9 +86,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class ExportSort(val label: String) {
-    UPDATED_DESC("Updated ↓"), UPDATED_ASC("Updated ↑"), CREATED_DESC("Created ↓"),
-    TITLE_ASC("Title A–Z"), TITLE_DESC("Title Z–A"), FOLDER("Folder"), LINKS("Most linked")
+enum class ExportSort(private val en: String, private val de: String) {
+    UPDATED_DESC("Updated ↓", "Geändert ↓"), UPDATED_ASC("Updated ↑", "Geändert ↑"), CREATED_DESC("Created ↓", "Erstellt ↓"),
+    TITLE_ASC("Title A–Z", "Titel A–Z"), TITLE_DESC("Title Z–A", "Titel Z–A"), FOLDER("Folder", "Ordner"),
+    LINKS("Most linked", "Am meisten verlinkt");
+
+    val label: String get() = tr(en, de)
 }
 
 @Composable
@@ -158,7 +162,7 @@ fun ExportScreen(
                 }
             }
             busy = false
-            android.widget.Toast.makeText(ctx, r.fold({ "Saved $it notes" }, { "Export failed: ${it.message}" }), android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(ctx, r.fold({ tr("Saved $it notes", "$it Notizen gespeichert") }, { tr("Export failed: ${it.message}", "Export fehlgeschlagen: ${it.message}") }), android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -178,7 +182,7 @@ fun ExportScreen(
             ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                 type = "application/zip"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }, null))
-        }.onFailure { android.widget.Toast.makeText(ctx, "Export failed: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+        }.onFailure { android.widget.Toast.makeText(ctx, tr("Export failed: ${it.message}", "Export fehlgeschlagen: ${it.message}"), android.widget.Toast.LENGTH_LONG).show() }
     }
 
     fun shareMarkdown() = scope.launch {
@@ -186,7 +190,7 @@ fun ExportScreen(
         val text = b.documents.joinToString("\n\n---\n\n") { it.markdown }
         ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
             type = "text/markdown"; putExtra(Intent.EXTRA_TEXT, text)
-            putExtra(Intent.EXTRA_SUBJECT, b.documents.singleOrNull()?.title ?: "Wiki export (${b.documents.size})")
+            putExtra(Intent.EXTRA_SUBJECT, b.documents.singleOrNull()?.title ?: tr("Wiki export (${b.documents.size})", "Wiki-Export (${b.documents.size})"))
         }, null))
     }
 
@@ -209,7 +213,7 @@ fun ExportScreen(
                 modifier = Modifier.weight(1f).padding(vertical = 4.dp)
             )
             Box {
-                IconButton(onClick = { folderMenu = true }) { Icon(Icons.Default.FilterList, contentDescription = "folder") }
+                IconButton(onClick = { folderMenu = true }) { Icon(Icons.Default.FilterList, contentDescription = tr("folder", "Ordner")) }
                 DropdownMenu(expanded = folderMenu, onDismissRequest = { folderMenu = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.export_all_folders)) }, onClick = { folderFilter = null; folderMenu = false })
                     index.folders().forEach { f ->
@@ -218,7 +222,7 @@ fun ExportScreen(
                 }
             }
             Box {
-                IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "sort") }
+                IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = tr("sort", "Sortieren")) }
                 DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                     ExportSort.entries.forEach { s ->
                         DropdownMenuItem(
@@ -230,7 +234,7 @@ fun ExportScreen(
             }
         }
         Text(
-            listOfNotNull(sort.label, folderFilter?.let { "📁 $it" }, "${visible.size} notes").joinToString(" · "),
+            listOfNotNull(sort.label, folderFilter?.let { "📁 $it" }, tr("${visible.size} notes", "${visible.size} Notizen")).joinToString(" · "),
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp)
         )
@@ -416,7 +420,7 @@ private fun TargetCard(t: ExportTarget, store: ExportConfigStore) {
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            status = "✗ " + (e.message ?: "Login failed")
+                            status = "✗ " + (e.message ?: tr("Login failed", "Anmeldung fehlgeschlagen"))
                         } finally { pending = false }
                     }
                 }) { Text(login.label) }
@@ -434,7 +438,7 @@ private fun TargetCard(t: ExportTarget, store: ExportConfigStore) {
             Button(onClick = {
                 scope.launch {
                     store.set(t.id, values)
-                    android.widget.Toast.makeText(ctx, "Saved", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(ctx, tr("Saved", "Gespeichert"), android.widget.Toast.LENGTH_SHORT).show()
                 }
             }) { Text(stringResource(R.string.save)) }
             OutlinedButton(enabled = t.available && !testing, onClick = {

@@ -1,5 +1,6 @@
 package com.miniichat.data
 
+import com.miniichat.util.tr
 import kotlinx.serialization.Serializable
 
 /**
@@ -375,6 +376,7 @@ object DocTemplates {
      */
     fun prompt(t: DocTemplate, compact: Boolean = false): String = buildString {
         val lang = when (t.language) { "de" -> "German (Deutsch)"; "en" -> "English"; else -> null }
+        if (tr("en", "de") == "de") { germanPrompt(t, compact); return@buildString }
         append("\n\n---\nOUTPUT TEMPLATE: ").append(t.name).append('\n')
         if (compact) {
             // short version for small on-device models
@@ -392,6 +394,30 @@ object DocTemplates {
         if (t.instructions.isNotBlank()) append(t.instructions.trim()).append('\n')
         if (t.folder.isNotBlank() || t.tags.isNotEmpty()) {
             append("Wiki frontmatter defaults: ")
+            if (t.folder.isNotBlank()) append("folder: ").append(t.folder).append("  ")
+            if (t.tags.isNotEmpty()) append("tags: [").append(t.tags.joinToString(", ")).append(']')
+            append('\n')
+        }
+        append("<template>\n").append(t.structure.trim()).append("\n</template>\n")
+    }
+
+    private fun StringBuilder.germanPrompt(t: DocTemplate, compact: Boolean) {
+        val lang = if (t.language == "en") "Englisch" else "Deutsch"
+        append("\n\n---\nAUSGABEVORLAGE: ").append(t.name).append('\n')
+        if (compact) {
+            append("Fülle diese Markdown-Vorlage mit den Angaben des Nutzers. Behalte Abschnitte und Reihenfolge bei. ")
+            append("Nimm nur Fakten aus der Eingabe; schreibe „—“ in leere Abschnitte und [?] bei Unklarem. Schreibe auf $lang.\n")
+        } else {
+            append("Schreibe das Ergebnis als EIN Markdown-Dokument nach dieser Vorlage: gleiche Abschnitte, gleiche Reihenfolge. ")
+            append("Fülle jeden Abschnitt nur mit Angaben aus der Eingabe des Nutzers (Text, Diktat, Fotos). ")
+            append("Gibt es zu einem Abschnitt nichts, schreibe „—“; markiere Unsicheres mit [?]; erfinde nie Fakten, Namen, Daten oder Zahlen. ")
+            append("Schreibe das ganze Dokument auf $lang, auch wenn die Eingabe in einer anderen Sprache ist")
+            append(if (t.language.isBlank()) ", und übersetze die Überschriften ins Deutsche. " else ", und behalte die Überschriften der Vorlage. ")
+            append("Ersetze die <Platzhalter>; lass Tabellenzeilen weg, die leer bleiben würden.\n")
+        }
+        if (t.instructions.isNotBlank()) append(t.instructions.trim()).append('\n')
+        if (t.folder.isNotBlank() || t.tags.isNotEmpty()) {
+            append("Vorgaben für das Wiki-Frontmatter: ")
             if (t.folder.isNotBlank()) append("folder: ").append(t.folder).append("  ")
             if (t.tags.isNotEmpty()) append("tags: [").append(t.tags.joinToString(", ")).append(']')
             append('\n')

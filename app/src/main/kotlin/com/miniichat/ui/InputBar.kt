@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -177,7 +178,7 @@ fun InputBar(
         pendingPhotoPath = f.absolutePath
         runCatching { takePhoto.launch(uri) }.onFailure {
             pendingPhotoPath = null
-            android.widget.Toast.makeText(ctx, it.message ?: "No camera app", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(ctx, it.message ?: tr("No camera app", "Keine Kamera-App"), android.widget.Toast.LENGTH_LONG).show()
         }
     }
 
@@ -401,7 +402,7 @@ fun InputBar(
             ) {
                 Icon(
                     imageVector = Icons.Default.ArrowUpward,
-                    contentDescription = "send",
+                    contentDescription = tr("send", "Senden"),
                     tint = sendFg,
                     modifier = Modifier.size(20.dp)
                 )
@@ -453,7 +454,7 @@ private fun AttachmentChip(att: Attachment, onRemove: () -> Unit) {
         ) {
             Icon(
                 Icons.Default.Close,
-                contentDescription = "remove",
+                contentDescription = tr("remove", "Entfernen"),
                 modifier = Modifier.size(12.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )

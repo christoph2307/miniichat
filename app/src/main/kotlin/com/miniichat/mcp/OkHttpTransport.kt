@@ -1,5 +1,6 @@
 package com.miniichat.mcp
 
+import com.miniichat.util.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -94,11 +95,11 @@ class OkHttpTransport(
                         r.header(PEER)?.let { h[McpClient.PEER_HEADER] = listOf(it) }
                         return@withContext HttpResponse(r.code, h, text)
                     }
-                } ?: throw java.io.IOException("Bad redirect from $current")
+                } ?: throw java.io.IOException(tr("Bad redirect from $current", "Fehlerhafte Umleitung von $current"))
                 hops += current.toString()
                 current = next
             }
-            throw java.io.IOException("Too many redirects: " + hops.joinToString(" → "))
+            throw java.io.IOException(tr("Too many redirects: ", "Zu viele Umleitungen: ") + hops.joinToString(" → "))
         }
 
     private companion object {

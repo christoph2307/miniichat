@@ -1,5 +1,6 @@
 package com.miniichat.mail
 
+import com.miniichat.util.tr
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
@@ -123,9 +124,9 @@ class Mailbox(private val context: Context) {
 
     /** Download and parse one mail (content and attachments). */
     suspend fun download(h: MailHeader): Email {
-        val a = account(h.accountId) ?: throw MailUnreachable("Account was removed")
+        val a = account(h.accountId) ?: throw MailUnreachable(tr("Account was removed", "Das Konto wurde entfernt"))
         val bytes = source(a).download(h.remoteId)
-        return EmailParser.parse(bytes) ?: throw MailUnreachable("Could not read the mail")
+        return EmailParser.parse(bytes) ?: throw MailUnreachable(tr("Could not read the mail", "Die Mail lässt sich nicht lesen"))
     }
 
     /** Check login: lists one mail. */
@@ -133,8 +134,8 @@ class Mailbox(private val context: Context) {
 
     companion object {
         fun describe(e: Throwable): String = when (e) {
-            is MailAuthFailed -> e.message ?: "Login failed"
-            is MailUnreachable -> "Not reachable: ${e.message}"
+            is MailAuthFailed -> e.message ?: tr("Login failed", "Anmeldung fehlgeschlagen")
+            is MailUnreachable -> tr("Not reachable: ${e.message}", "Nicht erreichbar: ${e.message}")
             else -> e.message ?: e.javaClass.simpleName
         }
     }

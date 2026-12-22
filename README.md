@@ -22,7 +22,9 @@
   chips. Optionally also send the raw WAV as `input_audio` to audio-capable models.
 - **Science presets** — *Lab notebook* 🔬 (Objective / Materials / Procedure / Observations / Results / Next steps,
   flags uncertain ASR terms with `[?]`, never invents numbers) and *Project report* 📋 assistants.
-- German UI strings for the new features; installs side-by-side with upstream (`com.miniichat.lab`).
+- **English / German app language** (Settings → Appearance & language), applied at once: screens, messages, notifications,
+  built-in assistants and templates, generated notes and all prompts to the AI. New texts in code: `tr("english", "deutsch")`
+  (`util/Lang.kt`); a test checks that every string resource has a German version. Installs side-by-side with upstream (`com.miniichat.lab`).
 
 - **Obsidian-style wiki** — save any AI reply as a Markdown note (photos embedded), virtual folders,
   `[[wikilinks]]` with backlinks / unlinked mentions, tags, callouts, tables, task lists. Local auto-linking

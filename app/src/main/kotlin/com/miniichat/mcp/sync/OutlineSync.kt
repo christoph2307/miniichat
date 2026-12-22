@@ -1,5 +1,6 @@
 package com.miniichat.mcp.sync
 
+import com.miniichat.util.tr
 import com.miniichat.export.OutlineMarkdown
 import com.miniichat.mcp.McpProtocolError
 import com.miniichat.mcp.sync.KaneoSync.Companion.s
@@ -147,9 +148,9 @@ class OutlineSync(
             .firstOrNull { it.s("name").equals(collectionName, ignoreCase = true) }?.s("id")
         val id = found ?: tools.call("create_collection", buildJsonObject {
             put("name", collectionName)
-            put("description", "Projects and notes from MiniiChat (updated by sync).")
+            put("description", tr("Projects and notes from MiniiChat (updated by sync).", "Projekte und Notizen aus MiniiChat (wird beim Abgleich aktualisiert)."))
         }).jsonValues().firstNotNullOfOrNull { KaneoSync.findId(it) }
-            ?: throw McpProtocolError("Could not create the Outline collection")
+            ?: throw McpProtocolError(tr("Could not create the Outline collection", "Die Outline-Sammlung lässt sich nicht anlegen"))
         state.put("collection:$collectionName", id)
         return id
     }
@@ -162,7 +163,7 @@ class OutlineSync(
             put("publish", true)
         })
         val o = r.jsonValues().filterIsInstance<JsonObject>().firstOrNull { KaneoSync.findId(it) != null }
-            ?: throw McpProtocolError("create_document: no id")
+            ?: throw McpProtocolError(tr("create_document: no id", "create_document: keine ID"))
         state.put("d:${d.noteId}", KaneoSync.findId(o)!!)
         o.s("url")?.let { state.put("u:${d.noteId}", it) }
         state.put("new:${d.noteId}", "1")

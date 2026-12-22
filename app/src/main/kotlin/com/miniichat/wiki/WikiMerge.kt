@@ -1,5 +1,7 @@
 package com.miniichat.wiki
 
+import com.miniichat.util.tr
+
 /**
  * Helpers for pages that grow over several chats/recordings:
  *  - sections of embeds (## Images, ## Recordings) that only ever get added to
@@ -35,7 +37,7 @@ object WikiMerge {
         }
     }
 
-    private val SOURCES_HEAD = Regex("^> \\[!info]-? ?Sources?\\s*$", RegexOption.MULTILINE)
+    private val SOURCES_HEAD = Regex("^> \\[!info]-? ?(?:Sources?|Quellen?)\\s*$", RegexOption.MULTILINE)
 
     /** Character range of the Sources callout (header + following `>` lines). */
     fun sourcesRange(body: String): IntRange? {
@@ -62,7 +64,7 @@ object WikiMerge {
         val key = Regex("\\((miniichat://[^)]+)\\)").find(entry)?.groupValues?.get(1)
         if (existing.any { it == entry || (key != null && it.contains(key)) }) return body
         val all = existing + entry
-        val callout = "> [!info]- Sources\n" + all.joinToString("\n") { "> - $it" } + "\n"
+        val callout = "> [!info]- " + tr("Sources", "Quellen") + "\n" + all.joinToString("\n") { "> - $it" } + "\n"
         val r = sourcesRange(body)
         return if (r != null) {
             body.substring(0, r.first) + callout.trimEnd('\n') + body.substring(r.last + 1).let { if (it.isBlank()) "\n" else it }
@@ -83,20 +85,26 @@ object WikiMerge {
         // the model may have copied the old Sources callout verbatim → rebuild it from both versions
         val sources = (sourceLines(oldBody) + sourceLines(out)).distinct()
         sourcesRange(out)?.let { r -> out = out.removeRange(r).trimEnd() + "\n" }
-        if (missingImg.isNotEmpty()) out = addToSection(out, "Images", missingImg, listOf("Bilder", "Fotos", "Photos"))
-        if (missingAudio.isNotEmpty()) out = addToSection(out, "Recordings", missingAudio, listOf("Aufnahmen", "Audio"))
+        if (missingImg.isNotEmpty()) out = addToSection(out, tr("Images", "Bilder"), missingImg, listOf("Images", "Bilder", "Fotos", "Photos"))
+        if (missingAudio.isNotEmpty()) out = addToSection(out, tr("Recordings", "Aufnahmen"), missingAudio, listOf("Recordings", "Aufnahmen", "Audio"))
         for (s in sources) out = addSource(out, s)
         return out
     }
 
     /** System-prompt addendum for a chat that updates an existing page. */
     fun updatePrompt(note: WikiNote): String = buildString {
-        append("\n\n---\nYou are UPDATING an existing wiki page (shown below between <page> tags). ")
-        append("Merge the new information from the user's latest message (dictated recordings, photos, notes) into it. ")
-        append("Return the COMPLETE updated page as one Markdown document with the same YAML frontmatter title. ")
-        append("Keep all existing facts, numbers, [[links]] and embeds (![[...]]) unless the user explicitly corrects them; ")
-        append("put new observations into the fitting sections (or a new dated section) and mark contradictions with [?]. ")
-        append("Do not add the Sources callout — the app maintains it.\n\n<page>\n")
+        append(tr("\n\n---\nYou are UPDATING an existing wiki page (shown below between <page> tags). " +
+            "Merge the new information from the user's latest message (dictated recordings, photos, notes) into it. " +
+            "Return the COMPLETE updated page as one Markdown document with the same YAML frontmatter title. " +
+            "Keep all existing facts, numbers, [[links]] and embeds (![[...]]) unless the user explicitly corrects them; " +
+            "put new observations into the fitting sections (or a new dated section) and mark contradictions with [?]. " +
+            "Do not add the Sources callout — the app maintains it.\n\n<page>\n",
+            "\n\n---\nDu AKTUALISIERST eine vorhandene Wiki-Seite (unten zwischen den <page>-Tags). " +
+            "Arbeite die neuen Angaben aus der letzten Nachricht des Nutzers (diktierte Aufnahmen, Fotos, Notizen) ein. " +
+            "Gib die VOLLSTÄNDIGE aktualisierte Seite als ein Markdown-Dokument mit demselben title im YAML-Frontmatter zurück. " +
+            "Behalte alle vorhandenen Fakten, Zahlen, [[Links]] und Einbettungen (![[...]]), außer der Nutzer korrigiert sie ausdrücklich; " +
+            "setze neue Beobachtungen in die passenden Abschnitte (oder einen neuen Abschnitt mit Datum) und markiere Widersprüche mit [?]. " +
+            "Schreibe auf Deutsch. Füge den Quellen-Kasten nicht hinzu, den pflegt die App.\n\n<page>\n"))
         append(Frontmatter.write(note.copy(source = "")).trim())
         append("\n\n")
         append(note.body.trim())

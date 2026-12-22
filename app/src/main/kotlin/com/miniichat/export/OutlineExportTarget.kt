@@ -1,5 +1,6 @@
 package com.miniichat.export
 
+import com.miniichat.util.tr
 import com.miniichat.wiki.WikiSyntax
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -34,14 +35,14 @@ class OutlineExportTarget(
 ) : ExportTarget {
     override val id = "outline"
     override val name = "Outline"
-    override val description = "Creates/updates documents in an Outline collection, with folders as nested documents and working links."
+    override val description: String get() = tr("Creates/updates documents in an Outline collection, with folders as nested documents and working links.", "Erstellt und aktualisiert Dokumente in einer Outline-Sammlung, mit Ordnern als Unterdokumenten und funktionierenden Links.")
     override val capabilities = ExportCapabilities(assets = true, folders = true, preferredLinkStyle = LinkStyle.MARKDOWN_RELATIVE)
-    override val fields = listOf(
-        ConfigField("base_url", "Outline URL", FieldType.URL, "https://app.getoutline.com", default = "https://app.getoutline.com", required = true),
-        ConfigField("api_key", "API key", FieldType.SECRET, "Outline → Settings → API & Apps → New API key", required = true),
-        ConfigField("collection", "Collection", FieldType.TEXT, "Name or id — created if it doesn't exist", default = "Lab Wiki"),
-        ConfigField("nest_folders", "Folders as nested documents", FieldType.BOOLEAN, default = "true"),
-        ConfigField("publish", "Publish documents", FieldType.BOOLEAN, "Off = drafts", default = "true")
+    override val fields get() = listOf(
+        ConfigField("base_url", tr("Outline URL", "Outline-URL"), FieldType.URL, "https://app.getoutline.com", default = "https://app.getoutline.com", required = true),
+        ConfigField("api_key", tr("API key", "API-Schlüssel"), FieldType.SECRET, tr("Outline → Settings → API & Apps → New API key", "Outline → Einstellungen → API & Apps → Neuer API-Schlüssel"), required = true),
+        ConfigField("collection", tr("Collection", "Sammlung"), FieldType.TEXT, tr("Name or id — created if it doesn't exist", "Name oder ID; wird angelegt, wenn es sie nicht gibt"), default = "Lab Wiki"),
+        ConfigField("nest_folders", tr("Folders as nested documents", "Ordner als Unterdokumente"), FieldType.BOOLEAN, default = "true"),
+        ConfigField("publish", tr("Publish documents", "Dokumente veröffentlichen"), FieldType.BOOLEAN, tr("Off = drafts", "Aus = Entwürfe"), default = "true")
     )
 
     private val JSON = "application/json; charset=utf-8".toMediaType()
@@ -77,8 +78,8 @@ class OutlineExportTarget(
             val d = call(config, "auth.info", JsonObject(emptyMap()))
             val user = (d as? JsonObject)?.get("user")?.str("name")
             val team = (d as? JsonObject)?.get("team")?.str("name")
-            ExportResult(true, "Connected" + (user?.let { " as $it" } ?: "") + (team?.let { " ($it)" } ?: ""))
-        }.getOrElse { ExportResult(false, it.message ?: "Connection failed") }
+            ExportResult(true, tr("Connected", "Verbunden") + (user?.let { tr(" as $it", " als $it") } ?: "") + (team?.let { " ($it)" } ?: ""))
+        }.getOrElse { ExportResult(false, it.message ?: tr("Connection failed", "Verbindung fehlgeschlagen")) }
     }
 
     private fun resolveCollection(config: Map<String, String>, state: ExportState): String {
@@ -87,7 +88,7 @@ class OutlineExportTarget(
         val list = call(config, "collections.list", buildJsonObject { put("limit", 100) }) as? JsonArray ?: JsonArray(emptyList())
         val hit = list.firstOrNull { it.str("id") == wanted || it.str("name").equals(wanted, ignoreCase = true) }
         val id = hit?.str("id") ?: call(config, "collections.create", buildJsonObject { put("name", wanted) }).str("id")
-            ?: throw RuntimeException("Could not create collection $wanted")
+            ?: throw RuntimeException(tr("Could not create collection $wanted", "Sammlung $wanted lässt sich nicht anlegen"))
         state.put("collection:$wanted", id)
         return id
     }
@@ -115,7 +116,7 @@ class OutlineExportTarget(
             put("title", title); put("text", text); put("collectionId", collectionId); put("publish", publish)
             if (parentId != null) put("parentDocumentId", parentId)
         })
-        val id = d.str("id") ?: throw RuntimeException("documents.create returned no id")
+        val id = d.str("id") ?: throw RuntimeException(tr("documents.create returned no id", "documents.create lieferte keine ID"))
         val pair = id to (d.str("url") ?: "")
         state.put(key, pair.first + "|" + pair.second)
         return pair
@@ -139,7 +140,7 @@ class OutlineExportTarget(
         val rb = Request.Builder().url(absolute).post(mb.build())
         if (absolute.startsWith(base(config))) rb.header("Authorization", "Bearer ${config["api_key"].orEmpty().trim()}")
         http.newCall(rb.build()).execute().use { r ->
-            if (!r.isSuccessful && r.code != 204) throw RuntimeException("Image upload ${a.name} failed (HTTP ${r.code})")
+            if (!r.isSuccessful && r.code != 204) throw RuntimeException(tr("Image upload ${a.name} failed (HTTP ${r.code})", "Hochladen des Bildes ${a.name} fehlgeschlagen (HTTP ${r.code})"))
         }
         val full = if (attachmentUrl.startsWith("http")) attachmentUrl else base(config) + attachmentUrl
         state.put(key, full)
@@ -151,7 +152,7 @@ class OutlineExportTarget(
             val publish = config["publish"] != "false"
             val nest = config["nest_folders"] != "false"
             val collectionId = try { resolveCollection(config, state) } catch (e: Exception) {
-                return@withContext ExportResult(false, e.message ?: "Collection error")
+                return@withContext ExportResult(false, e.message ?: tr("Collection error", "Fehler bei der Sammlung"))
             }
             val total = bundle.documents.size * 2
             var done = 0
@@ -179,7 +180,7 @@ class OutlineExportTarget(
                         upsertDoc(config, state, key, d.title, "…", collectionId, parent, publish)
                     else state.get(key)!!.split('|').let { it[0] to it[1] }
                 }
-                if (r.isFailure) results.add(ItemResult(d.id, false, r.exceptionOrNull()?.message ?: "failed"))
+                if (r.isFailure) results.add(ItemResult(d.id, false, r.exceptionOrNull()?.message ?: tr("failed", "fehlgeschlagen")))
                 progress.update(++done, total, d.title)
             }
 
@@ -198,7 +199,7 @@ class OutlineExportTarget(
             }
             val failed = results.count { !it.ok }
             ExportResult(failed == 0,
-                if (failed == 0) "Exported ${bundle.documents.size} notes to Outline" else "$failed of ${results.size} failed",
+                if (failed == 0) tr("Exported ${bundle.documents.size} notes to Outline", "${bundle.documents.size} Notizen nach Outline exportiert") else tr("$failed of ${results.size} failed", "$failed von ${results.size} fehlgeschlagen"),
                 results, results.firstOrNull { it.ok }?.remoteUrl ?: base(config))
         }
 

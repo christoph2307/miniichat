@@ -1,5 +1,6 @@
 package com.miniichat.plan
 
+import com.miniichat.util.tr
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -118,7 +119,7 @@ object PlanParser {
             }
             var ref = o.s("existing", "existingRef", "existingId")
             if (match != MatchKind.NEW && (ref == null || ref !in refs)) {
-                if (ref != null) warnings += "\"$title\": unknown existing task $ref, treated as new"
+                if (ref != null) warnings += tr("\"$title\": unknown existing task $ref, treated as new", "„$title“: unbekannte vorhandene Aufgabe $ref, als neu behandelt")
                 match = MatchKind.NEW; ref = null
             }
             if (match == MatchKind.NEW) ref = null
@@ -153,7 +154,7 @@ object PlanParser {
                 var cur: String? = p
                 var steps = 0
                 while (cur != null && steps++ < tasks.size) {
-                    if (cur == t.key) { warnings += "\"${t.title}\": circular parent removed"; p = null; break }
+                    if (cur == t.key) { warnings += tr("\"${t.title}\": circular parent removed", "„${t.title}“: kreisförmige Zuordnung entfernt"); p = null; break }
                     val c = cur
                     cur = if (parent.containsKey(c)) parent[c] else tasks.firstOrNull { it.key == c }?.parent?.takeIf { it in keys && it != c }
                 }
@@ -181,7 +182,7 @@ object PlanParser {
             val anc = ancestors(t.key)
             for (d in t.dependsOn.distinct()) {
                 if (d !in keys || d == t.key || d in anc || t.key in ancestors(d)) continue
-                if (reaches(d, t.key)) { warnings += "\"${t.title}\": circular dependency on $d removed"; continue }
+                if (reaches(d, t.key)) { warnings += tr("\"${t.title}\": circular dependency on $d removed", "„${t.title}“: kreisförmige Abhängigkeit von $d entfernt"); continue }
                 deps[t.key]!!.add(d)
             }
         }
@@ -306,7 +307,9 @@ object Schedule {
 data class PlanSource(val label: String, val text: String)
 
 object PlanPrompt {
-    const val SYSTEM = """You are a project planner. You get everything known about one project from several sources (project summary, notes, downloaded emails and attachments, chats, Outline documents) and the list of tasks that already exist (in the app or in Kaneo).
+    val SYSTEM: String get() = tr(ENGLISH, GERMAN)
+
+    private const val ENGLISH = """You are a project planner. You get everything known about one project from several sources (project summary, notes, downloaded emails and attachments, chats, Outline documents) and the list of tasks that already exist (in the app or in Kaneo).
 Produce a to-do plan for the project.
 
 Rules:
@@ -328,16 +331,38 @@ Answer with ONE JSON object only, no prose:
 {"summary": "two or three sentences: goal, state, next milestone",
  "tasks": [{"key": "T1", "title": "...", "description": "...", "parent": null, "dependsOn": [], "estimateHours": 4, "due": null, "priority": "medium", "match": "new", "existing": null, "enhancement": "", "sources": ["..."]}]}"""
 
+    private const val GERMAN = """Du bist Projektplaner. Du bekommst alles, was über ein Projekt bekannt ist, aus mehreren Quellen (Projektzusammenfassung, Notizen, heruntergeladene E-Mails und Anhänge, Chats, Outline-Dokumente) und die Liste der Aufgaben, die es schon gibt (in der App oder in Kaneo).
+Erstelle einen Aufgabenplan für das Projekt.
+
+Regeln:
+- Aufgaben sind konkrete, umsetzbare Arbeitsschritte. Schreibe alle Titel, Beschreibungen, Ergänzungen und die Zusammenfassung auf Deutsch, auch wenn eine Quelle in einer anderen Sprache ist; Eigennamen und Fachbegriffe bleiben, wie sie sind.
+- Aufbau: Hauptaufgaben mit Unteraufgaben. Eine Unteraufgabe nennt ihre Hauptaufgabe mit "parent" (deren key). Höchstens zwei Ebenen.
+- Abhängigkeiten: "dependsOn" nennt die keys der Aufgaben, die FERTIG sein müssen, bevor diese beginnen kann (Kaneo kennt nur „blockiert“ / „blockiert durch“). Nur echte Abhängigkeiten; keine Kreise.
+- Vorhandene Aufgaben: Prüfe vor jeder neuen Aufgabe, ob eine vorhandene sie schon abdeckt, auch bei anderer Formulierung oder in einer anderen Sprache.
+  - Abgedeckt und nichts fehlt → "match": "same", "existing": deren ref. Nimm sie auf, damit der Plan vollständig ist (sie darf Unteraufgaben und Abhängigkeiten haben).
+  - Abgedeckt, aber die Quellen ergänzen etwas (Frist, Umfang, Kontakt, Zahlen, Entscheidungen) → "match": "enhance", "existing": deren ref, "enhancement": nur das Neue, kurz.
+  - Sonst → "match": "new".
+  - Wiederhole erledigte Aufgaben nicht als neue Arbeit.
+- "estimateHours": deine Schätzung der Arbeitsstunden, nur wenn die Quellen dafür reichen; sonst null.
+- "due": yyyy-MM-dd nur, wenn eine Quelle eine Frist nennt oder klar erkennen lässt; sonst null.
+- "priority": eins von no-priority, low, medium, high, urgent.
+- "sources": kurze Bezeichnungen der Quellen, auf denen die Aufgabe beruht, wie in den Überschriften (z. B. "Mail: Angebot Pumpe").
+- Erfinde keine Arbeit, die keine Quelle stützt, außer naheliegender Vor- und Nacharbeit.
+
+Antworte nur mit EINEM JSON-Objekt, ohne weiteren Text (Feldnamen und Schlüsselwörter bleiben englisch):
+{"summary": "zwei oder drei Sätze: Ziel, Stand, nächster Meilenstein",
+ "tasks": [{"key": "T1", "title": "...", "description": "...", "parent": null, "dependsOn": [], "estimateHours": 4, "due": null, "priority": "medium", "match": "new", "existing": null, "enhancement": "", "sources": ["..."]}]}"""
+
     /** User message: sources trimmed to [budget] characters (later sources are cut first, in order). */
     fun build(projectTitle: String, description: String, today: LocalDate, sources: List<PlanSource>,
               existing: List<ExistingTask>, budget: Int = 60_000): String = buildString {
-        append("Project: ").append(projectTitle).append('\n')
-        append("Today: ").append(today).append(" (").append(today.dayOfWeek.name.lowercase()).append(")\n\n")
-        if (description.isNotBlank()) append("## Project summary\n").append(description.trim().take(4000)).append("\n\n")
-        append("## Existing tasks\n")
-        if (existing.isEmpty()) append("(none)\n")
+        append(tr("Project: ", "Projekt: ")).append(projectTitle).append('\n')
+        append(tr("Today: ", "Heute: ")).append(today).append(" (").append(tr(today.dayOfWeek.name.lowercase(), today.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.GERMAN))).append(")\n\n")
+        if (description.isNotBlank()) append(tr("## Project summary\n", "## Projektzusammenfassung\n")).append(description.trim().take(4000)).append("\n\n")
+        append(tr("## Existing tasks\n", "## Vorhandene Aufgaben\n"))
+        if (existing.isEmpty()) append(tr("(none)\n", "(keine)\n"))
         existing.take(300).forEach { e ->
-            append("- ref ").append(e.ref).append(" [").append(e.where).append(if (e.done) ", done" else ", open").append("] ")
+            append("- ref ").append(e.ref).append(" [").append(e.where).append(if (e.done) tr(", done", ", erledigt") else tr(", open", ", offen")).append("] ")
                 .append(e.title.take(200))
             val d = e.description.trim().replace(Regex("\\s+"), " ")
             if (d.isNotEmpty()) append(" — ").append(d.take(240))
@@ -346,12 +371,12 @@ Answer with ONE JSON object only, no prose:
         append('\n')
         var left = budget - length
         for (s in sources) {
-            if (left < 400) { append("## (further sources omitted: ").append(s.label).append(" …)\n"); break }
+            if (left < 400) { append(tr("## (further sources omitted: ", "## (weitere Quellen weggelassen: ")).append(s.label).append(" …)\n"); break }
             val body = s.text.trim()
             val cut = if (body.length > left - 200) body.take(maxOf(0, left - 200)) + "\n[…]" else body
             append("## ").append(s.label).append('\n').append(cut).append("\n\n")
             left = budget - length
         }
-        append("Create the plan now as JSON.")
+        append(tr("Create the plan now as JSON.", "Erstelle jetzt den Plan als JSON."))
     }
 }

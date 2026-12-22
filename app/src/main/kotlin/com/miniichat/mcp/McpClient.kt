@@ -1,5 +1,6 @@
 package com.miniichat.mcp
 
+import com.miniichat.util.tr
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -31,14 +32,14 @@ interface McpHttp {
 }
 
 /** The server answered 401: sign in (OAuth) or check the token. */
-open class McpAuthRequired(val wwwAuthenticate: String?, message: String = "Sign-in required") : Exception(message)
+open class McpAuthRequired(val wwwAuthenticate: String?, message: String = tr("Sign-in required", "Anmeldung nötig")) : Exception(message)
 
 /**
  * A company login (Authentik or similar) in front of the server stopped the request: the server itself
  * never saw it, so neither its API key nor its OAuth token helps. Needs a login session ([GatewayLogin]).
  */
 class McpGatewayLogin(val url: String, val loginHost: String) :
-    McpAuthRequired(null, "The company login ($loginHost) stopped the request to $url")
+    McpAuthRequired(null, tr("The company login ($loginHost) stopped the request to $url", "Der Firmen-Login ($loginHost) hat die Anfrage an $url aufgehalten"))
 
 /** The host could not be reached (no company Wi-Fi, VPN off, server down). */
 class McpUnreachable(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -191,7 +192,7 @@ class McpClient(
 
     private fun checkStatus(resp: HttpResponse) {
         if (resp.code == 401) throw McpAuthRequired(resp.header("WWW-Authenticate"))
-        if (resp.code == 403) throw McpAuthRequired(resp.header("WWW-Authenticate"), "Access denied (403)")
+        if (resp.code == 403) throw McpAuthRequired(resp.header("WWW-Authenticate"), tr("Access denied (403)", "Zugriff verweigert (403)"))
         if (!resp.ok) throw McpProtocolError(httpError(resp, url))
     }
 
@@ -209,8 +210,8 @@ class McpClient(
             val title = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
                 .find(body)?.groupValues?.get(1)?.replace(Regex("\\s+"), " ")?.trim()?.take(80)
             val said = when {
-                body.isEmpty() -> "empty body"
-                looksHtml -> "web page" + (title?.takeIf { it.isNotEmpty() }?.let { " \"$it\"" } ?: "")
+                body.isEmpty() -> tr("empty body", "leere Antwort")
+                looksHtml -> tr("web page", "Webseite") + (title?.takeIf { it.isNotEmpty() }?.let { " \"$it\"" } ?: "")
                 else -> body.replace(Regex("\\s+"), " ").take(200)
             }
             val who = listOfNotNull(resp.header(PEER_HEADER)?.let { "IP $it" }, resp.header("Server")?.let { "server $it" })
@@ -218,11 +219,12 @@ class McpClient(
             val target = resp.header(FINAL_URL_HEADER) ?: url
             val hint = if (resp.code == 404) when {
                 body.contains("not_found") || body.contains("Not found. MCP") ->
-                    " Outline answered itself: MCP is probably switched off for the workspace (Outline settings → AI / MCP)."
-                else -> " Check the address and path. If they are right, something in front of the server answered " +
-                    "(reverse proxy, VPN gateway)."
+                    tr(" Outline answered itself: MCP is probably switched off for the workspace (Outline settings → AI / MCP).", " Outline hat selbst geantwortet: MCP ist für den Arbeitsbereich vermutlich abgeschaltet (Outline-Einstellungen → KI / MCP).")
+                else -> tr(" Check the address and path. If they are right, something in front of the server answered " +
+                    "(reverse proxy, VPN gateway).",
+                    " Prüfe Adresse und Pfad. Wenn sie stimmen, hat etwas vor dem Server geantwortet (Reverse Proxy, VPN-Gateway).")
             } else ""
-            return "HTTP ${resp.code} from $target" + (if (who.isNotEmpty()) " ($who)" else "") + ": $said.$hint"
+            return tr("HTTP ${resp.code} from $target", "HTTP ${resp.code} von $target") + (if (who.isNotEmpty()) " ($who)" else "") + ": $said.$hint"
         }
 
         /** The JSON-RPC message answering [id], from a JSON or SSE body. */
@@ -246,15 +248,18 @@ class McpClient(
             val title = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
                 .find(body)?.groupValues?.get(1)?.replace(Regex("\\s+"), " ")?.trim()?.take(80)
             return when {
-                looksHtml -> "No answer to $method: a web page came back" +
-                    (title?.takeIf { it.isNotEmpty() }?.let { " (\"$it\")" } ?: "") + ", not the MCP endpoint" +
-                    (if (finalUrl != null) ". The request to $url was redirected to $finalUrl: a sign-in page or proxy " +
-                        "in front of the server, or a different address." else " from $url. Check the address and MCP path; " +
-                        "a sign-in page or proxy in front of the server shows the same.") + " (HTTP ${resp.code})"
-                body.isEmpty() -> "No answer to $method: the server replied HTTP ${resp.code} with an empty body" +
-                    (if (type.isNotEmpty()) " ($type)" else "") + ". It may only speak the older SSE transport " +
-                    "or the MCP path is wrong."
-                else -> "No answer to $method (HTTP ${resp.code}" + (if (type.isNotEmpty()) ", $type" else "") +
+                looksHtml -> tr("No answer to $method: a web page came back", "Keine Antwort auf $method: Es kam eine Webseite zurück") +
+                    (title?.takeIf { it.isNotEmpty() }?.let { " (\"$it\")" } ?: "") + tr(", not the MCP endpoint", ", nicht der MCP-Endpunkt") +
+                    (if (finalUrl != null) tr(". The request to $url was redirected to $finalUrl: a sign-in page or proxy " +
+                        "in front of the server, or a different address.", ". Die Anfrage an $url wurde nach $finalUrl umgeleitet: " +
+                        "eine Anmeldeseite oder ein Proxy vor dem Server, oder eine andere Adresse.")
+                    else tr(" from $url. Check the address and MCP path; a sign-in page or proxy in front of the server shows the same.",
+                        " von $url. Prüfe Adresse und MCP-Pfad; eine Anmeldeseite oder ein Proxy vor dem Server zeigt dasselbe.")) + " (HTTP ${resp.code})"
+                body.isEmpty() -> tr("No answer to $method: the server replied HTTP ${resp.code} with an empty body",
+                    "Keine Antwort auf $method: Der Server antwortete mit HTTP ${resp.code} ohne Inhalt") +
+                    (if (type.isNotEmpty()) " ($type)" else "") + tr(". It may only speak the older SSE transport or the MCP path is wrong.",
+                    ". Vielleicht spricht er nur das ältere SSE-Protokoll, oder der MCP-Pfad ist falsch.")
+                else -> tr("No answer to $method (HTTP ${resp.code}", "Keine Antwort auf $method (HTTP ${resp.code}") + (if (type.isNotEmpty()) ", $type" else "") +
                     "): " + body.replace(Regex("\\s+"), " ").take(200)
             }
         }

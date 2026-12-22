@@ -15,7 +15,7 @@ data class LoadedAttachment(
 )
 
 class AttachmentTooLargeException(val limitBytes: Long) :
-    RuntimeException("Attachment exceeds ${limitBytes / 1024 / 1024} MB limit")
+    RuntimeException(tr("Attachment exceeds ${limitBytes / 1024 / 1024} MB limit", "Der Anhang ist größer als ${limitBytes / 1024 / 1024} MB"))
 
 object AttachmentLoader {
     /** Hard cap to keep base64 + JSON-encoded payload under request limits and avoid OOM. */
@@ -46,7 +46,7 @@ object AttachmentLoader {
         // SIZE column isn't reported.
         val out = ByteArrayOutputStream()
         resolver.openInputStream(uri).use { input ->
-            requireNotNull(input) { "Cannot open input stream for $uri" }
+            requireNotNull(input) { tr("Cannot open input stream for $uri", "$uri lässt sich nicht öffnen") }
             val buf = ByteArray(64 * 1024)
             var total = 0L
             while (true) {

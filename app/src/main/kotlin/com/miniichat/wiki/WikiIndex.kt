@@ -1,5 +1,6 @@
 package com.miniichat.wiki
 
+import com.miniichat.util.tr
 /** A parsed `[[Target#Heading|Alias]]` link (or `![[embed]]`). */
 data class WikiLink(val target: String, val heading: String?, val alias: String?, val embed: Boolean, val range: IntRange)
 
@@ -143,7 +144,7 @@ class WikiIndex(val notes: List<WikiNote>) {
             if (n.folder.isNotBlank()) append(" (").append(n.folder).append(")")
             val t = allTags(n)
             if (t.isNotEmpty()) append(" ").append(t.joinToString(" ") { "#$it" })
-            if (n.aliases.isNotEmpty()) append(" aka ").append(n.aliases.joinToString(", "))
+            if (n.aliases.isNotEmpty()) append(tr(" aka ", " auch: ")).append(n.aliases.joinToString(", "))
             if (withSummary) {
                 val s = n.summary(140)
                 if (s.isNotBlank()) append(" — ").append(s)

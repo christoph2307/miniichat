@@ -1,5 +1,6 @@
 package com.miniichat.audio
 
+import com.miniichat.util.tr
 import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -30,11 +31,11 @@ class ClipRecorder(private val maxMs: Long = 10_000) {
     suspend fun record(target: File): Long = withContext(Dispatchers.IO) {
         stop = false
         val minBuf = AudioRecord.getMinBufferSize(WavIO.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        if (minBuf <= 0) throw IllegalStateException("Audio recording not supported on this device")
+        if (minBuf <= 0) throw IllegalStateException(tr("Audio recording not supported on this device", "Dieses Gerät unterstützt keine Tonaufnahme"))
         val bufSize = maxOf(minBuf * 2, WavIO.SAMPLE_RATE / 5 * 2)
         val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, WavIO.SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize)
-        if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); throw IllegalStateException("Microphone unavailable") }
+        if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); throw IllegalStateException(tr("Microphone unavailable", "Mikrofon nicht verfügbar")) }
         var dataBytes = 0L
         val maxBytes = maxMs * WavIO.SAMPLE_RATE * 2 / 1000
         try {

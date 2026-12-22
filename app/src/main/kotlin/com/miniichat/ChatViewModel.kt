@@ -1,5 +1,6 @@
 package com.miniichat
 
+import com.miniichat.util.tr
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -213,7 +214,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** Queue an audio attachment for transcription (runs in the background service). */
     fun transcribe(att: Attachment, key: String = draftKey()) {
         if (!hasSpeechModel()) {
-            _error.value = "No speech model installed. Open Settings → Speech recognition and download a Whisper model."
+            _error.value = tr("No speech model installed. Open Settings → Speech recognition and download a Whisper model.", "Kein Sprachmodell installiert. Öffne Einstellungen → Spracherkennung und lade ein Whisper-Modell herunter.")
             return
         }
         com.miniichat.whisper.TranscriptionManager.enqueueTranscription(att, key)
@@ -229,7 +230,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         com.miniichat.data.DraftRepository.flush()
         if (autoTranscribe && settings.value.autoTranscribe) {
             if (hasSpeechModel()) transcribe(att, key)
-            else _toast.value = "Recording saved. Install a Whisper model to transcribe it."
+            else _toast.value = tr("Recording saved. Install a Whisper model to transcribe it.", "Aufnahme gespeichert. Installiere ein Whisper-Modell, um sie in Text umzuwandeln.")
         }
     }
 
@@ -254,7 +255,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     if (f.delete()) n++
                 }
             }
-            _toast.value = "Deleted $n unused recordings"
+            _toast.value = tr("Deleted $n unused recordings", "$n unbenutzte Aufnahmen gelöscht")
         }
     }
 
@@ -300,7 +301,30 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun requestOpenProject(id: String) { _openProject.value = id }
     fun consumeOpenProject() { _openProject.value = null }
 
+    /**
+     * Names the app gave out itself (Inbox, "New project", the Projects folder) follow the app language.
+     * Runs when the language is not the one they were last written in; what the user named stays.
+     */
+    private suspend fun localizeOwnNames(german: Boolean) {
+        val prefs = getApplication<Application>().getSharedPreferences("locale_cache", android.content.Context.MODE_PRIVATE)
+        if (prefs.getBoolean("names_german", false) == german) return
+        com.miniichat.data.Defaults.folderRenames(german).forEach { (from, to) -> wikiStore.renameFolder(from, to) }
+        projectStore.projects.value.forEach { p ->
+            val title = com.miniichat.data.Defaults.projectTitle(p.id, p.title, german)
+            if (title != p.title) applyProjectUpdate(p, p.copy(title = title, updated = System.currentTimeMillis()))
+        }
+        prefs.edit().putBoolean("names_german", german).apply()
+    }
+
     init {
+        viewModelScope.launch {
+            val language = settingsRepo.settings.first().language
+            // the mirror can be missing (restored backup)
+            if (language != com.miniichat.util.AppLocale.language.value) com.miniichat.util.AppLocale.set(getApplication(), language)
+            wikiLoaded.await()
+            projectStore.load()
+            com.miniichat.util.AppLocale.language.collect { localizeOwnNames(com.miniichat.util.AppLocale.isGerman(it)) }
+        }
         viewModelScope.launch {
             wikiLoaded.await()
             projectStore.load()
@@ -348,7 +372,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 id = p.id,
                 title = existing?.title ?: wikiStore.uniqueTitle(p.title),
                 folder = p.folder,
-                tags = (existing?.tags.orEmpty() + "project").distinct(),
+                tags = (existing?.tags.orEmpty().filter { it != "project" && it != "projekt" } + tr("project", "projekt")).distinct(),
                 aliases = existing?.aliases.orEmpty(),
                 created = existing?.created ?: p.created,
                 source = "project:${p.id}",
@@ -364,14 +388,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     fun createProject(title: String, startChat: Boolean = false) {
         viewModelScope.launch {
             val p = projectStore.saveProject(com.miniichat.projects.Project(
-                id = WikiStore.newId(), title = WikiNote.sanitizeTitle(title.ifBlank { "New project" })))
-            projectStore.appendLog(p.id, listOf("Project created: ${p.title}"))
+                id = WikiStore.newId(), title = WikiNote.sanitizeTitle(title.ifBlank { com.miniichat.data.Defaults.newProject })))
+            projectStore.appendLog(p.id, listOf(tr("Project created: ${p.title}", "Projekt angelegt: ${p.title}")))
             if (startChat) openProjectHome(p.id) else _openProject.value = p.id
         }
     }
 
     /** "New project by voice": a placeholder project whose first chat reply names it. */
-    fun newProjectByChat() = createProject("New project", startChat = true)
+    fun newProjectByChat() = createProject(com.miniichat.data.Defaults.newProject, startChat = true)
 
     /** Open a fresh chat bound to the project. */
     fun startProjectChat(projectId: String) {
@@ -417,8 +441,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** The Inbox project: where chats go that have no other project yet. */
     private suspend fun ensureInbox(): com.miniichat.projects.Project =
         projectStore.project(com.miniichat.projects.INBOX_ID) ?: projectStore.saveProject(
-            com.miniichat.projects.Project(id = com.miniichat.projects.INBOX_ID, title = "Inbox", icon = "📥")
-        ).also { projectStore.appendLog(com.miniichat.projects.INBOX_ID, listOf("Project created: Inbox")) }
+            com.miniichat.projects.Project(id = com.miniichat.projects.INBOX_ID, title = com.miniichat.data.Defaults.inbox, icon = "📥")
+        ).also { projectStore.appendLog(com.miniichat.projects.INBOX_ID, listOf(tr("Project created: Inbox", "Projekt angelegt: Eingang"))) }
 
     /** Every chat belongs to a project: chats from before that rule move into the Inbox. */
     private suspend fun moveLooseChatsToInbox() {
@@ -426,7 +450,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (loose.isEmpty()) return
         val inbox = ensureInbox()
         store.save(store.snapshot().map { if (it.projectId == null) it.copy(projectId = inbox.id) else it })
-        projectStore.appendLog(inbox.id, listOf("${loose.size} chats without a project moved here"))
+        projectStore.appendLog(inbox.id, listOf(tr("${loose.size} chats without a project moved here", "${loose.size} Chats ohne Projekt hierher verschoben")))
     }
 
     /** Move a chat to another project; its title prefix follows. */
@@ -540,7 +564,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val r = connections.test(id)
             val srv = connections.server(id)
-            r.onSuccess { t -> showToast(if (srv?.api == true) "✓ ${srv.name}: ${srv.lastStatus}" else "✓ ${srv?.name}: ${t.size} tools") }
+            r.onSuccess { t -> showToast(if (srv?.api == true) "✓ ${srv.name}: ${srv.lastStatus}" else tr("✓ ${srv?.name}: ${t.size} tools", "✓ ${srv?.name}: ${t.size} Werkzeuge")) }
                 .onFailure { e ->
                     // only the browser sign-in is missing: start it right away
                     if (e is com.miniichat.mcp.McpAuthRequired && e !is com.miniichat.mcp.McpGatewayLogin &&
@@ -774,7 +798,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         return who + when (e) {
             is com.miniichat.mcp.McpUnreachable -> app.getString(R.string.mcp_unreachable)
             is com.miniichat.mcp.McpGatewayLogin -> app.getString(R.string.gateway_login_needed) + " (" + e.message?.substringBefore('?') + ")"
-            is com.miniichat.mcp.McpAuthRequired -> if (e.message.orEmpty().let { it.startsWith("API key") || it.startsWith("Access denied") }) e.message!!
+            is com.miniichat.mcp.McpAuthRequired -> if (e.message.orEmpty().let { m -> listOf("API key", "Access denied", "API-Schlüssel", "Zugriff verweigert").any { m.startsWith(it) } }) e.message!!
                 else app.getString(R.string.mcp_sign_in_needed) + " (" + (e.message ?: "") + ")"
             else -> e.message ?: e.javaClass.simpleName
         }
@@ -812,10 +836,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     private suspend fun runChatTool(t: com.miniichat.mcp.Connections.ChatTool?, call: com.miniichat.api.ToolCall): Pair<String, String> {
-        if (t == null) return "Unknown tool ${call.name}" to "✗"
+        if (t == null) return tr("Unknown tool ${call.name}", "Unbekanntes Werkzeug ${call.name}") to "✗"
         val args = runCatching {
             kotlinx.serialization.json.Json.parseToJsonElement(call.arguments.ifBlank { "{}" }) as kotlinx.serialization.json.JsonObject
-        }.getOrElse { return "The arguments were not valid JSON: ${it.message}" to "✗" }
+        }.getOrElse { return tr("The arguments were not valid JSON: ${it.message}", "Die Argumente waren kein gültiges JSON: ${it.message}") to "✗" }
         val server = connections.server(t.server.id) ?: t.server
         if (!t.tool.readOnly && t.tool.name !in server.trustedTools) {
             val d = kotlinx.coroutines.CompletableDeferred<Int>()
@@ -824,12 +848,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
             _toolApproval.value = ToolApproval(server.name, t.tool.title ?: t.tool.name, pretty, t.tool.destructive, d)
             val choice = try { d.await() } finally { if (_toolApproval.value?.answer === d) _toolApproval.value = null }
-            if (choice == 0) return "The user declined this tool call. Do not try it again unless asked." to "⊘"
+            if (choice == 0) return tr("The user declined this tool call. Do not try it again unless asked.", "Der Nutzer hat diesen Werkzeugaufruf abgelehnt. Versuche es nicht erneut, außer er bittet darum.") to "⊘"
             if (choice == 2) connections.update(server.id) { it.copy(trustedTools = (it.trustedTools + t.tool.name).distinct()) }
         }
         return try {
             val r = connections.connection(server).client.callTool(t.tool.name, args)
-            ((if (r.isError) "Error: " else "") + r.text.ifBlank { "(no content)" }) to (if (r.isError) "✗" else "✓")
+            ((if (r.isError) tr("Error: ", "Fehler: ") else "") + r.text.ifBlank { tr("(no content)", "(kein Inhalt)") }) to (if (r.isError) "✗" else "✓")
         } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) { describeMcpError(server.name, e) to "✗" }
     }
@@ -882,12 +906,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         _pendingEmail.value = null
         viewModelScope.launch {
             val p = projectStore.project(projectId) ?: return@launch
-            val subject = email.subject.ifBlank { "Email" }
+            val subject = email.subject.ifBlank { tr("Email", "E-Mail") }
             val header = buildString {
-                if (email.from.isNotBlank()) append("**From:** ${email.from}  \n")
-                if (email.to.isNotBlank()) append("**To:** ${email.to}  \n")
-                if (email.date.isNotBlank()) append("**Date:** ${email.date}  \n")
-                if (email.attachments.isNotEmpty()) append("**Attachments:** ${email.attachments.joinToString(", ")}  \n")
+                if (email.from.isNotBlank()) append(tr("**From:** ${email.from}  \n", "**Von:** ${email.from}  \n"))
+                if (email.to.isNotBlank()) append(tr("**To:** ${email.to}  \n", "**An:** ${email.to}  \n"))
+                if (email.date.isNotBlank()) append(tr("**Date:** ${email.date}  \n", "**Datum:** ${email.date}  \n"))
+                if (email.attachments.isNotEmpty()) append(tr("**Attachments:** ", "**Anhänge:** ") + email.attachments.joinToString(", ") + "  \n")
             }
             val note = runCatching {
                 wikiStore.save(WikiNote(
@@ -900,7 +924,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     body = (header + "\n" + email.body.trim()).trim()
                 ))
             }.getOrNull()
-            note?.let { projectStore.appendLog(p.id, listOf("Email imported: [[${it.title}]]")) }
+            note?.let { projectStore.appendLog(p.id, listOf(tr("Email imported: [[${it.title}]]", "E-Mail importiert: [[${it.title}]]"))) }
 
             // a fresh chat in the project, so the import has its own thread
             val id = newId()
@@ -923,8 +947,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         _pendingEmail.value = null
         viewModelScope.launch {
             val p = projectStore.saveProject(com.miniichat.projects.Project(
-                id = WikiStore.newId(), title = WikiNote.sanitizeTitle(cleanSubject(email.subject).ifBlank { "New project" })))
-            projectStore.appendLog(p.id, listOf("Project created: ${p.title}"))
+                id = WikiStore.newId(), title = WikiNote.sanitizeTitle(cleanSubject(email.subject).ifBlank { com.miniichat.data.Defaults.newProject })))
+            projectStore.appendLog(p.id, listOf(tr("Project created: ${p.title}", "Projekt angelegt: ${p.title}")))
             importEmail(p.id, email)
         }
     }
@@ -959,7 +983,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (old.title != new.title) {
             if (wikiStore.get(old.id) != null) wikiStore.rename(old.id, new.title)
             wikiStore.renameFolder(old.folder, new.folder)
-            projectStore.appendLog(new.id, listOf("Renamed: ${old.title} → ${new.title}"))
+            projectStore.appendLog(new.id, listOf(tr("Renamed: ${old.title} → ${new.title}", "Umbenannt: ${old.title} → ${new.title}")))
             store.snapshot().filter { it.projectId == new.id && it.title.startsWith("${old.icon} ${old.title}") }.forEach { c ->
                 store.update(c.id) { it.copy(title = it.title.replaceFirst("${old.icon} ${old.title}", "${new.icon} ${new.title}")) }
             }
@@ -1124,23 +1148,23 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
             val project = conv.projectId?.let { projectStore.project(it) }
             val text = if (project != null) com.miniichat.projects.ProjectActions.stripForDisplay(msg.content) else msg.content
-            val parsed = Frontmatter.toNote(unwrapFence(text), existing?.id ?: WikiStore.newId(), conv.title.ifBlank { "Note" })
+            val parsed = Frontmatter.toNote(unwrapFence(text), existing?.id ?: WikiStore.newId(), conv.title.ifBlank { tr("Note", "Notiz") })
             var body = if (target != null) com.miniichat.wiki.WikiMerge.mergeUpdate(target.body, parsed.body.trim())
                        else parsed.body.trim()
 
             val atts = prompts.flatMap { it.attachments }.distinctBy { it.uri }
             if (s.wikiSaveImages) {
                 val embeds = atts.filter { it.type == "image" }.mapNotNull { assetFor(it) }.map { "![[$it]]" }
-                if (embeds.isNotEmpty()) body = com.miniichat.wiki.WikiMerge.addToSection(body, "Images", embeds, listOf("Bilder", "Fotos", "Photos"))
+                if (embeds.isNotEmpty()) body = com.miniichat.wiki.WikiMerge.addToSection(body, tr("Images", "Bilder"), embeds, listOf("Images", "Bilder", "Fotos", "Photos"))
             }
             if (s.wikiSaveAudio) {
                 val embeds = atts.filter { it.type == "audio" }.mapNotNull { assetFor(it) }.map { "![[$it]]" }
-                if (embeds.isNotEmpty()) body = com.miniichat.wiki.WikiMerge.addToSection(body, "Recordings", embeds, listOf("Aufnahmen", "Audio"))
+                if (embeds.isNotEmpty()) body = com.miniichat.wiki.WikiMerge.addToSection(body, tr("Recordings", "Aufnahmen"), embeds, listOf("Recordings", "Aufnahmen", "Audio"))
             }
             if (s.wikiSaveTranscript) {
                 val tr = atts.filter { !it.transcript.isNullOrBlank() && !body.contains(it.transcript!!.take(60)) }
                 for (a in tr) {
-                    body = body.trimEnd() + "\n\n> [!quote]- Transcript ${a.name}\n" +
+                    body = body.trimEnd() + "\n\n> [!quote]- " + tr("Transcript", "Transkript") + " ${a.name}\n" +
                         a.transcript!!.lines().joinToString("\n") { "> $it" } + "\n"
                 }
             }
@@ -1179,14 +1203,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (project != null) {
                 // project chats keep going: no page-update mode, never archived
                 store.update(convId) { it.copy(wikiNoteId = saved.id) }
-                projectStore.appendLog(project.id, listOf("Note saved: [[${saved.title}]]"))
-                _toast.value = "Saved to ${project.title}: ${saved.title}"
+                projectStore.appendLog(project.id, listOf(tr("Note saved: [[${saved.title}]]", "Notiz gespeichert: [[${saved.title}]]")))
+                _toast.value = tr("Saved to ${project.title}: ${saved.title}", "In ${project.title} gespeichert: ${saved.title}")
                 return@launch
             }
             store.update(convId) { it.copy(wikiNoteId = saved.id, updatesNoteId = saved.id, archived = it.archived || archive) }
             if (archive && _activeId.value == convId) _activeId.value = null
-            _toast.value = (if (existing != null) "Updated wiki note: " else "Saved to wiki: ") + saved.title +
-                if (archive) " · chat archived" else ""
+            _toast.value = (if (existing != null) tr("Updated wiki note: ", "Wiki-Notiz aktualisiert: ") else tr("Saved to wiki: ", "Im Wiki gespeichert: ")) + saved.title +
+                if (archive) tr(" · chat archived", " · Chat archiviert") else ""
             _openNote.value = saved.id
         }
     }
@@ -1223,7 +1247,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (feedback.isNullOrBlank()) {
                 undoChangesOfRemoved(conv, conv.messages.subList(0, idx))
                 store.upsert(conv.copy(messages = conv.messages.subList(0, idx), updatedAt = System.currentTimeMillis()))
-                _toast.value = "Answer discarded"
+                _toast.value = tr("Answer discarded", "Antwort verworfen")
             } else {
                 undoChangesOfRemoved(conv, conv.messages.subList(0, userIdx))
                 store.upsert(conv.copy(messages = conv.messages.subList(0, userIdx), updatedAt = System.currentTimeMillis()))
@@ -1282,12 +1306,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             if (old != null && isHub(old)) {
                 // generated page: only the title (= project title) can change here
                 if (note.title != old.title) renameProject(old.id, note.title)
-                if (note.body != old.body) _toast.value = "This page is generated from the project's items. Change them in the project chat."
+                if (note.body != old.body) _toast.value = tr("This page is generated from the project's items. Change them in the project chat.", "Diese Seite wird aus den Einträgen des Projekts erzeugt. Ändere sie im Projekt-Chat.")
                 return@launch
             }
             if (old != null && old.title != note.title) {
                 val n = wikiStore.rename(note.id, note.title)
-                if (n > 0) _toast.value = "Updated links in $n notes"
+                if (n > 0) _toast.value = tr("Updated links in $n notes", "Links in $n Notizen aktualisiert")
                 val renamed = wikiStore.get(note.id) ?: return@launch
                 onSaved(wikiStore.save(note.copy(title = renamed.title)))
             } else onSaved(wikiStore.save(note))
@@ -1329,7 +1353,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val n = wikiStore.get(id) ?: return@launch
             val (body, count) = wikiIndex.value.autoLink(n.body, id)
             if (count > 0) wikiStore.save(n.copy(body = body))
-            _toast.value = if (count > 0) "Added $count links" else "No unlinked mentions found"
+            _toast.value = if (count > 0) tr("Added $count links", "$count Links hinzugefügt") else tr("No unlinked mentions found", "Keine unverlinkten Erwähnungen gefunden")
         }
     }
 
@@ -1340,7 +1364,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 val (body, c) = WikiIndex(wikiStore.notes.value).autoLink(n.body, n.id)
                 if (c > 0) { wikiStore.save(n.copy(body = body), touch = false); total += c }
             }
-            _toast.value = "Added $total links across the wiki"
+            _toast.value = tr("Added $total links across the wiki", "$total Links im ganzen Wiki hinzugefügt")
         }
     }
 
@@ -1369,7 +1393,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (e: Exception) {
                 com.miniichat.util.AppLog.e("requestAiLinks failed", e)
-                _aiLink.value = AiLinkState(noteId, loading = false, error = e.message ?: "Request failed")
+                _aiLink.value = AiLinkState(noteId, loading = false, error = e.message ?: tr("Request failed", "Anfrage fehlgeschlagen"))
             }
         }
     }
@@ -1385,11 +1409,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             wikiStore.save(updated)
             if (createStubs) for (t in newOnes) {
                 if (wikiIndex.value.resolve(t) == null) {
-                    wikiStore.create(t, updated.folder, "# $t\n\n> [!todo] Stub created from [[${updated.title}]]\n")
+                    wikiStore.create(t, updated.folder, "# $t\n\n> [!todo] " + tr("Stub created from", "Platzhalter, angelegt aus") + " [[${updated.title}]]\n")
                 }
             }
             _aiLink.value = null
-            _toast.value = "Applied ${accepted.size} suggestions"
+            _toast.value = tr("Applied ${accepted.size} suggestions", "${accepted.size} Vorschläge übernommen")
         }
     }
 
@@ -1400,7 +1424,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             ?: activeProvider()
         val model = assistant?.preferredModel?.takeIf { it.isNotBlank() } ?: settings.value.activeModel
         if (provider == null || model.isBlank()) {
-            _error.value = "No provider/model configured. Open Settings → Providers."
+            _error.value = tr("No provider/model configured. Open Settings → Providers.", "Kein Anbieter/Modell eingerichtet. Öffne Einstellungen → Anbieter.")
             return null
         }
         return provider to model
@@ -1418,7 +1442,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val cfg = exportConfig.get(targetId)
             val missing = target.missingRequired(cfg)
             if (missing.isNotEmpty()) {
-                _error.value = "${target.name}: please configure ${missing.joinToString { it.label }} (Settings → Export targets)"
+                _error.value = tr("${target.name}: please configure ${missing.joinToString { it.label }} (Settings → Export targets)",
+                    "${target.name}: bitte ${missing.joinToString { it.label }} einrichten (Einstellungen → Exportziele)")
                 return@launch
             }
             _exportRun.value = ExportRun(target.name, 0, ids.size)
@@ -1426,7 +1451,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val result = runCatching {
                 target.export(bundle, cfg, ExportConfigStore.stateFor(getApplication(), targetId),
                     ExportProgress { d, t, c -> _exportRun.value = ExportRun(target.name, d, t, c) })
-            }.getOrElse { ExportResult(false, it.message ?: "Export failed") }
+            }.getOrElse { ExportResult(false, it.message ?: tr("Export failed", "Export fehlgeschlagen")) }
             _exportRun.value = ExportRun(target.name, ids.size, ids.size, result = result)
         }
     }
@@ -1514,7 +1539,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { vocabStore.deleteVariant(entryId, variantId) }
     }
     fun importVocab(text: String) {
-        viewModelScope.launch { _toast.value = "Added ${vocabStore.importLines(text)} terms" }
+        viewModelScope.launch { _toast.value = tr("Added ${vocabStore.importLines(text)} terms", "${vocabStore.importLines(text)} Begriffe hinzugefügt") }
     }
 
     /**
@@ -1526,7 +1551,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val heard = runCatching {
                 com.miniichat.whisper.TranscriptionManager.transcribeClip(wav, language)
             }.getOrElse { e ->
-                _error.value = e.message ?: "Transcription failed"
+                _error.value = e.message ?: tr("Transcription failed", "Umwandlung in Text fehlgeschlagen")
                 ""
             }.trim().trimEnd('.', '!', '?', ',').trim()
             vocabStore.addVariant(entryId, com.miniichat.dictation.VocabVariant(
@@ -1607,15 +1632,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val models = client.listModels(provider)
                 if (models.isEmpty()) {
-                    _toast.value = "No models returned from /models"
+                    _toast.value = tr("No models returned from /models", "Der Anbieter hat unter /models keine Modelle geliefert")
                 } else {
                     val updated = provider.copy(models = (provider.models + models).distinct().sorted())
                     providerStore.upsert(updated)
-                    _toast.value = "Fetched ${models.size} models"
+                    _toast.value = tr("Fetched ${models.size} models", "${models.size} Modelle abgerufen")
                 }
             } catch (e: Exception) {
                 com.miniichat.util.AppLog.e("fetchModels failed", e)
-                _error.value = "Fetch models failed: ${e.message}"
+                _error.value = tr("Fetch models failed: ${e.message}", "Modelle konnten nicht abgerufen werden: ${e.message}")
             } finally {
                 _fetchingModelsFor.value = null
             }
@@ -1689,14 +1714,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             ?.let { id -> allProviders.value.firstOrNull { it.id == id } }
             ?: activeProvider()
         if (provider == null) {
-            _error.value = "No provider configured."
+            _error.value = tr("No provider configured.", "Kein Anbieter eingerichtet.")
             return
         }
 
         val model = assistant?.preferredModel?.takeIf { it.isNotBlank() }
             ?: current.activeModel
         if (model.isBlank()) {
-            _error.value = "No model selected."
+            _error.value = tr("No model selected.", "Kein Modell ausgewählt.")
             return
         }
         val isLocal = com.miniichat.llm.LocalLlm.isLocalProvider(provider)
@@ -1707,7 +1732,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             && !provider.baseUrl.contains("127.0.0.1")
             && !provider.baseUrl.startsWith("http://192.168.")
         ) {
-            _error.value = "API key is empty for ${provider.name}."
+            _error.value = tr("API key is empty for ${provider.name}.", "Der API-Schlüssel für ${provider.name} ist leer.")
             return
         }
 
@@ -1749,7 +1774,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             val activeId = _activeId.value ?: newId().also { _activeId.value = it }
             val existing = store.snapshot().firstOrNull { it.id == activeId }
             val baseTitle = firstContentLine(trimmed).take(30).ifBlank {
-                template?.let { "${it.icon} ${it.name}" } ?: "Recording"
+                template?.let { "${it.icon} ${it.name}" } ?: tr("Recording", "Aufnahme")
             }
 
             val userMsg = Message(
@@ -1831,11 +1856,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         if (organized.isNotBlank()) {
                             lastUserText = buildString {
-                                append("ORGANISED NOTES (prepared from the dictation below — use them as the main source):\n")
+                                append(tr("ORGANISED NOTES (prepared from the dictation below — use them as the main source):\n", "GEORDNETE NOTIZEN (aus dem Diktat unten erstellt; nutze sie als Hauptquelle):\n"))
                                 append(organized)
                                 // small context windows: the notes alone must do
                                 if (!isLocal && cleaned.text.length < 16_000) {
-                                    append("\n\n---\nORIGINAL INPUT (for checking details only):\n").append(cleaned.text)
+                                    append(tr("\n\n---\nORIGINAL INPUT (for checking details only):\n", "\n\n---\nORIGINALEINGABE (nur zum Prüfen von Einzelheiten):\n")).append(cleaned.text)
                                 }
                             }
                         }
@@ -1860,7 +1885,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         val i = historyForApi.indexOfLast { it.role == "user" }
                         if (i >= 0) {
                             val m = historyForApi[i]
-                            val note = "\n\n[Revision request — the previous answer was rejected] " + extraInstruction.trim()
+                            val note = tr("\n\n[Revision request — the previous answer was rejected] ", "\n\n[Überarbeitung gewünscht, die vorige Antwort wurde abgelehnt] ") + extraInstruction.trim()
                             historyForApi[i] = if (m.isMultipart()) {
                                 val parts = m.parts!!.toMutableList()
                                 val t = parts.indexOfFirst { it.type == "text" }
@@ -1877,8 +1902,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     if (chatTools.isNotEmpty()) {
                         val names = chatTools.map { it.server.name }.distinct().joinToString(", ")
                         historyForApi.add(if (historyForApi.firstOrNull()?.role == "system") 1 else 0, ChatMessage("system",
-                            "You can use tools of these connected servers: $names. Use them only when the request needs them; " +
-                            "the user is asked before anything is changed. After using tools, answer briefly in plain language."))
+                            tr("You can use tools of these connected servers: $names. Use them only when the request needs them; " +
+                                "the user is asked before anything is changed. After using tools, answer briefly in plain language.",
+                                "Du kannst Werkzeuge dieser verbundenen Server benutzen: $names. Nutze sie nur, wenn die Anfrage sie braucht; " +
+                                "der Nutzer wird gefragt, bevor etwas geändert wird. Antworte danach kurz in einfachem Deutsch.")))
                     }
                     var round = 0
                     while (true) {
@@ -1903,7 +1930,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                                 }
                             }
                         if (calls.isEmpty() || chatTools.isEmpty()) break
-                        if (round >= 6) { builder.append("\n\n_(stopped after 6 tool rounds)_"); break }
+                        if (round >= 6) { builder.append(tr("\n\n_(stopped after 6 tool rounds)_", "\n\n_(nach 6 Werkzeug-Runden angehalten)_")); break }
                         round++
                         historyForApi.add(ChatMessage("assistant", builder.substring(roundStart), toolCalls = calls))
                         for (c in calls) {
@@ -1926,8 +1953,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: Exception) {
                     com.miniichat.util.AppLog.e("sendMessage failed", e)
                     if (kotlinx.coroutines.currentCoroutineContext()[Job]?.isActive != false) {
-                        _error.value = e.message ?: "Request failed"
-                        if (builder.isEmpty()) builder.append("(error: ${e.message})")
+                        _error.value = e.message ?: tr("Request failed", "Anfrage fehlgeschlagen")
+                        if (builder.isEmpty()) builder.append(tr("(error: ${e.message})", "(Fehler: ${e.message})"))
                     }
                 } finally {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
@@ -2012,16 +2039,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                                 url = "data:${loaded.mimeType};base64,${loaded.base64}"
                             )
                         ))
-                    } else notes.add("[image unavailable: ${att.name}]")
+                    } else notes.add(tr("[image unavailable: ${att.name}]", "[Bild nicht verfügbar: ${att.name}]"))
                 }
                 "audio" -> {
                     val dur = com.miniichat.util.formatDuration(att.durationMs)
                     // Only add the transcript if the user didn't already paste it into the message.
                     val t = att.transcript?.trim().orEmpty()
                     if (t.isNotEmpty() && !msg.content.contains(t.take(60))) {
-                        notes.add("[voice recording ${att.name}, $dur — transcript]:\n${transcriptFilter(t)}")
+                        notes.add(tr("[voice recording ${att.name}, $dur — transcript]:\n${transcriptFilter(t)}", "[Sprachaufnahme ${att.name}, $dur, Transkript]:\n${transcriptFilter(t)}"))
                     } else {
-                        notes.add("[voice recording ${att.name}, $dur]")
+                        notes.add(tr("[voice recording ${att.name}, $dur]", "[Sprachaufnahme ${att.name}, $dur]"))
                     }
                     if (sendAudio) {
                         val loaded = runCatching {
@@ -2034,10 +2061,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                                 type = "input_audio",
                                 inputAudio = com.miniichat.api.ChatPart.InputAudio(data = loaded.base64, format = "wav")
                             ))
-                        } else notes.add("(audio too large to upload, transcript only)")
+                        } else notes.add(tr("(audio too large to upload, transcript only)", "(Audio zu groß zum Hochladen, nur Transkript)"))
                     }
                 }
-                else -> notes.add("[file: ${att.name} (${att.mimeType})]")
+                else -> notes.add(tr("[file: ${att.name} (${att.mimeType})]", "[Datei: ${att.name} (${att.mimeType})]"))
             }
         }
 
@@ -2192,7 +2219,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     val email = mailbox.download(h)
                     val note = saveMailNote(p, h, email)
                     mailbox.markDownloaded(h.key, note.id)
-                    projectStore.appendLog(p.id, listOf("Email downloaded: [[${note.title}]]"))
+                    projectStore.appendLog(p.id, listOf(tr("Email downloaded: [[${note.title}]]", "E-Mail heruntergeladen: [[${note.title}]]")))
                     ok++
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e
                 } catch (e: Exception) {
@@ -2209,7 +2236,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The mail as a project note: header, body, attachments stored as wiki files (text ones also inline). */
     private suspend fun saveMailNote(p: com.miniichat.projects.Project, h: com.miniichat.mail.MailHeader, email: com.miniichat.email.Email): WikiNote {
-        val subject = email.subject.ifBlank { h.subject }.ifBlank { "Email" }
+        val subject = email.subject.ifBlank { h.subject }.ifBlank { tr("Email", "E-Mail") }
         val files = email.files.map { f -> f to wikiStore.addAsset(java.io.ByteArrayInputStream(f.bytes), f.name) }
         val body = buildString {
             append("**From:** ").append(email.from.ifBlank { h.from }).append("  \n")
@@ -2327,7 +2354,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     sources += com.miniichat.plan.PlanSource("Mail: " + it.title.removePrefix("✉️").trim(), com.miniichat.plan.PlanSources.noteText(it.body))
                 }
                 other.sortedByDescending { it.updated }.forEach {
-                    sources += com.miniichat.plan.PlanSource("Note: ${it.title}", com.miniichat.plan.PlanSources.noteText(it.body))
+                    sources += com.miniichat.plan.PlanSource(tr("Note: ${it.title}", "Notiz: ${it.title}"), com.miniichat.plan.PlanSources.noteText(it.body))
                 }
                 if (mails.isNotEmpty()) used += "${mails.size} ✉️"
                 if (other.isNotEmpty()) used += "${other.size} 📝"
@@ -2335,7 +2362,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 // 3. project chats (newest first, last messages)
                 val chats = conversations.value.filter { it.projectId == p.id && it.messages.isNotEmpty() }.sortedByDescending { it.updatedAt }.take(8)
                 chats.forEach { c ->
-                    val text = c.messages.takeLast(12).joinToString("\n\n") { m -> (if (m.role == "user") "User: " else "Assistant: ") + m.content.take(3000) }
+                    val text = c.messages.takeLast(12).joinToString("\n\n") { m -> (if (m.role == "user") tr("User: ", "Nutzer: ") else tr("Assistant: ", "Assistent: ")) + m.content.take(3000) }
                     sources += com.miniichat.plan.PlanSource("Chat: ${c.title}", text.takeLast(6000))
                 }
                 if (chats.isNotEmpty()) used += "${chats.size} 💬"
@@ -2407,7 +2434,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val (save, applied) = com.miniichat.plan.PlanApply.apply(plan, items,
             { k -> com.miniichat.projects.ProjectItem.newId(k) }, slots, System.currentTimeMillis())
         save.forEach { projectStore.saveItem(it, (if (items.containsKey(it.id)) "✎ " else "+ ") + "📋 " + it.title) }
-        if (save.isNotEmpty()) projectStore.appendLog(plan.projectId, listOf("Task plan: ${save.size} tasks added or extended"))
+        if (save.isNotEmpty()) projectStore.appendLog(plan.projectId, listOf(tr("Task plan: ${save.size} tasks added or extended", "Aufgabenplan: ${save.size} Aufgaben hinzugefügt oder ergänzt")))
         planStore.save(applied)
         _plan.value = applied
         return applied
@@ -2443,7 +2470,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 val r = com.miniichat.mcp.sync.KaneoSync(caller, state, s.kaneoWorkspaceId).pushPlan(project, push)
                 updatePlan { p -> p.copy(tasks = p.tasks.map { t -> r.taskIds[t.key]?.let { t.copy(kaneoTaskId = it) } ?: t }) }
                 val line = "${s.name}: ${r.summary()}" + (r.errors.firstOrNull()?.let { " — $it" } ?: "")
-                projectStore.appendLog(project.id, listOf("Task plan → Kaneo: ${r.summary()}"))
+                projectStore.appendLog(project.id, listOf(tr("Task plan → Kaneo: ${r.summary()}", "Aufgabenplan → Kaneo: ${r.summary()}")))
                 showToast(line)
             } catch (e: Exception) {
                 com.miniichat.util.AppLog.e("pushPlanToKaneo failed", e)
@@ -2490,7 +2517,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 val fileName = displayName(uri) ?: "Outline"
                 val entries = withContext(Dispatchers.IO) {
                     app.contentResolver.openInputStream(uri)?.use { com.miniichat.importer.TextBundleImport.entries(it) }
-                } ?: throw java.io.IOException("Cannot read the file")
+                } ?: throw java.io.IOException(tr("Cannot read the file", "Die Datei lässt sich nicht lesen"))
                 val docs = com.miniichat.importer.TextBundleImport.documents(entries, fileName.substringBeforeLast('.'))
                 if (docs.isEmpty()) { showToast(app.getString(R.string.outline_import_none)); return@launch }
                 val p = projectId?.let { projectStore.project(it) }
@@ -2531,7 +2558,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         created++
                     }
                 }
-                p?.let { projectStore.appendLog(it.id, listOf("Outline import: $created new, $updated updated pages")) }
+                p?.let { projectStore.appendLog(it.id, listOf(tr("Outline import: $created new, $updated updated pages", "Outline-Import: $created neue, $updated aktualisierte Seiten"))) }
                 showToast(app.getString(R.string.outline_import_done, created, updated, files))
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: com.miniichat.importer.TextBundleImport.TooLarge) {
@@ -2545,6 +2572,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) {
-        viewModelScope.launch { settingsRepo.update(transform) }
+        viewModelScope.launch {
+            // the language is switched before the new settings are published: everything that reacts to them speaks it already
+            settingsRepo.update { old -> transform(old).also { if (it.language != old.language) com.miniichat.util.AppLocale.set(getApplication(), it.language) } }
+        }
     }
 }

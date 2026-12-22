@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -191,7 +192,7 @@ fun TemplatesScreen(
             item {
                 TextButton(onClick = {
                     editing = DocTemplate(id = newId(), name = "", icon = "📄",
-                        structure = "# <Title>\n\n## Summary\n\n## Details\n\n## Next steps\n- [ ] …")
+                        structure = tr("# <Title>\n\n## Summary\n\n## Details\n\n## Next steps\n- [ ] …", "# <Titel>\n\n## Zusammenfassung\n\n## Einzelheiten\n\n## Nächste Schritte\n- [ ] …"))
                 }) {
                     Icon(Icons.Default.Add, null)
                     Spacer(Modifier.width(6.dp))
@@ -250,7 +251,7 @@ private fun TemplateEditorDialog(initial: DocTemplate, onDismiss: () -> Unit, on
                     OutlinedTextField(folder, { folder = it }, label = { Text(stringResource(R.string.template_folder)) },
                         singleLine = true, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(8.dp))
-                    OutlinedTextField(tags, { tags = it }, label = { Text("Tags") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(tags, { tags = it }, label = { Text(tr("Tags", "Schlagwörter")) }, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 OutlinedTextField(structure, { structure = it }, label = { Text(stringResource(R.string.template_structure)) },
                     modifier = Modifier.fillMaxWidth(), minLines = 8,

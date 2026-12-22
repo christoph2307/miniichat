@@ -1,5 +1,6 @@
 package com.miniichat.audio
 
+import com.miniichat.util.tr
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -66,7 +67,7 @@ object DictaphoneRecorder {
             WavIO.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
         )
         if (minBuf <= 0) {
-            _state.value = RecorderState(error = "Audio recording not supported on this device")
+            _state.value = RecorderState(error = tr("Audio recording not supported on this device", "Dieses Gerät unterstützt keine Tonaufnahme"))
             return false
         }
         val bufSize = maxOf(minBuf * 2, WavIO.SAMPLE_RATE / 5 * 2) // ≥200 ms
@@ -79,7 +80,7 @@ object DictaphoneRecorder {
         }.getOrNull()
         if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
             recorder?.release()
-            _state.value = RecorderState(error = "Microphone unavailable")
+            _state.value = RecorderState(error = tr("Microphone unavailable", "Mikrofon nicht verfügbar"))
             return false
         }
 
@@ -133,7 +134,7 @@ object DictaphoneRecorder {
                     WavIO.writeHeader(raf, dataBytes)
                 }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = e.message ?: "Recording failed")
+                _state.value = _state.value.copy(error = e.message ?: tr("Recording failed", "Aufnahme fehlgeschlagen"))
             } finally {
                 runCatching { recorder.stop() }
                 recorder.release()

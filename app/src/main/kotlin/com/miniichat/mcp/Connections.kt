@@ -1,5 +1,6 @@
 package com.miniichat.mcp
 
+import com.miniichat.util.tr
 import android.content.Context
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -92,7 +93,7 @@ class Connections(private val context: Context) {
         val from = url.toHttpUrl(); val to = origin.toHttpUrl()
         if (from.host == to.host && from.port == to.port && from.scheme == to.scheme) return
         if (!GatewayLogin.sameDomain(from.host, to.host))
-            throw AuthentikLogin.Failed("The server is at ${to.host}, not at ${from.host}. Change the address of the connection.")
+            throw AuthentikLogin.Failed(tr("The server is at ${to.host}, not at ${from.host}. Change the address of the connection.", "Der Server ist unter ${to.host} erreichbar, nicht unter ${from.host}. Ändere die Adresse der Verbindung."))
         lock.withLock {
             persist(_servers.value.map { s ->
                 val u = s.url.toHttpUrlOrNull()
@@ -167,7 +168,7 @@ class Connections(private val context: Context) {
 
     /** Connect, list the tools and remember them. Returns a one-line status. */
     suspend fun test(id: String): Result<List<McpTool>> {
-        val s = server(id) ?: return Result.failure(IllegalStateException("unknown server"))
+        val s = server(id) ?: return Result.failure(IllegalStateException(tr("unknown server", "unbekannter Server")))
         return runCatching {
             connection(s).rest?.let { api ->
                 val info = api.check()
@@ -186,7 +187,7 @@ class Connections(private val context: Context) {
 
     /** Discovery + registration; returns the browser URL. */
     suspend fun beginSignIn(id: String): String {
-        val s = server(id) ?: error("unknown server")
+        val s = server(id) ?: error(tr("unknown server", "unbekannter Server"))
         // an unauthenticated request tells where the OAuth metadata lives (WWW-Authenticate)
         val www = runCatching {
             http.request("POST", s.url, mapOf("Accept" to "application/json, text/event-stream"),
@@ -212,9 +213,9 @@ class Connections(private val context: Context) {
         val (id, p) = pending ?: runCatching {
             val st = json.decodeFromString(PendingStore.serializer(), prefs.getString("pending", null)!!)
             st.serverId to McpOAuth.Pending("", st.state, st.verifier, st.clientId, st.clientSecret.ifBlank { null }, st.tokenEndpoint, st.resource)
-        }.getOrNull() ?: error("No sign-in in progress")
-        if (error != null) throw McpAuthRequired(null, "Sign-in cancelled: $error")
-        if (state != p.state || code.isNullOrBlank()) throw McpAuthRequired(null, "Sign-in answer does not match")
+        }.getOrNull() ?: error(tr("No sign-in in progress", "Keine Anmeldung im Gange"))
+        if (error != null) throw McpAuthRequired(null, tr("Sign-in cancelled: $error", "Anmeldung abgebrochen: $error"))
+        if (state != p.state || code.isNullOrBlank()) throw McpAuthRequired(null, tr("Sign-in answer does not match", "Die Antwort der Anmeldung passt nicht"))
         val t = McpOAuth.exchange(http, p, code)
         pending = null; prefs.edit().remove("pending").apply()
         update(id) { it.copy(auth = McpAuthType.OAUTH, oauthAccessToken = t.accessToken, oauthRefreshToken = t.refreshToken.orEmpty(),

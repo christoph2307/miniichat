@@ -21,7 +21,7 @@ data class AppSettings(
     val systemPrompt: String = "You are a helpful assistant.",
     val temperature: Float = 0.7f,
     val stream: Boolean = true,
-    val language: String = "system",          // system | en | zh
+    val language: String = "system",          // system | en | de | zh
     val dynamicColor: Boolean = true,
     val themeMode: String = "system",         // system | light | dark
     // --- Dictaphone / local speech recognition (whisper.cpp) ---
@@ -123,7 +123,7 @@ class SettingsRepository(private val context: Context) {
         activeProviderId = p[Keys.PROVIDER] ?: "",
         activeModel = p[Keys.MODEL] ?: "",
         activeAssistantId = p[Keys.ASSISTANT] ?: "default",
-        systemPrompt = p[Keys.SYSTEM] ?: "You are a helpful assistant.",
+        systemPrompt = Defaults.systemPrompt(p[Keys.SYSTEM] ?: "You are a helpful assistant.", com.miniichat.util.AppLocale.isGerman(p[Keys.LANG] ?: "system")),
         temperature = p[Keys.TEMP] ?: 0.7f,
         stream = p[Keys.STREAM] ?: true,
         language = p[Keys.LANG] ?: "system",
@@ -139,7 +139,7 @@ class SettingsRepository(private val context: Context) {
         sendAudioToModel = p[Keys.SEND_AUDIO] ?: false,
         wikiContextInChat = p[Keys.WIKI_CTX] ?: true,
         wikiAutoLinkOnSave = p[Keys.WIKI_AUTOLINK] ?: true,
-        wikiDefaultFolder = p[Keys.WIKI_FOLDER] ?: "Inbox",
+        wikiDefaultFolder = Defaults.folder(p[Keys.WIKI_FOLDER] ?: "Inbox", com.miniichat.util.AppLocale.isGerman(p[Keys.LANG] ?: "system")),
         wikiSaveImages = p[Keys.WIKI_IMAGES] ?: true,
         wikiSaveTranscript = p[Keys.WIKI_TRANSCRIPT] ?: false,
         wikiSaveAudio = p[Keys.WIKI_AUDIO] ?: true,

@@ -1,5 +1,6 @@
 package com.miniichat.mail
 
+import com.miniichat.util.tr
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Mac
@@ -51,7 +52,7 @@ object Ntlm {
     }
 
     fun parseType2(msg: ByteArray): Challenge {
-        require(msg.size >= 32 && msg.copyOfRange(0, 8).contentEquals(SIGNATURE) && i32(msg, 8) == 2) { "Not an NTLM challenge" }
+        require(msg.size >= 32 && msg.copyOfRange(0, 8).contentEquals(SIGNATURE) && i32(msg, 8) == 2) { tr("Not an NTLM challenge", "Keine NTLM-Anfrage") }
         val flags = i32(msg, 20)
         val challenge = msg.copyOfRange(24, 32)
         val info = if (msg.size >= 48) {
@@ -131,11 +132,11 @@ object Ntlm {
 
     /** Why a login failed, from the server's last WWW-Authenticate values. */
     fun describeFailure(challenges: List<String>): String = when {
-        challenges.isEmpty() -> "Login failed"
-        challenges.any { it.startsWith("NTLM", true) || it.startsWith("Basic", true) } -> "Login failed (check DOMAIN\\user and password)"
+        challenges.isEmpty() -> tr("Login failed", "Anmeldung fehlgeschlagen")
+        challenges.any { it.startsWith("NTLM", true) || it.startsWith("Basic", true) } -> tr("Login failed (check DOMAIN\\user and password)", "Anmeldung fehlgeschlagen (DOMÄNE\\Benutzer und Passwort prüfen)")
         challenges.all { it.startsWith("Negotiate", true) || it.startsWith("Kerberos", true) } ->
-            "Login failed: the server accepts only Kerberos (NTLM is disabled); a domain-joined device or the company's Outlook app is needed"
-        else -> "Login failed (server offers: " + challenges.joinToString { it.substringBefore(' ') } + ")"
+            tr("Login failed: the server accepts only Kerberos (NTLM is disabled); a domain-joined device or the company's Outlook app is needed", "Anmeldung fehlgeschlagen: Der Server akzeptiert nur Kerberos (NTLM ist abgeschaltet); nötig ist ein Gerät in der Domäne oder die Outlook-App der Firma")
+        else -> tr("Login failed (server offers: ", "Anmeldung fehlgeschlagen (Server bietet an: ") + challenges.joinToString { it.substringBefore(' ') } + ")"
     }
 
     fun encode(b: ByteArray): String = Base64.getEncoder().encodeToString(b)

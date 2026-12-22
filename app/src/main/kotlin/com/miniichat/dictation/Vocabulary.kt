@@ -1,5 +1,6 @@
 package com.miniichat.dictation
 
+import com.miniichat.util.tr
 import kotlinx.serialization.Serializable
 
 /**
@@ -58,7 +59,7 @@ object Vocabulary {
     fun llmGlossary(entries: List<VocabEntry>, maxEntries: Int = 120): String {
         if (entries.isEmpty()) return ""
         return buildString {
-            append("\n\n---\nUSER VOCABULARY (correct spellings; speech recognition may mis-hear them as the variants in brackets):\n")
+            append(tr("\n\n---\nUSER VOCABULARY (correct spellings; speech recognition may mis-hear them as the variants in brackets):\n", "\n\n---\nWORTLISTE DES NUTZERS (richtige Schreibweisen; die Spracherkennung versteht sie manchmal wie in den Klammern):\n"))
             for (e in entries.take(maxEntries)) {
                 append("- ").append(e.term.trim())
                 val heard = e.variants.map { it.heardAs.trim() }

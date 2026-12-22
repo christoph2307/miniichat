@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import android.media.MediaPlayer
 import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
@@ -254,7 +255,7 @@ fun RecorderSheet(
         if (DictaphoneRecorder.state.value.status == RecorderStatus.Idle) {
             if (!DictaphoneRecorder.start(ctx)) {
                 android.widget.Toast.makeText(
-                    ctx, DictaphoneRecorder.state.value.error ?: "Cannot start recording",
+                    ctx, DictaphoneRecorder.state.value.error ?: tr("Cannot start recording", "Aufnahme lässt sich nicht starten"),
                     android.widget.Toast.LENGTH_LONG
                 ).show()
                 DictaphoneRecorder.clearError()

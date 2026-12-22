@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,7 +69,7 @@ fun ModelPickerSheet(
                 .heightIn(max = 640.dp)
         ) {
             Text(
-                "Models",
+                tr("Models", "Modelle"),
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
@@ -104,7 +105,7 @@ fun ModelPickerSheet(
                         decorationBox = { inner ->
                             if (query.isEmpty()) {
                                 Text(
-                                    "Search models",
+                                    tr("Search models", "Modelle durchsuchen"),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 14.sp
                                 )
@@ -123,7 +124,7 @@ fun ModelPickerSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        "No providers yet — add one in Settings.",
+                        tr("No providers yet — add one in Settings.", "Noch keine Anbieter. Füge einen in den Einstellungen hinzu."),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -157,7 +158,7 @@ fun ModelPickerSheet(
                         if (provider.models.isEmpty() && query.isBlank()) {
                             item(key = "empty-${provider.id}") {
                                 Text(
-                                    "(no models — fetch in provider settings)",
+                                    tr("(no models — fetch in provider settings)", "(keine Modelle; in den Anbieter-Einstellungen abrufen)"),
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

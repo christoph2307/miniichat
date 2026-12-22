@@ -1,5 +1,6 @@
 package com.miniichat.update
 
+import com.miniichat.util.tr
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -120,7 +121,7 @@ object AppUpdater {
                     else -> State.Available(latest)
                 }
             } catch (e: Exception) {
-                if (manual) State.Error(e.message ?: "Update check failed") else State.Idle
+                if (manual) State.Error(e.message ?: tr("Update check failed", "Suche nach Updates fehlgeschlagen")) else State.Idle
             }
         }
     }
@@ -131,8 +132,8 @@ object AppUpdater {
             .header("User-Agent", "MiniiChat-Lab-Updater")
             .build()
         val body = http.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) throw RuntimeException("GitHub answered HTTP ${resp.code}")
-            resp.body?.string() ?: throw RuntimeException("Empty answer from GitHub")
+            if (!resp.isSuccessful) throw RuntimeException(tr("GitHub answered HTTP ${resp.code}", "GitHub antwortete mit HTTP ${resp.code}"))
+            resp.body?.string() ?: throw RuntimeException(tr("Empty answer from GitHub", "Leere Antwort von GitHub"))
         }
         val abi = deviceAbi()
         val codeRe = Regex("""versionCode\s*[=:]\s*(\d+)""")
@@ -183,8 +184,8 @@ object AppUpdater {
                 _state.value = State.Downloading(release, 0, release.sizeBytes)
                 val req = Request.Builder().url(release.apkUrl).header("User-Agent", "MiniiChat-Lab-Updater").build()
                 http.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) throw RuntimeException("Download failed: HTTP ${resp.code}")
-                    val body = resp.body ?: throw RuntimeException("Empty download")
+                    if (!resp.isSuccessful) throw RuntimeException(tr("Download failed: HTTP ${resp.code}", "Download fehlgeschlagen: HTTP ${resp.code}"))
+                    val body = resp.body ?: throw RuntimeException(tr("Empty download", "Leerer Download"))
                     val total = body.contentLength().takeIf { it > 0 } ?: release.sizeBytes
                     var done = 0L
                     var lastEmit = 0L
@@ -204,13 +205,13 @@ object AppUpdater {
                             }
                         }
                     }
-                    if (total > 0 && done < total) throw RuntimeException("Download incomplete")
+                    if (total > 0 && done < total) throw RuntimeException(tr("Download incomplete", "Download unvollständig"))
                 }
                 _state.value = State.Downloaded(release, target)
                 withContext(Dispatchers.Main) { install(app, target) }
             } catch (e: Exception) {
                 target.delete()
-                _state.value = State.Error(e.message ?: "Download failed")
+                _state.value = State.Error(e.message ?: tr("Download failed", "Download fehlgeschlagen"))
             }
         }
     }

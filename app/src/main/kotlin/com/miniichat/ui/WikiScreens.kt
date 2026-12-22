@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -86,7 +87,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+private val dateFmt get() = SimpleDateFormat(tr("yyyy-MM-dd HH:mm", "dd.MM.yyyy HH:mm"), Locale.getDefault())
 fun formatDate(ts: Long): String = dateFmt.format(Date(ts))
 
 @Composable
@@ -145,11 +146,11 @@ fun WikiScreen(
         Column(Modifier.fillMaxSize()) {
             WikiTopBar(stringResource(R.string.wiki), onBack) {
                 IconButton(onClick = { searching = !searching; if (!searching) onQueryChange("") }) {
-                    Icon(if (searching) Icons.Default.Close else Icons.Default.Search, contentDescription = "search")
+                    Icon(if (searching) Icons.Default.Close else Icons.Default.Search, contentDescription = tr("search", "Suchen"))
                 }
-                IconButton(onClick = onExport) { Icon(Icons.Default.IosShare, contentDescription = "export") }
+                IconButton(onClick = onExport) { Icon(Icons.Default.IosShare, contentDescription = tr("export", "Exportieren")) }
                 Box {
-                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "more") }
+                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = tr("more", "Mehr")) }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.wiki_new_folder)) },
@@ -452,7 +453,7 @@ fun NoteScreen(
                 IconButton(onClick = { commit(); editing = false }) { Icon(Icons.Default.Check, contentDescription = stringResource(R.string.save)) }
             }
             Box {
-                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "more") }
+                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = tr("more", "Mehr")) }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.wiki_continue_chat)) },
                         leadingIcon = { Icon(Icons.Default.Mic, null) },

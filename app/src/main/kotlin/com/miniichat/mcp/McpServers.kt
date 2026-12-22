@@ -1,5 +1,6 @@
 package com.miniichat.mcp
 
+import com.miniichat.util.tr
 import kotlinx.serialization.Serializable
 
 enum class McpKind { OUTLINE, KANEO, OTHER }
@@ -118,7 +119,7 @@ class McpConnection(
             McpAuthType.BEARER -> if (c.token.isBlank()) emptyMap() else mapOf("Authorization" to "Bearer ${c.token.trim()}")
             McpAuthType.HEADER -> if (c.headerName.isBlank()) emptyMap() else mapOf(c.headerName.trim() to c.token.trim())
             McpAuthType.OAUTH -> {
-                if (c.oauthAccessToken.isBlank()) throw McpAuthRequired(null, "Not signed in")
+                if (c.oauthAccessToken.isBlank()) throw McpAuthRequired(null, tr("Not signed in", "Nicht angemeldet"))
                 val expired = c.oauthExpiresAt in 1 until now() + 60_000
                 if (expired && c.oauthRefreshToken.isNotBlank() && c.oauthTokenEndpoint.isNotBlank()) {
                     val t = McpOAuth.refresh(http, c.oauthTokenEndpoint, c.oauthClientId, c.oauthRefreshToken,
@@ -126,7 +127,7 @@ class McpConnection(
                     config = c.copy(oauthAccessToken = t.accessToken, oauthRefreshToken = t.refreshToken ?: c.oauthRefreshToken,
                         oauthExpiresAt = t.expiresAt)
                     onConfigChanged(config)
-                } else if (expired) throw McpAuthRequired(null, "Sign-in expired")
+                } else if (expired) throw McpAuthRequired(null, tr("Sign-in expired", "Anmeldung abgelaufen"))
                 mapOf("Authorization" to "Bearer ${config.oauthAccessToken}")
             }
         }

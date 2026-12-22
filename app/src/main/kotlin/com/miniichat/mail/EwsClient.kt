@@ -1,5 +1,6 @@
 package com.miniichat.mail
 
+import com.miniichat.util.tr
 import com.miniichat.mcp.McpHttp
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
@@ -29,7 +30,7 @@ class EwsClient(
 
     override suspend fun download(remoteId: String): ByteArray {
         val xml = post(getItemRequest(remoteId), "GetItem")
-        return parseMime(xml) ?: throw MailUnreachable("Exchange returned no MIME content")
+        return parseMime(xml) ?: throw MailUnreachable(tr("Exchange returned no MIME content", "Exchange lieferte keinen MIME-Inhalt"))
     }
 
     private suspend fun post(body: String, action: String): String {
@@ -111,7 +112,7 @@ class EwsClient(
             if (!xml.contains("Envelope")) return null
             val root = runCatching { doc(xml) }.getOrNull() ?: return null
             root.first("http://schemas.xmlsoap.org/soap/envelope/", "Fault")?.let { f ->
-                return f.getElementsByTagName("faultstring").item(0)?.textContent?.trim() ?: "SOAP fault"
+                return f.getElementsByTagName("faultstring").item(0)?.textContent?.trim() ?: tr("SOAP fault", "SOAP-Fehler")
             }
             val msgs = root.all(M, "ResponseCode").map { it.textContent.trim() }.filter { it != "NoError" }
             if (msgs.isEmpty()) return null

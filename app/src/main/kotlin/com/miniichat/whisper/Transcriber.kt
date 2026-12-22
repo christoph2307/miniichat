@@ -1,5 +1,6 @@
 package com.miniichat.whisper
 
+import com.miniichat.util.tr
 import com.miniichat.audio.WavIO
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -36,16 +37,16 @@ class Transcriber {
         if (ctxPtr != 0L && loadedPath == modelFile.absolutePath) return
         release()
         if (!WhisperLib.isAvailable) {
-            throw IllegalStateException("Native whisper library failed to load: ${WhisperLib.loadError?.message}")
+            throw IllegalStateException(tr("Native whisper library failed to load: ${WhisperLib.loadError?.message}", "Die Whisper-Bibliothek konnte nicht geladen werden: ${WhisperLib.loadError?.message}"))
         }
-        if (!modelFile.exists()) throw IllegalStateException("Model not found: ${modelFile.name}")
+        if (!modelFile.exists()) throw IllegalStateException(tr("Model not found: ${modelFile.name}", "Modell nicht gefunden: ${modelFile.name}"))
         val gpu = WhisperLib.gpuBuildLoaded
         val ptr = withContext(Dispatchers.IO) {
             // flash attention: always on CPU (fast, stable); on GPU only if the user opted in
             val fa = if (gpu) WhisperLib.gpuFlashAttention else true
             WhisperLib.guardGpu(gpu) { WhisperLib.initContext(modelFile.absolutePath, gpu, fa) }
         }
-        if (ptr == 0L) throw IllegalStateException("Failed to load model ${modelFile.name} (corrupt file?)")
+        if (ptr == 0L) throw IllegalStateException(tr("Failed to load model ${modelFile.name} (corrupt file?)", "Modell ${modelFile.name} lässt sich nicht laden (Datei beschädigt?)"))
         ctxPtr = ptr
         loadedPath = modelFile.absolutePath
     }
@@ -90,9 +91,9 @@ class Transcriber {
     ): String = mutex.withLock {
         withContext(Dispatchers.Default) {
             ensureLoaded(modelFile)
-            val info = WavIO.readInfo(wav) ?: throw IllegalArgumentException("Unsupported audio file")
+            val info = WavIO.readInfo(wav) ?: throw IllegalArgumentException(tr("Unsupported audio file", "Nicht unterstützte Audiodatei"))
             if (info.sampleRate != WavIO.SAMPLE_RATE || info.bits != 16) {
-                throw IllegalArgumentException("Expected 16 kHz PCM16 WAV, got ${info.sampleRate} Hz / ${info.bits} bit")
+                throw IllegalArgumentException(tr("Expected 16 kHz PCM16 WAV, got ${info.sampleRate} Hz / ${info.bits} bit", "Erwartet: WAV mit 16 kHz PCM16, erhalten: ${info.sampleRate} Hz / ${info.bits} Bit"))
             }
             val totalSamples = info.dataBytes / (2 * info.channels)
             val threads = if (opts.threads > 0) opts.threads else defaultThreads()
@@ -222,8 +223,8 @@ class Transcriber {
             val freqs = (0 until cores).mapNotNull { i ->
                 runCatching { java.io.File("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq").readText().trim().toLong() / 1000 }.getOrNull()
             }
-            if (freqs.isEmpty()) return@runCatching "$cores cores"
-            "$cores cores: " + freqs.groupingBy { it }.eachCount().toSortedMap(compareByDescending { it })
+            if (freqs.isEmpty()) return@runCatching tr("$cores cores", "$cores Kerne")
+            tr("$cores cores: ", "$cores Kerne: ") + freqs.groupingBy { it }.eachCount().toSortedMap(compareByDescending { it })
                 .entries.joinToString(" ") { "${it.value}×${it.key}" } + " MHz"
         }.getOrDefault("?")
     }
