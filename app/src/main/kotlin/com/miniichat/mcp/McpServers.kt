@@ -1,5 +1,9 @@
 package com.miniichat.mcp
 
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 enum class McpKind { OUTLINE, KANEO, OTHER }
@@ -98,6 +102,10 @@ class McpConnection(
     private val http: McpHttp,
     /** Persists refreshed tokens. */
     private val onConfigChanged: suspend (McpServerConfig) -> Unit = {},
+    /** The stored settings: another connection to the same server may have refreshed the tokens. */
+    private val stored: () -> McpServerConfig? = { null },
+    /** Shared by all connections to this server: a refresh token usually works only once. */
+    private val refreshLock: Mutex = Mutex(),
     private val now: () -> Long = System::currentTimeMillis
 ) {
     var config: McpServerConfig = initial
@@ -119,16 +127,29 @@ class McpConnection(
             McpAuthType.HEADER -> if (c.headerName.isBlank()) emptyMap() else mapOf(c.headerName.trim() to c.token.trim())
             McpAuthType.OAUTH -> {
                 if (c.oauthAccessToken.isBlank()) throw McpAuthRequired(null, "Not signed in")
-                val expired = c.oauthExpiresAt in 1 until now() + 60_000
-                if (expired && c.oauthRefreshToken.isNotBlank() && c.oauthTokenEndpoint.isNotBlank()) {
-                    val t = McpOAuth.refresh(http, c.oauthTokenEndpoint, c.oauthClientId, c.oauthRefreshToken,
-                        c.oauthResource.ifBlank { c.url }, now())
-                    config = c.copy(oauthAccessToken = t.accessToken, oauthRefreshToken = t.refreshToken ?: c.oauthRefreshToken,
-                        oauthExpiresAt = t.expiresAt)
-                    onConfigChanged(config)
-                } else if (expired) throw McpAuthRequired(null, "Sign-in expired")
+                if (expired(c)) refreshLock.withLock { refreshLocked() }
                 mapOf("Authorization" to "Bearer ${config.oauthAccessToken}")
             }
         }
     }
+
+    private fun expired(c: McpServerConfig) = c.oauthExpiresAt in 1 until now() + 60_000
+
+    private suspend fun refreshLocked() {
+        stored()?.let { config = config.withTokensOf(it) }
+        val c = config
+        if (!expired(c)) return
+        if (c.oauthRefreshToken.isBlank() || c.oauthTokenEndpoint.isBlank()) throw McpAuthRequired(null, "Sign-in expired")
+        // not cancellable: once the server has answered, the old refresh token is worthless
+        withContext(NonCancellable) {
+            val t = McpOAuth.refresh(http, c.oauthTokenEndpoint, c.oauthClientId, c.oauthRefreshToken,
+                c.oauthResource.ifBlank { c.url }, c.oauthClientSecret, now())
+            config = c.copy(oauthAccessToken = t.accessToken, oauthRefreshToken = t.refreshToken ?: c.oauthRefreshToken,
+                oauthExpiresAt = t.expiresAt)
+            onConfigChanged(config)
+        }
+    }
 }
+
+internal fun McpServerConfig.withTokensOf(o: McpServerConfig) =
+    copy(oauthAccessToken = o.oauthAccessToken, oauthRefreshToken = o.oauthRefreshToken, oauthExpiresAt = o.oauthExpiresAt)

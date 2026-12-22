@@ -85,11 +85,12 @@ class AudioPlayback {
         runCatching {
             p.setDataSource(ctx, Uri.parse(uri))
             p.setOnCompletionListener { stop() }
-            p.prepare()
-            p.start()
+            p.setOnErrorListener { _, _, _ -> stop(); true }
+            p.setOnPreparedListener { if (player === p) p.start() }
             player = p
             playingUri = uri
-        }.onFailure { p.release() }
+            p.prepareAsync()
+        }.onFailure { if (player === p) stop() else p.release() }
     }
 
     fun stop() {

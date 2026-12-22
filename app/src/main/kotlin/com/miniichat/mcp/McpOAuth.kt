@@ -130,9 +130,10 @@ object McpOAuth {
     }
 
     /** Everything up to the browser: discovery, registration (if needed), PKCE. */
-    suspend fun begin(http: McpHttp, mcpUrl: String, wwwAuthenticate: String? = null, existingClientId: String? = null): Pending {
+    suspend fun begin(http: McpHttp, mcpUrl: String, wwwAuthenticate: String? = null, existingClientId: String? = null,
+                      existingClientSecret: String? = null): Pending {
         val info = discover(http, mcpUrl, wwwAuthenticate)
-        val (clientId, secret) = existingClientId?.takeIf { it.isNotBlank() }?.let { it to null } ?: register(http, info)
+        val (clientId, secret) = existingClientId?.takeIf { it.isNotBlank() }?.let { it to existingClientSecret?.ifBlank { null } } ?: register(http, info)
         val verifier = newVerifier()
         val state = newVerifier().take(24)
         return Pending(authorizeUrl(info, clientId, verifier, state), state, verifier, clientId, secret, info.tokenEndpoint, info.resource)
@@ -146,9 +147,10 @@ object McpOAuth {
         ), now)
 
     suspend fun refresh(http: McpHttp, tokenEndpoint: String, clientId: String, refreshToken: String, resource: String,
-                        now: Long = System.currentTimeMillis()): Tokens =
-        tokenRequest(http, tokenEndpoint, listOf(
-            "grant_type" to "refresh_token", "refresh_token" to refreshToken, "client_id" to clientId, "resource" to resource
+                        clientSecret: String? = null, now: Long = System.currentTimeMillis()): Tokens =
+        tokenRequest(http, tokenEndpoint, listOfNotNull(
+            "grant_type" to "refresh_token", "refresh_token" to refreshToken, "client_id" to clientId, "resource" to resource,
+            clientSecret?.takeIf { it.isNotBlank() }?.let { "client_secret" to it }
         ), now).let { if (it.refreshToken == null) it.copy(refreshToken = refreshToken) else it }
 
     private suspend fun tokenRequest(http: McpHttp, endpoint: String, form: List<Pair<String, String>>, now: Long): Tokens {

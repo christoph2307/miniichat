@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -126,7 +127,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** In-memory overlay for the message currently being streamed.
      *  Avoids a DataStore write on every token while keeping the UI live. */
     private val _streamingOverlay = MutableStateFlow<Pair<String, String>?>(null)
-    val streamingOverlay: StateFlow<Pair<String, String>?> = _streamingOverlay.asStateFlow()
+    /**
+     * The answer being written, for the screen. The whole text is formatted again for every update, so
+     * they come at most ~12 times a second, less often for long answers; the last one always arrives.
+     */
+    val streamingOverlay: StateFlow<Pair<String, String>?> = _streamingOverlay
+        .transform { v -> emit(v); if (v != null) kotlinx.coroutines.delay(80 + v.second.length / 200L) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _activeId = MutableStateFlow<String?>(null)
     val activeId: StateFlow<String?> = _activeId.asStateFlow()
@@ -2034,12 +2041,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
      * @param contentOverride text to send instead of [Message.content] (cleaned / organised)
      * @param transcriptFilter clean-up applied to transcripts of attached recordings
      */
-    private fun buildUserMessage(
+    private suspend fun buildUserMessage(
         msg: Message,
         sendAudio: Boolean,
         contentOverride: String? = null,
         transcriptFilter: (String) -> String = { it }
-    ): ChatMessage {
+    ): ChatMessage = withContext(Dispatchers.IO) { // reads and encodes photos and recordings
         val resolver = getApplication<Application>().contentResolver
         val parts = mutableListOf<com.miniichat.api.ChatPart>()
         val notes = mutableListOf<String>()
@@ -2092,11 +2099,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val text = listOf(content, notes.joinToString("\n\n"))
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
-        if (parts.isEmpty()) return ChatMessage(msg.role, text)
+        if (parts.isEmpty()) return@withContext ChatMessage(msg.role, text)
         val all = mutableListOf<com.miniichat.api.ChatPart>()
         if (text.isNotBlank()) all.add(com.miniichat.api.ChatPart(type = "text", text = text))
         all.addAll(parts)
-        return ChatMessage(msg.role, text, all)
+        ChatMessage(msg.role, text, all)
     }
 
     private suspend fun appendAssistant(convId: String, msgId: String, content: String) = store.update(convId) { conv ->
