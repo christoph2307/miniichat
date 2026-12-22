@@ -56,3 +56,27 @@ object ProjectLinks {
 
     private fun key(kind: McpKind) = if (kind == McpKind.KANEO) "p:" else "oc:"
 }
+
+/** Matches projects with Kaneo projects by name: what "automatic" finds, and what to suggest when it finds nothing. */
+object LinkMatch {
+    /** The project "automatic" links to (same rule as [KaneoSync.compare]); null: a new one is created. */
+    fun auto(title: String, sections: List<RemoteSection>, taken: Set<String>): RemoteSection? =
+        sections.firstOrNull { it.name.equals(title, ignoreCase = true) && it.id !in taken }
+
+    /** The free section whose name is most like [title] ("Moving" ~ "Moving 2027"), or null when none is close. */
+    fun suggest(title: String, sections: List<RemoteSection>, taken: Set<String>): RemoteSection? {
+        val a = words(title)
+        return sections.filter { it.id !in taken }.map { it to score(a, words(it.name)) }
+            .filter { it.second > 0.0 }.maxByOrNull { it.second }?.first
+    }
+
+    private fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotBlank() }.toSet()
+
+    /** Shared words / all words; 0 unless one name contains the other or most words are shared. */
+    private fun score(a: Set<String>, b: Set<String>): Double {
+        val common = a.intersect(b)
+        if (common.none { w -> w.length >= 3 && w.any { it.isLetter() } }) return 0.0
+        val jaccard = common.size.toDouble() / (a + b).size
+        return if (common.size == minOf(a.size, b.size) || jaccard >= 0.6) jaccard else 0.0
+    }
+}

@@ -61,7 +61,9 @@ data class ProjectLink(
     val kaneoId: String?,
     val cols: KaneoSync.Columns?,
     /** Not linked before: found in Kaneo by its name (linked when the review is applied). */
-    val foundByName: Boolean
+    val foundByName: Boolean,
+    /** Its name in Kaneo, "" when not known. */
+    val kaneoName: String = ""
 )
 
 /** The result of comparing the phone with Kaneo; nothing has been changed yet. */
@@ -74,4 +76,11 @@ data class KaneoReview(
     val incoming: List<TaskDiff> get() = diffs.filter { it.dir == Dir.FROM_KANEO }
     val outgoing: List<TaskDiff> get() = diffs.filter { it.dir == Dir.TO_KANEO }
     val isEmpty: Boolean get() = diffs.none { it.visible }
+
+    /** The choices for [KaneoSync.apply]: a project missing in Kaneo is created exactly when one of its tasks is sent. */
+    fun complete(choices: Map<String, Choice>): Map<String, Choice> {
+        val needed = outgoing.filter { choices[it.key] == Choice.PUSH }.mapNotNull { it.needsProject }.toSet()
+        return choices + outgoing.filter { it.kind == DiffKind.NEW_PROJECT }
+            .associate { it.key to if (it.key in needed) Choice.PUSH else Choice.SKIP }
+    }
 }

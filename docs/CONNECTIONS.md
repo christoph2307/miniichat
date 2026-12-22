@@ -82,14 +82,17 @@ A sync has two steps:
 1. **Compare** (read-only): the app reads the Kaneo projects and tasks and shows a diff. Nothing is changed yet.
    If Kaneo can't be reached (not on the company network), nothing happens and you can try again later.
 2. **Review and apply** on the *Sync with Kaneo* screen:
-   - **From Kaneo**: new tasks, changed title, date, place, notes, done/reopened, deleted. These are always
-     taken over. If you had changed the same task on the phone, the row says *Replaces your change on the phone*.
-   - **From this phone**: tasks created, changed, ticked off or deleted on the phone, each with old → new values.
-     Only **ticked** rows are written to Kaneo (create / update / delete). *Discard* throws the phone change away
-     and takes Kaneo's version. Rows left unticked stay on the phone and are listed again at the next sync.
-   - Projects that are not in Kaneo yet are offered as *New project in Kaneo*; ticking one of their tasks ticks the
-     project too. A project with the same name in Kaneo is linked automatically.
-   - **Apply** does it all; the status line says what happened.
+   - **Send to Kaneo**: tasks created, changed, ticked off or deleted on the phone, one card per project (the project
+     the sync was started from comes first) with its Kaneo project and old → new values. Only **ticked** tasks are
+     written to Kaneo; tick one, a whole project (box in the card's header) or *Select all*. The rest stays on the
+     phone and is listed again at the next sync.
+   - **⋮** on a task throws the phone change away: a changed task takes Kaneo's version, a deleted one comes back, and
+     a new one is deleted on the phone. *Undo* takes that back until you apply.
+   - A project that is not in Kaneo yet is created there when one of its tasks is sent. A project with the same name
+     in Kaneo is linked automatically.
+   - **From Kaneo** (folded unless it replaces something): new, changed, done/reopened and deleted tasks. These are
+     always taken over. If you had changed the same task on the phone, it says *Replaces your change on the phone*.
+   - The button says what will happen (*Send 4 · take over 2*); deletions are listed in red above it.
 
 Details:
 - Each MiniiChat project ↔ one Kaneo project in the chosen workspace (project key made from the title,
@@ -103,7 +106,9 @@ Details:
 
 ## Project links
 
-Settings → Tools and sync (MCP) → **Link projects** shows, for every project, its Kaneo project and its place in Outline.
+Settings → Tools and sync (MCP) → **Link projects** shows one card per project with its Kaneo project and its place in Outline, and whether that is *Automatic* or *Chosen*.
+Tap a destination to change it. When Kaneo has no project of the same name but one with a similar name, the card
+suggests it. In the picker, Outline collections unfold (⌄) to their pages.
 
 - **Kaneo**: *Automatic* (the project of the same name, else a new one), a chosen project, or *Don't sync*. A Kaneo
   project belongs to one phone project only. After choosing another one, tasks are matched by origin and title and

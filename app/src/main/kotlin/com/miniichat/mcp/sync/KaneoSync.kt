@@ -90,7 +90,7 @@ class KaneoSync(
                     continue
                 }
                 val cols = columns(kid)
-                links += ProjectLink(p, kid, cols, byName != null)
+                links += ProjectLink(p, kid, cols, byName != null, if (byName != null) p.title else state.get("ln:${p.id}").orEmpty())
                 compareProject(p, cols, listTasks(kid), own, diffs)
             } catch (e: McpUnreachable) { throw e
             } catch (e: McpAuthRequired) { throw e

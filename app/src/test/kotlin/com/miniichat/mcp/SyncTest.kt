@@ -5,7 +5,9 @@ import com.miniichat.mcp.sync.DiffKind
 import com.miniichat.mcp.sync.Field
 import com.miniichat.mcp.sync.KaneoReview
 import com.miniichat.mcp.sync.LinkMode
+import com.miniichat.mcp.sync.LinkMatch
 import com.miniichat.mcp.sync.ProjectLinks
+import com.miniichat.mcp.sync.RemoteSection
 import com.miniichat.mcp.sync.ProjectTarget
 import com.miniichat.mcp.sync.KaneoSync
 import com.miniichat.mcp.sync.TaskDiff
@@ -160,6 +162,26 @@ class KaneoSyncTest {
         // and back: the tasks are recognised, nothing is listed
         ProjectLinks.set(McpKind.KANEO, st, "p1", ProjectTarget(LinkMode.FIXED, old, "x"))
         assertTrue(compare(k, st, after).isEmpty)
+    }
+
+    @Test fun missingProjectIsCreatedExactlyWhenATaskIsSent() {
+        val k = FakeKaneo(); val st = MemorySyncState()
+        val review = compare(k, st, listOf(task("T-aaaa", "A"), task("T-bbbb", "B")))
+        assertTrue(review.complete(emptyMap()).values.none { it == Choice.PUSH })
+        assertTrue(review.complete(mapOf("out:T-aaaa" to Choice.DISCARD)).values.none { it == Choice.PUSH })
+        runBlocking { engine(k, st).apply(review, review.complete(mapOf("out:T-bbbb" to Choice.PUSH))) }
+        assertEquals(1, k.projects.size); assertEquals(listOf("B"), k.tasks.values.map { it.title })
+    }
+
+    @Test fun suggestsAKaneoProjectWithASimilarName() {
+        val s = listOf("Moving 2027", "Order pumps", "Project B", "SuperFaser3").mapIndexed { i, n -> RemoteSection("K$i", n) }
+        assertEquals("K0", LinkMatch.suggest("Moving", s, emptySet())?.id)
+        assertEquals("K3", LinkMatch.suggest("Sf3 SuperFaser3", s, emptySet())?.id)
+        assertEquals(null, LinkMatch.suggest("Moving", s, setOf("K0")))         // belongs to another project
+        assertEquals(null, LinkMatch.suggest("Project A", s, emptySet()))
+        assertEquals(null, LinkMatch.suggest("Taxes 2027", s, emptySet()))      // a year in common says nothing
+        assertEquals("K1", LinkMatch.auto("order PUMPS", s, emptySet())?.id)
+        assertEquals(null, LinkMatch.auto("Order pumps", s, setOf("K1")))
     }
 
     @Test fun switchedOffProjectIsNotCompared() {
