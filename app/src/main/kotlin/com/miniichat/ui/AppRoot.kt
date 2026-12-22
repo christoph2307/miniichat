@@ -646,7 +646,7 @@ fun AppRoot(vm: ChatViewModel) {
                         ui = ui,
                         projects = projects,
                         onApply = { vm.applyKaneoReview(it) },
-                        onRetry = { vm.startKaneoReview(ui.serverId) },
+                        onRetry = { vm.startKaneoReview(ui.serverId, ui.focus) },
                         onClose = { vm.closeKaneoReview() }
                     )
                 } ?: LaunchedEffect(Unit) { screen = kaneoReturn }
@@ -671,7 +671,7 @@ fun AppRoot(vm: ChatViewModel) {
                         onBack = { screen = projectReturn },
                         onTalk = { record -> talkToProject(pr.id, record) },
                         onNewChat = { talkToProject(pr.id, fresh = true) },
-                        onSyncKaneo = if (mcpServers.any { it.enabled && it.kind == com.miniichat.mcp.McpKind.KANEO }) ({ vm.startKaneoReview() }) else null
+                        onSyncKaneo = if (mcpServers.any { it.enabled && it.kind == com.miniichat.mcp.McpKind.KANEO }) ({ vm.startKaneoReview(focus = pr.id) }) else null
                     )
                 }
             }

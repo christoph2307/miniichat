@@ -655,7 +655,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val serverName: String,
         val phase: ReviewPhase,
         val review: com.miniichat.mcp.sync.KaneoReview? = null,
-        val error: String? = null
+        val error: String? = null,
+        /** The project the sync was started from: listed first. */
+        val focus: String? = null
     )
     private val _kaneoReview = MutableStateFlow<KaneoReviewUi?>(null)
     val kaneoReview: StateFlow<KaneoReviewUi?> = _kaneoReview.asStateFlow()
@@ -665,11 +667,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun hasKaneo(): Boolean = connections.servers.value.any { it.enabled && it.kind == com.miniichat.mcp.McpKind.KANEO }
 
-    fun startKaneoReview(serverId: String? = null) {
+    fun startKaneoReview(serverId: String? = null, focus: String? = null) {
         val s = connections.servers.value.firstOrNull { it.enabled && it.kind == com.miniichat.mcp.McpKind.KANEO && (serverId == null || it.id == serverId) }
             ?: run { showToast(getApplication<Application>().getString(R.string.sync_no_servers)); return }
         kaneoJob?.cancel()
-        _kaneoReview.value = KaneoReviewUi(s.id, s.name, ReviewPhase.LOADING)
+        _kaneoReview.value = KaneoReviewUi(s.id, s.name, ReviewPhase.LOADING, focus = focus)
         kaneoJob = viewModelScope.launch {
             try {
                 val state = com.miniichat.mcp.sync.FileSyncState(connections.stateFile(s.id))
@@ -678,11 +680,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 val review = engine.compare(projectStore.projects.value, projectStore.items.value)
                 kaneoSession = engine to state
                 connections.update(s.id) { it.copy(lastReachable = System.currentTimeMillis()) }
-                _kaneoReview.value = KaneoReviewUi(s.id, s.name, ReviewPhase.READY, review)
+                _kaneoReview.value = KaneoReviewUi(s.id, s.name, ReviewPhase.READY, review, focus = focus)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (e: Exception) {
                 com.miniichat.util.AppLog.e("startKaneoReview failed", e)
-                _kaneoReview.value = KaneoReviewUi(s.id, s.name, ReviewPhase.READY, error = describeMcpError(null, e))
+                _kaneoReview.value = KaneoReviewUi(s.id, s.name, ReviewPhase.READY, error = describeMcpError(null, e), focus = focus)
             }
         }
     }
