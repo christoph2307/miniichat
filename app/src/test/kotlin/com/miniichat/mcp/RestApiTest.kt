@@ -56,6 +56,25 @@ class RestApiTest {
         assertEquals("2026-01-10T00:00:00.000Z", body["dueDate"]!!.jsonPrimitive.content)
     }
 
+    @Test fun kaneoKeyUsesTheApiEvenWhenMcpIsChosen() = runBlocking {
+        val calls = mutableListOf<Call>()
+        // like Kaneo: the MCP address knows no API keys
+        val http = FakeHttp { m, u, h, b ->
+            calls += Call(m, u, h, b)
+            if (u.endsWith("/api/mcp")) json(401, """{"error":"invalid_token"}""") else json(200, """[{"id":"w1"}]""")
+        }
+        val s = McpServerConfig("1", "Kaneo", McpKind.KANEO, "https://k.firma.de/api/mcp", auth = McpAuthType.BEARER, token = "KEY")
+        assertEquals("1 workspaces", McpConnection(s, http).rest!!.check())
+        assertEquals("https://k.firma.de/api/auth/organization/list", calls.single().url)
+        // the browser sign-in keeps using MCP
+        assertEquals(null, McpConnection(s.copy(auth = McpAuthType.OAUTH), http).rest)
+    }
+
+    @Test fun kaneoSessionTokenIsSentAsBearerOnly() = runBlocking {
+        val http = FakeHttp { _, _, h, _ -> if (h.containsKey("x-api-key")) json(401, "{}") else json(200, "[]") }
+        assertEquals("0 workspaces", RestToolCaller(McpKind.KANEO, "https://k.firma.de", http) { mapOf("Authorization" to "Bearer T") }.check())
+    }
+
     @Test fun outlineUsesRpcApiAndFullUrls() = runBlocking {
         val calls = mutableListOf<Call>()
         val http = FakeHttp { m, u, h, b ->

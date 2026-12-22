@@ -70,6 +70,7 @@ data class ConnectionActions(
     val onTest: (String) -> Unit = {},
     val onSignIn: (String) -> Unit = {},
     val onSync: (String?) -> Unit = {},
+    val onLinks: () -> Unit = {},
     val onLoadWorkspaces: (String, (List<Pair<String, String>>) -> Unit) -> Unit = { _, _ -> }
 )
 
@@ -115,6 +116,9 @@ fun ConnectionsScreen(
             Text(stringResource(R.string.connections_no_mail), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
             servers.forEach { s -> ServerCard(s, syncing, actions, onEdit = { editing = s }) }
+            if (servers.any { it.syncs && it.enabled }) OutlinedButton(onClick = actions.onLinks, modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                Text(stringResource(R.string.links_open))
+            }
             Spacer(Modifier.height(12.dp))
             Text(stringResource(R.string.connections_add).uppercase(), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -253,7 +257,7 @@ private fun ServerEditDialog(
                             visualTransformation = PasswordVisualTransformation(),
                             supportingText = when {
                                 s.kind == McpKind.OUTLINE -> ({ Text(stringResource(R.string.connections_outline_token_hint)) })
-                                s.kind == McpKind.KANEO && s.useApi -> ({ Text(stringResource(R.string.connections_kaneo_key_hint)) })
+                                s.kind == McpKind.KANEO -> ({ Text(stringResource(R.string.connections_kaneo_key_hint)) })
                                 else -> null
                             })
                     }
@@ -283,7 +287,7 @@ private fun ServerEditDialog(
                     }
                 }
 
-                if (s.useApi) Text(stringResource(R.string.connections_api_no_chat), style = MaterialTheme.typography.bodySmall,
+                if (s.api) Text(stringResource(R.string.connections_api_no_chat), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (!s.useApi) Label(stringResource(R.string.connections_chat_scope))
                 if (!s.useApi) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

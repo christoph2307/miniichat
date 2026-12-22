@@ -99,10 +99,13 @@ class RestToolCaller(
             "create_document" -> "documents.create"
             "update_document" -> "documents.update"
             "delete_document" -> "documents.delete"
+            "move_document" -> "documents.move"
+            "list_collection_documents" -> "collections.documents"
             else -> throw McpProtocolError("$name is not available over the Outline API")
         }
         val body = when (name) {
-            "list_collections" -> buildJsonObject { put("limit", 100) }
+            "list_collections" -> buildJsonObject { put("limit", 100); a["offset"]?.let { put("offset", it) } }
+            "list_collection_documents" -> buildJsonObject { put("id", a.str("collectionId")) }
             // the API replaces the whole text; "editMode" is an MCP-only option
             "update_document" -> JsonObject(a.filterKeys { it != "editMode" })
             else -> a
@@ -125,8 +128,11 @@ class RestToolCaller(
             // Kaneo reads API keys from x-api-key as well as from the Bearer header
             (if (kind == McpKind.KANEO) auth.entries.firstOrNull { it.key.equals("Authorization", true) }
                 ?.value?.removePrefix("Bearer ")?.let { mapOf("x-api-key" to it.trim()) }.orEmpty() else emptyMap())
+        suspend fun send(headers: Map<String, String>) =
+            http.request(method, base + path, headers, body?.toString(), if (body != null) "application/json" else null)
         val resp = try {
-            http.request(method, base + path, h, body?.toString(), if (body != null) "application/json" else null)
+            // a token from a sign-in is no API key: Kaneo refuses it as x-api-key but takes it as Bearer
+            send(h).let { if (it.code == 401 && h.containsKey("x-api-key") && auth.containsKey("Authorization")) send(h - "x-api-key") else it }
         } catch (e: McpAuthRequired) { throw e
         } catch (e: Exception) {
             throw McpUnreachable(e.message ?: e.javaClass.simpleName, e)

@@ -704,4 +704,17 @@
     <string name="company_login_saved">Company login (Authentik)</string>
     <string name="company_login_forget">Forget</string>
     <string name="company_login_done">Done</string>
+    <string name="links_open">Link projects</string>
+    <string name="links_title">Project links</string>
+    <string name="links_hint">Tap a line to choose the matching Kaneo project or the place in Outline. It applies from the next sync.</string>
+    <string name="links_no_projects">No projects yet.</string>
+    <string name="links_retry">Try again</string>
+    <string name="links_off">Don\'t sync</string>
+    <string name="links_auto_outline">Default: %1$s</string>
+    <string name="links_auto_kaneo">Automatic (same name)</string>
+    <string name="links_auto_found">Automatic: %1$s</string>
+    <string name="links_auto_new">Automatic: new project in Kaneo</string>
+    <string name="links_top_level">Directly in this collection</string>
+    <string name="links_below_page">or below one of its pages:</string>
+    <string name="links_search">Search</string>
 </resources>

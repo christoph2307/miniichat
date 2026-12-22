@@ -186,6 +186,13 @@ fun AppRoot(vm: ChatViewModel) {
         }
     }
     val gatewayLogin by vm.gatewayLogin.collectAsState()
+    val links by vm.links.collectAsState()
+    links?.let { l ->
+        val linkProjects by vm.projectStore.projects.collectAsState()
+        ProjectLinksDialog(l, linkProjects.filter { !it.archived }, onSet = vm::setProjectTarget, onRetry = { vm.retryLinks(it) },
+            onLoadPages = vm::loadOutlinePages, onClose = { vm.closeLinks() })
+    }
+    // after the dialog above: the login opens on top of it
     gatewayLogin?.let { r ->
         if (r.window) GatewayLoginDialog(r.url, clientCert, check = { page -> vm.checkGatewayWindow(r.url, page) }) { ok -> vm.finishGatewayLogin(ok) }
         else CompanyLoginDialog(r, onSubmit = { u, pw, code -> vm.submitGatewayLogin(u, pw, code) },
@@ -700,6 +707,7 @@ fun AppRoot(vm: ChatViewModel) {
                         onTest = { vm.testServer(it) },
                         onSignIn = { vm.signInServer(it) },
                         onSync = { vm.syncNow(it) },
+                        onLinks = { vm.openLinks() },
                         onLoadWorkspaces = { id, cb -> vm.loadKaneoWorkspaces(id, onResult = cb) }
                     ),
                     onBack = { screen = Screen.Settings },

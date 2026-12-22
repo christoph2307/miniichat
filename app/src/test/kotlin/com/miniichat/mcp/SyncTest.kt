@@ -4,6 +4,9 @@ import com.miniichat.mcp.sync.Choice
 import com.miniichat.mcp.sync.DiffKind
 import com.miniichat.mcp.sync.Field
 import com.miniichat.mcp.sync.KaneoReview
+import com.miniichat.mcp.sync.LinkMode
+import com.miniichat.mcp.sync.ProjectLinks
+import com.miniichat.mcp.sync.ProjectTarget
 import com.miniichat.mcp.sync.KaneoSync
 import com.miniichat.mcp.sync.TaskDiff
 import com.miniichat.mcp.sync.MemorySyncState
@@ -143,6 +146,29 @@ class KaneoSyncTest {
         assertEquals("X1", st.get("p:p1"))
     }
 
+    @Test fun linkingToAnotherKaneoProjectDeletesNothing() {
+        val k = FakeKaneo(); val st = MemorySyncState()
+        val items = sync(k, st, listOf(task("T-aaaa", "A"), task("T-bbbb", "B")), push).second
+        val old = st.get("p:p1")!!
+        k.projects["Z"] = "Other board"
+        k.tasks["K50"] = FakeKaneo.Task("K50", "Z", "b", "from the board", "to-do", null)
+        ProjectLinks.set(McpKind.KANEO, st, "p1", ProjectTarget(LinkMode.FIXED, "Z", "Other board"))
+        val (r, after) = sync(k, st, items)
+        assertTrue(r.incoming.none { it.visible })                       // nothing deleted, "B" not doubled
+        assertEquals(setOf("out:T-aaaa" to DiffKind.NEW, "out:T-bbbb" to DiffKind.CHANGED), r.outgoing.map { it.key to it.kind }.toSet())
+        assertEquals(2, after.size)
+        // and back: the tasks are recognised, nothing is listed
+        ProjectLinks.set(McpKind.KANEO, st, "p1", ProjectTarget(LinkMode.FIXED, old, "x"))
+        assertTrue(compare(k, st, after).isEmpty)
+    }
+
+    @Test fun switchedOffProjectIsNotCompared() {
+        val k = FakeKaneo(); val st = MemorySyncState()
+        ProjectLinks.set(McpKind.KANEO, st, "p1", ProjectTarget(LinkMode.OFF))
+        assertTrue(compare(k, st, listOf(task("T-aaaa", "A"))).isEmpty)
+        assertEquals(LinkMode.OFF, ProjectLinks.get(McpKind.KANEO, st, "p1").mode)
+    }
+
     @Test fun kaneoChangesAreTakenOverWithoutAsking() {
         val k = FakeKaneo(); val st = MemorySyncState()
         var items = sync(k, st, listOf(task("T-aaaa", "Order parts", "2027-01-10")), push).second
@@ -238,6 +264,7 @@ class KaneoSyncTest {
 class FakeOutline : ToolCaller {
     val docs = linkedMapOf<String, Triple<String, String, String?>>()   // id → title, text, parent
     val collections = mutableMapOf<String, String>()
+    val moves = mutableListOf<Triple<String, String?, String?>>()
     private var n = 0
     private fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
     override suspend fun call(name: String, args: JsonObject): McpToolResult = when (name) {
@@ -247,6 +274,8 @@ class FakeOutline : ToolCaller {
             McpToolResult(buildJsonObject { put("success", true); put("id", id); put("url", "https://wiki/doc/$id") }.toString(), false) }
         "update_document" -> { val id = args.s("id")!!; val d = docs[id] ?: return McpToolResult("Document not found", true)
             docs[id] = Triple(args.s("title") ?: d.first, args.s("text")!!, d.third); McpToolResult("{\"success\":true}", false) }
+        "move_document" -> { val id = args.s("id")!!; moves += Triple(id, args.s("collectionId"), args.s("parentDocumentId")); McpToolResult("{\"success\":true}", false) }
+        "list_collection_documents" -> McpToolResult("""[{"id":"X1","title":"Team","children":[{"id":"X2","title":"Pumps","children":[]},{"id":"D1","title":"own","children":[]}]}]""", false)
         "delete_document" -> { docs.remove(args.s("id")); McpToolResult("{\"success\":true}", false) }
         else -> McpToolResult("unknown", true)
     }
@@ -276,6 +305,42 @@ class OutlineSyncTest {
         // deleted note goes to trash
         val r4 = run(o, st, listOf(docs[0]))
         assertEquals(1, r4.deletedRemote); assertEquals(1, o.docs.size)
+    }
+
+    @Test fun projectGetsItsOwnPlaceAndMovesThere() {
+        val o = FakeOutline(); val st = MemorySyncState()
+        val docs = listOf(OutlineDoc("p1", "p1", "A", "a", true), OutlineDoc("n1", "p1", "N", "n", false))
+        run(o, st, docs)
+        ProjectLinks.set(McpKind.OUTLINE, st, "p1", ProjectTarget(LinkMode.FIXED, "C9", "Team", "X2", "Pumps"))
+        run(o, st, docs)
+        // only the project's page moves, once; its notes are below it
+        assertEquals(listOf(Triple("D2", null, "X2")), o.moves.toList())
+        assertEquals(0, run(o, st, docs).changed)
+        ProjectLinks.set(McpKind.OUTLINE, st, "p1", ProjectTarget())
+        run(o, st, docs)
+        assertEquals(Triple("D2", "C1", null), o.moves.last())
+    }
+
+    @Test fun linkedProjectNeedsNoDefaultCollection() {
+        val o = FakeOutline(); val st = MemorySyncState()
+        ProjectLinks.set(McpKind.OUTLINE, st, "p1", ProjectTarget(LinkMode.FIXED, "C9", "Team"))
+        assertEquals(1, run(o, st, listOf(OutlineDoc("p1", "p1", "A", "a", true))).created)
+        assertTrue(o.collections.isEmpty()); assertTrue(o.moves.isEmpty())
+    }
+
+    @Test fun switchedOffProjectStaysInOutline() {
+        val o = FakeOutline(); val st = MemorySyncState()
+        val docs = listOf(OutlineDoc("p1", "p1", "A", "a", true))
+        run(o, st, docs)
+        ProjectLinks.set(McpKind.OUTLINE, st, "p1", ProjectTarget(LinkMode.OFF))
+        assertEquals(0, run(o, st, docs.map { it.copy(markdown = "b") }).changed)
+        assertEquals(1, o.docs.size)
+    }
+
+    @Test fun pagesAreListedIndentedWithoutOwnOnes() {
+        val st = MemorySyncState().apply { put("d:n1", "D1") }; val o = FakeOutline()
+        val r = runBlocking { OutlineSync({ n, a -> o.call(n, a) }, st, "x").listPages("C1") }
+        assertEquals(listOf("Team" to 0, "Pumps" to 1), r.map { it.name to it.depth })
     }
 
     @Test fun reusesCollectionByName() {

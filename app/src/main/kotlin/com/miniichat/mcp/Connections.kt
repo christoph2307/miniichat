@@ -233,6 +233,25 @@ class Connections(private val context: Context) {
         }
     }
 
+    // ── which project belongs to which section ──
+
+    private fun outline(s: McpServerConfig) = com.miniichat.mcp.sync.OutlineSync(connection(s).caller,
+        com.miniichat.mcp.sync.FileSyncState(stateFile(s.id)), s.outlineCollection.ifBlank { "MiniiChat" })
+
+    /** The Kaneo projects of the workspace, or the Outline collections. */
+    suspend fun sections(id: String): List<com.miniichat.mcp.sync.RemoteSection> {
+        val s = server(id) ?: return emptyList()
+        return when (s.kind) {
+            McpKind.KANEO -> com.miniichat.mcp.sync.KaneoSync(connection(s).caller, com.miniichat.mcp.sync.MemorySyncState(), s.kaneoWorkspaceId)
+                .listProjects().map { com.miniichat.mcp.sync.RemoteSection(it.first, it.second) }
+            McpKind.OUTLINE -> outline(s).listCollections()
+            McpKind.OTHER -> emptyList()
+        }
+    }
+
+    suspend fun outlinePages(id: String, collectionId: String): List<com.miniichat.mcp.sync.RemoteSection> =
+        server(id)?.let { outline(it).listPages(collectionId) }.orEmpty()
+
     // ── chat tools ──
 
     data class ChatTool(val server: McpServerConfig, val tool: McpTool, val fnName: String)
@@ -241,7 +260,7 @@ class Connections(private val context: Context) {
     suspend fun chatTools(projectChat: Boolean): List<ChatTool> {
         val out = mutableListOf<ChatTool>()
         for (s in _servers.value) {
-            if (!s.enabled || !s.signedIn || s.useApi) continue
+            if (!s.enabled || !s.signedIn || s.api) continue
             if (s.chatScope == ChatScope.OFF || (s.chatScope == ChatScope.PROJECTS && !projectChat)) continue
             var tools = decodeTools(s.toolCache)
             if (tools.isEmpty()) tools = withTimeoutOrNull(6_000) { test(s.id).getOrNull() }.orEmpty()

@@ -52,6 +52,16 @@ data class McpServerConfig(
     /** Cached tool list (names + descriptions + schema JSON), refreshed on test / when reachable. */
     val toolCache: String = ""
 ) {
+    /**
+     * Talk to the REST API. Kaneo's MCP address accepts only its browser sign-in and answers an API key with
+     * "Missing or invalid token", so a key always goes to the API, whatever was chosen.
+     */
+    val api: Boolean get() = when (kind) {
+        McpKind.OTHER -> false
+        McpKind.KANEO -> useApi || (token.isNotBlank() && (auth == McpAuthType.BEARER || auth == McpAuthType.HEADER))
+        McpKind.OUTLINE -> useApi
+    }
+
     val signedIn: Boolean get() = when (auth) {
         McpAuthType.NONE -> true
         McpAuthType.BEARER, McpAuthType.HEADER -> token.isNotBlank()
@@ -96,7 +106,7 @@ class McpConnection(
     val client = McpClient(config.url, http, authHeaders = { headers() })
 
     /** What the sync engines call: the MCP tools, or the same calls answered over the REST API. */
-    val rest: RestToolCaller? get() = if (config.useApi && config.kind != McpKind.OTHER)
+    val rest: RestToolCaller? get() = if (config.api)
         RestToolCaller(config.kind, config.url, http) { headers() } else null
     val caller: com.miniichat.mcp.sync.ToolCaller get() =
         rest ?: com.miniichat.mcp.sync.ToolCaller { n, a -> client.callOk(n, a) }

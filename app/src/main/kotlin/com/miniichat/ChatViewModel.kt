@@ -540,8 +540,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val r = connections.test(id)
             val srv = connections.server(id)
-            r.onSuccess { t -> showToast(if (srv?.useApi == true) "✓ ${srv.name}: ${srv.lastStatus}" else "✓ ${srv?.name}: ${t.size} tools") }
-                .onFailure { e -> connectionFailed(id, e, afterLogin) { testServer(id, true) } }
+            r.onSuccess { t -> showToast(if (srv?.api == true) "✓ ${srv.name}: ${srv.lastStatus}" else "✓ ${srv?.name}: ${t.size} tools") }
+                .onFailure { e ->
+                    // only the browser sign-in is missing: start it right away
+                    if (e is com.miniichat.mcp.McpAuthRequired && e !is com.miniichat.mcp.McpGatewayLogin &&
+                        srv != null && !srv.api && srv.auth == com.miniichat.mcp.McpAuthType.OAUTH) signInServer(id, afterLogin)
+                    else connectionFailed(id, e, afterLogin) { testServer(id, true) }
+                }
         }
     }
 
@@ -568,6 +573,69 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess(onResult)
                 .onFailure { connectionFailed(id, it, afterLogin) { loadKaneoWorkspaces(id, true, onResult) } }
         }
+    }
+
+    // ---- which project belongs to which Kaneo project / Outline section ----
+
+    data class LinkServer(
+        val id: String, val name: String, val kind: com.miniichat.mcp.McpKind,
+        /** Outline: where projects without their own place go. */
+        val defaultName: String,
+        val targets: Map<String, com.miniichat.mcp.sync.ProjectTarget>,
+        /** null: not loaded (yet). */
+        val sections: List<com.miniichat.mcp.sync.RemoteSection>? = null,
+        val loading: Boolean = false,
+        val error: String? = null
+    )
+    private val _links = MutableStateFlow<List<LinkServer>?>(null)
+    val links: StateFlow<List<LinkServer>?> = _links.asStateFlow()
+
+    fun openLinks() {
+        val servers = connections.servers.value.filter { it.enabled && it.syncs }
+        _links.value = servers.map { s ->
+            val state = com.miniichat.mcp.sync.FileSyncState(connections.stateFile(s.id))
+            LinkServer(s.id, s.name, s.kind, s.outlineCollection.ifBlank { "MiniiChat" },
+                projectStore.projects.value.associate { it.id to com.miniichat.mcp.sync.ProjectLinks.get(s.kind, state, it.id) }, loading = true)
+        }
+        // one after the other: each may need the company login
+        viewModelScope.launch { servers.forEach { loadSections(it.id) } }
+    }
+
+    fun closeLinks() { _links.value = null }
+
+    private fun updateLinks(id: String, f: (LinkServer) -> LinkServer) {
+        _links.value = _links.value?.map { if (it.id == id) f(it) else it }
+    }
+
+    private suspend fun loadSections(id: String): Throwable? {
+        updateLinks(id) { it.copy(loading = true, error = null) }
+        val r = runCatching { connections.sections(id) }
+        updateLinks(id) { it.copy(loading = false, sections = r.getOrNull() ?: it.sections, error = r.exceptionOrNull()?.let { e -> describeMcpError(null, e) }) }
+        return r.exceptionOrNull()
+    }
+
+    /** "Try again": this time with the company login when that is what is missing. */
+    fun retryLinks(id: String, afterLogin: Boolean = false) {
+        viewModelScope.launch { loadSections(id)?.let { e -> connectionFailed(id, e, afterLogin) { retryLinks(id, true) } } }
+    }
+
+    fun loadOutlinePages(id: String, collectionId: String, onResult: (List<com.miniichat.mcp.sync.RemoteSection>) -> Unit) {
+        viewModelScope.launch {
+            runCatching { connections.outlinePages(id, collectionId) }.onSuccess(onResult)
+                .onFailure { showToast(describeMcpError(null, it)); onResult(emptyList()) }
+        }
+    }
+
+    fun setProjectTarget(serverId: String, projectId: String, target: com.miniichat.mcp.sync.ProjectTarget) {
+        val s = connections.server(serverId) ?: return
+        if (!syncLock.tryLock()) { showToast(getApplication<Application>().getString(R.string.sync_running)); return }
+        try {
+            closeKaneoReview()   // it was compared with the old link
+            val state = com.miniichat.mcp.sync.FileSyncState(connections.stateFile(serverId))
+            com.miniichat.mcp.sync.ProjectLinks.set(s.kind, state, projectId, target)
+            state.save()
+            updateLinks(serverId) { it.copy(targets = it.targets + (projectId to com.miniichat.mcp.sync.ProjectLinks.get(s.kind, state, projectId))) }
+        } finally { syncLock.unlock() }
     }
 
     /** "Sync now": all sync servers or one. Outline syncs right away; Kaneo opens the review. */
@@ -704,7 +772,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         return who + when (e) {
             is com.miniichat.mcp.McpUnreachable -> app.getString(R.string.mcp_unreachable)
             is com.miniichat.mcp.McpGatewayLogin -> app.getString(R.string.gateway_login_needed) + " (" + e.message?.substringBefore('?') + ")"
-            is com.miniichat.mcp.McpAuthRequired -> app.getString(R.string.mcp_sign_in_needed) + " (" + (e.message ?: "") + ")"
+            is com.miniichat.mcp.McpAuthRequired -> if (e.message.orEmpty().let { it.startsWith("API key") || it.startsWith("Access denied") }) e.message!!
+                else app.getString(R.string.mcp_sign_in_needed) + " (" + (e.message ?: "") + ")"
             else -> e.message ?: e.javaClass.simpleName
         }
     }

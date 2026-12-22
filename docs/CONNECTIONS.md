@@ -23,7 +23,8 @@ Outline and Kaneo can be connected in two ways (**Connect via** in the server di
 
 Both ways run through the same sync code: the REST adapter (`mcp/RestApi.kt`) answers the sync's calls
 (`list_tasks`, `create_document`, …) with the matching REST requests, following Kaneo's own MCP tools, which are
-thin wrappers over its REST API. *Test* checks address and key (Kaneo lists the workspaces, Outline `auth.info`).
+thin wrappers over its REST API. Kaneo's MCP address accepts only the browser sign-in, so with a Kaneo API key the
+app always uses the REST API, also when MCP is chosen. *Test* checks address and key (Kaneo lists the workspaces, Outline `auth.info`).
 
 **"No answer to initialize"**: the server replied, but not with an MCP answer. The message now says what came
 back: *a web page* (with its title, and the address it was redirected to) means the request did not reach the
@@ -100,6 +101,17 @@ Details:
 - Items finished on the phone before they were ever in Kaneo stay local.
 - The AI task plan still pushes only the plan tasks you reviewed (task plan → *Push to Kaneo*).
 
+## Project links
+
+Settings → Tools and sync (MCP) → **Link projects** shows, for every project, its Kaneo project and its place in Outline.
+
+- **Kaneo**: *Automatic* (the project of the same name, else a new one), a chosen project, or *Don't sync*. A Kaneo
+  project belongs to one phone project only. After choosing another one, tasks are matched by origin and title and
+  the rest is listed in the next review; nothing is deleted because of the change.
+- **Outline**: the default collection, another collection, a page in it (the project's page goes below it), or
+  *Don't sync*. A project's page that already exists is moved there at the next sync, with its notes.
+- *Don't sync* leaves what is already on the server as it is.
+
 ## Outline sync
 
 - One collection (name configurable). Each project page is a document; the project's notes are its child documents.
@@ -126,6 +138,7 @@ Per server: **Tools in chat → Off / Project chats / All chats**. When the mode
 | `mcp/McpOAuth.kt` | protected-resource / auth-server discovery, client registration, PKCE, token refresh |
 | `mcp/McpServers.kt` | server config, connection with auth headers |
 | `mcp/RestApi.kt` | Outline and Kaneo over their REST API (same calls as the MCP tools) |
+| `mcp/sync/ProjectLinks.kt`, `ui/ProjectLinksDialog.kt` | which project belongs to which section |
 | `mcp/sync/KaneoSync.kt`, `mcp/sync/OutlineSync.kt` | the two sync engines (pure Kotlin) |
 | `mcp/Connections.kt`, `mcp/OkHttpTransport.kt` | Android: encrypted storage, OkHttp, sign-in, chat tools |
 | `api/LlmClient.kt` | `chatEvents`: text + tool calls (streamed and not) |

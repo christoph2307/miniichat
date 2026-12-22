@@ -67,13 +67,15 @@ class KaneoSync(
         val links = mutableListOf<ProjectLink>()
         val errors = mutableListOf<String>()
         var existing: List<Pair<String, String>>? = null
-        for (p in projects.filter { !it.archived }) {
+        // a Kaneo project belongs to one phone project only
+        val taken = projects.mapNotNull { state.get("p:${it.id}") }.toMutableSet()
+        for (p in projects.filter { !it.archived && state.get("off:${it.id}") == null }) {
             try {
                 val own = items.filter { it.projectId == p.id }
                 val linked = state.get("p:${p.id}")
                 val byName = if (linked == null) {
                     val list = existing ?: listProjects().also { existing = it }
-                    list.firstOrNull { it.second.equals(p.title, ignoreCase = true) }?.first
+                    list.firstOrNull { it.second.equals(p.title, ignoreCase = true) && it.first !in taken }?.first?.also { taken += it }
                 } else null
                 val kid = linked ?: byName
                 if (kid == null) {
@@ -102,8 +104,9 @@ class KaneoSync(
     private fun compareProject(p: Project, cols: Columns, remoteList: List<RemoteTask>, items: List<ProjectItem>, diffs: MutableList<TaskDiff>) {
         val remote = remoteList.associateBy { it.id }
         val byItem = items.associateBy { it.id }
+        val same = matchUnlinked(items, remoteList, cols)
         for (item in items) {
-            val taskId = state.get("i:${item.id}")
+            val taskId = state.get("i:${item.id}") ?: same[item.id]
             if (taskId == null) {
                 if (item.isOpen) diffs += TaskDiff("out:${item.id}", p.id, Dir.TO_KANEO, DiffKind.NEW, item.title, fieldsOf(item), item = item)
                 continue
@@ -150,10 +153,26 @@ class KaneoSync(
         }
         // new in Kaneo
         for (r in remoteList) {
-            if (state.get("t:${r.id}") != null) continue
+            if (state.get("t:${r.id}") != null || r.id in same.values) continue
             val item = newFromRemote(p.id, r, cols, ProjectItem.newId(ItemKind.TASK))
             diffs += TaskDiff("in:${r.id}", p.id, Dir.FROM_KANEO, DiffKind.NEW, item.title, fieldsOf(item), result = item, taskId = r.id, remote = r)
         }
+    }
+
+    /**
+     * Tasks that are on both sides but not linked (a project linked to another Kaneo project and back, or filled on
+     * both sides before): same origin first, then the same title. They are compared instead of listed twice.
+     */
+    private fun matchUnlinked(items: List<ProjectItem>, remote: List<RemoteTask>, cols: Columns): Map<String, String> {
+        val free = remote.filter { state.get("t:${it.id}") == null }.toMutableList()
+        val open = items.filter { state.get("i:${it.id}") == null }
+        val out = linkedMapOf<String, String>()
+        fun take(rule: (ProjectItem, RemoteTask) -> Boolean) = open.filter { it.id !in out }.forEach { i ->
+            free.firstOrNull { rule(i, it) }?.let { out[i.id] = it.id; free -= it }
+        }
+        take { i, r -> i.source == "kaneo:${r.id}" || r.description.lines().any { it.trim() == FOOTER + i.id } }
+        take { i, r -> i.title.trim().equals(r.title.trim(), ignoreCase = true) && i.isOpen == (r.status !in cols.final) }
+        return out
     }
 
     /**
@@ -397,7 +416,8 @@ class KaneoSync(
 
     // ── Kaneo tools ──
 
-    private suspend fun listProjects(): List<Pair<String, String>> {
+    suspend fun listProjects(): List<Pair<String, String>> {
+        if (workspaceId.isBlank()) throw McpProtocolError("Choose a Kaneo workspace first")
         val r = tools.call("list_projects", buildJsonObject { put("workspaceId", workspaceId) })
         return r.jsonValues().flatMap { objects(it) }.mapNotNull { o ->
             val id = o.s("id") ?: return@mapNotNull null

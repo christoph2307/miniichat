@@ -3,6 +3,7 @@ package com.miniichat.mcp.sync
 import com.miniichat.export.OutlineMarkdown
 import com.miniichat.mcp.McpProtocolError
 import com.miniichat.mcp.sync.KaneoSync.Companion.s
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -19,6 +20,7 @@ data class OutlineDoc(
 
 /**
  * Pushes project pages and project notes into one Outline collection via Outline's MCP server.
+ * A project can have its own place ([ProjectLinks]: another collection, or below a page); its page moves there.
  * Documents are created once and then updated in place (ids kept in [state]); `[[links]]` between
  * synced notes become real Outline links. Notes deleted on the phone go to Outline's trash.
  */
@@ -29,16 +31,37 @@ class OutlineSync(
 ) {
     suspend fun sync(docs: List<OutlineDoc>): SyncReport {
         val report = SyncReport()
-        val collection = collectionId()
-        val hubs = docs.filter { it.isHub }
-        val notes = docs.filter { !it.isHub }
+        val active = docs.filter { state.get("off:${it.projectId}") == null }
+        val hubs = active.filter { it.isHub }
+        val notes = active.filter { !it.isHub }
+        // documents that stand directly at the project's place; the others are below the project's page
+        fun isRoot(d: OutlineDoc) = d.isHub || hubs.none { it.projectId == d.projectId }
 
         // 1. make sure every document exists (hubs first: they are the parents) so links can point anywhere
         for (d in hubs + notes) {
             if (state.get("d:${d.noteId}") != null) continue
-            val parent = if (d.isHub) null else hubs.firstOrNull { it.projectId == d.projectId }?.let { state.get("d:${it.noteId}") }
-            try { create(d, collection, parent); report.created++ }
-            catch (e: McpProtocolError) { report.errors += "${d.title}: ${e.message}" }
+            try {
+                val hub = hubs.firstOrNull { it.projectId == d.projectId }?.let { state.get("d:${it.noteId}") }
+                create(d, if (isRoot(d) || hub == null) place(d.projectId) else Place("", null, hub))
+                if (isRoot(d)) state.put("at:${d.noteId}", placeKey(d.projectId))
+                report.created++
+            } catch (e: McpProtocolError) { report.errors += "${d.title}: ${e.message}" }
+        }
+
+        // the project was given another place: move its page (the notes below move along)
+        for (d in (hubs + notes).filter { isRoot(it) }) {
+            val id = state.get("d:${d.noteId}") ?: continue
+            val key = placeKey(d.projectId)
+            if ((state.get("at:${d.noteId}") ?: DEFAULT_PLACE) == key) continue
+            try {
+                val to = place(d.projectId)
+                tools.call("move_document", buildJsonObject {
+                    put("id", id)
+                    if (to.pageId != null) put("parentDocumentId", to.pageId) else put("collectionId", to.collectionId)
+                })
+                state.put("at:${d.noteId}", key)
+                report.updated++
+            } catch (e: McpProtocolError) { report.errors += "${d.title}: ${e.message}" }
         }
 
         // 2. write content where it changed
@@ -57,7 +80,7 @@ class OutlineSync(
             } catch (e: McpProtocolError) {
                 if (e.message.orEmpty().contains("not found", ignoreCase = true)) {
                     // deleted in Outline: create it again next time
-                    listOf("d:", "u:", "h:").forEach { state.remove(it + d.noteId) }
+                    listOf("d:", "u:", "h:", "at:").forEach { state.remove(it + d.noteId) }
                 }
                 report.errors += "${d.title}: ${e.message}"
             }
@@ -71,9 +94,50 @@ class OutlineSync(
             val id = state.get(key) ?: continue
             runCatching { tools.call("delete_document", buildJsonObject { put("id", id) }) }
                 .onSuccess { report.deletedRemote++ }
-            listOf("d:", "u:", "h:").forEach { state.remove(it + noteId) }
+            listOf("d:", "u:", "h:", "at:").forEach { state.remove(it + noteId) }
         }
         return report
+    }
+
+    private data class Place(val key: String, val collectionId: String?, val pageId: String?)
+
+    private fun placeKey(projectId: String): String = state.get("op:$projectId")?.let { "page:$it" }
+        ?: state.get("oc:$projectId")?.let { "collection:$it" } ?: DEFAULT_PLACE
+
+    private suspend fun place(projectId: String): Place {
+        val key = placeKey(projectId)
+        state.get("op:$projectId")?.let { return Place(key, null, it) }
+        return Place(key, state.get("oc:$projectId") ?: collectionId(), null)
+    }
+
+    /** All collections the user can see. */
+    suspend fun listCollections(): List<RemoteSection> {
+        val out = linkedMapOf<String, RemoteSection>()
+        var offset = 0
+        while (offset < 2000) {
+            val page = tools.call("list_collections", buildJsonObject { put("limit", 100); put("offset", offset) }).jsonValues()
+                .flatMap { KaneoSync.objects(it) }.mapNotNull { o -> o.s("id")?.let { RemoteSection(it, o.s("name") ?: it) } }
+            val before = out.size
+            page.forEach { out[it.id] = it }
+            if (page.size < 100 || out.size == before) break
+            offset += 100
+        }
+        return out.values.toList()
+    }
+
+    /** The pages of a collection as an indented list, without the ones this app wrote itself. */
+    suspend fun listPages(collectionId: String): List<RemoteSection> {
+        val own = state.keys("d:").mapNotNull { state.get(it) }.toSet()
+        val out = mutableListOf<RemoteSection>()
+        fun walk(o: JsonObject, depth: Int) {
+            val id = o.s("id") ?: return
+            if (id in own) return
+            out += RemoteSection(id, o.s("title")?.ifBlank { null } ?: "—", depth)
+            (o["children"] as? JsonArray)?.filterIsInstance<JsonObject>()?.forEach { walk(it, depth + 1) }
+        }
+        tools.call("list_collection_documents", buildJsonObject { put("collectionId", collectionId) }).jsonValues()
+            .flatMap { KaneoSync.objects(it) }.forEach { walk(it, 0) }
+        return out
     }
 
     private suspend fun collectionId(): String {
@@ -90,11 +154,11 @@ class OutlineSync(
         return id
     }
 
-    private suspend fun create(d: OutlineDoc, collection: String, parent: String?) {
+    private suspend fun create(d: OutlineDoc, at: Place) {
         val r = tools.call("create_document", buildJsonObject {
             put("title", d.title)
             put("text", "")
-            if (parent != null) put("parentDocumentId", parent) else put("collectionId", collection)
+            if (at.pageId != null) put("parentDocumentId", at.pageId) else put("collectionId", at.collectionId)
             put("publish", true)
         })
         val o = r.jsonValues().filterIsInstance<JsonObject>().firstOrNull { KaneoSync.findId(it) != null }
@@ -105,6 +169,7 @@ class OutlineSync(
     }
 
     companion object {
+        private const val DEFAULT_PLACE = "default"
         private val LINK = Regex("(!?)\\[\\[([^\\]|#]+)(#[^\\]|]*)?(?:\\|([^\\]]+))?]]")
 
         /** Outline Markdown with `[[links]]` → `[text](url)` for synced notes, plain text otherwise. */

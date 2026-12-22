@@ -610,4 +610,17 @@
     <string name="company_login_saved">Firmen-Login (Authentik)</string>
     <string name="company_login_forget">Vergessen</string>
     <string name="company_login_done">Fertig</string>
+    <string name="links_open">Projekte zuordnen</string>
+    <string name="links_title">Projekt-Zuordnung</string>
+    <string name="links_hint">Zeile antippen und das passende Kaneo-Projekt oder den Ort in Outline wählen. Gilt ab dem nächsten Sync.</string>
+    <string name="links_no_projects">Noch keine Projekte.</string>
+    <string name="links_retry">Erneut versuchen</string>
+    <string name="links_off">Nicht synchronisieren</string>
+    <string name="links_auto_outline">Standard: %1$s</string>
+    <string name="links_auto_kaneo">Automatisch (gleicher Name)</string>
+    <string name="links_auto_found">Automatisch: %1$s</string>
+    <string name="links_auto_new">Automatisch: neues Projekt in Kaneo</string>
+    <string name="links_top_level">Direkt in diesem Bereich</string>
+    <string name="links_below_page">oder unter einer Seite daraus:</string>
+    <string name="links_search">Suchen</string>
 </resources>
