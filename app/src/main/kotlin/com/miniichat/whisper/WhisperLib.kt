@@ -128,7 +128,7 @@ object WhisperLib {
             return null
         }
         if (v82 && tryLoad("whisper_jni_v82")) {
-            variant = "armv8.2 dotprod+fp16"
+            variant = "armv8.2 dotprod+fp16, KleidiAI"
             startLog()
             return null
         }

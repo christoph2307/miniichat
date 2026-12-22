@@ -109,13 +109,14 @@ GPU until the phone was rebooted. The module and code stay in place behind
 
 | Model | Size | Notes |
 | --- | --- | --- |
-| tiny-q5_1 | 31 MB | fastest, rough |
-| base-q5_1 | 57 MB | good quick default |
-| small-q5_1 | 181 MB | recommended for German / technical speech |
-| large-v3-turbo-q5_0 | 547 MB | best quality; needs a recent phone |
-| **large-v3-turbo-german-q5_0** | 547 MB | German fine-tune (primeline), CPU — built by `.github/workflows/german-model.yml` |
-| large-v3-turbo-german-q8_0 | 834 MB | German fine-tune, higher precision (slower on CPU) |
-| **medium-german-q5_0** | ~540 MB | German Medium fine-tune ([bofenghuang/whisper-medium-cv11-german](https://huggingface.co/bofenghuang/whisper-medium-cv11-german), Apache-2.0), ≈1.5× faster than turbo but less accurate (spells out numbers, misheard words on synthetic German test speech): turbo + fast mode is preferred. Built by `.github/workflows/german-medium-model.yml` |
+| **large-v3-turbo-german-q8_0** | 834 MB | recommended for German (primeline fine-tune), built by `.github/workflows/german-model.yml` |
+| large-v3-turbo-q8_0 | 834 MB | recommended for other languages |
+| medium-german-q8_0 | 785 MB | German Medium fine-tune ([bofenghuang/whisper-medium-cv11-german](https://huggingface.co/bofenghuang/whisper-medium-cv11-german), Apache-2.0), less accurate than turbo (spells out numbers, misheard words). Built by `.github/workflows/german-medium-model.yml` |
+| small-q8_0 / base-q8_0 / tiny-q8_0 | 252 / 78 / 42 MB | for phones with little memory, rougher |
+| *-q5_0, *-q5_1 | | smaller files, but slow on phones |
+
+Prefer **q8_0** over q5_0: ggml has fast ARM code (dot product, i8mm, Arm KleidiAI in `:whisper-opt`) for
+q8_0 and q4_0 only. Turbo on a 4-core Arm server, 43 s of speech: q5_0 55 s, q8_0 22 s, q8_0 with KleidiAI 17 s.
 
 Native code: `app/src/main/cpp/` (CMake fetches whisper.cpp `v1.9.5` at build time — the build needs internet and git).
 Kotlin: `audio/` (recorder, service, decoder, WAV I/O), `whisper/` (JNI, models, downloader, chunked transcriber),

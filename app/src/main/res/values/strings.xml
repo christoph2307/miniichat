@@ -744,4 +744,7 @@
     <string name="speech_background">Background and standby</string>
     <string name="speech_background_hint">Long recordings are transcribed with the screen off, too. Some phones still pause apps in standby to save battery. Allow MiniiChat to keep working:</string>
     <string name="speech_background_allow">Allow in standby</string>
+    <string name="speech_faster_model">Your speech model is slow on this phone. “%1$s” recognises just as well and is about 3× faster, but the file is larger.</string>
+    <string name="speech_faster_use">Use it now</string>
+    <string name="speech_faster_download">Download (%1$d MB)</string>
 </resources>
