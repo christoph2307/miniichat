@@ -93,13 +93,21 @@ class ProjectStore(val root: File) {
     }
 
     /** Write one item (manual edit, notification action). */
-    suspend fun saveItem(item: ProjectItem, log: String? = null) {
-        val list = itemsOf(item.projectId).filter { it.id != item.id } + item
-        replaceItems(item.projectId, list, listOfNotNull(log))
+    suspend fun saveItem(item: ProjectItem, log: String? = null) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            writeAtomic(File(itemsDir(item.projectId).apply { mkdirs() }, "${item.id}.md"), ProjectFiles.writeItem(item))
+            _items.value = _items.value.filterNot { it.projectId == item.projectId && it.id == item.id } + item
+            if (log != null) appendLogLocked(item.projectId, listOf(log))
+        }
     }
 
-    suspend fun deleteItem(item: ProjectItem, log: String? = null) =
-        replaceItems(item.projectId, itemsOf(item.projectId).filter { it.id != item.id }, listOfNotNull(log))
+    suspend fun deleteItem(item: ProjectItem, log: String? = null) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            File(itemsDir(item.projectId), "${item.id}.md").delete()
+            _items.value = _items.value.filterNot { it.projectId == item.projectId && it.id == item.id }
+            if (log != null) appendLogLocked(item.projectId, listOf(log))
+        }
+    }
 
     suspend fun appendLog(pid: String, lines: List<String>) = withContext(Dispatchers.IO) {
         mutex.withLock { appendLogLocked(pid, lines) }

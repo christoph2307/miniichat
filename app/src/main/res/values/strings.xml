@@ -741,4 +741,7 @@
     <string name="links_no_pages">No pages found.</string>
     <string name="links_show_pages">Show pages</string>
     <string name="links_hide_pages">Hide pages</string>
+    <string name="speech_background">Background and standby</string>
+    <string name="speech_background_hint">Long recordings are transcribed with the screen off, too. Some phones still pause apps in standby to save battery. Allow MiniiChat to keep working:</string>
+    <string name="speech_background_allow">Allow in standby</string>
 </resources>
