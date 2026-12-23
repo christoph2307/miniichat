@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -122,6 +123,11 @@ fun ChatScreen(
     hasSpeechModel: Boolean = false,
     onRecordingFinished: (com.miniichat.audio.FinishedRecording, Boolean) -> Unit = { _, _ -> },
     onImportAudio: (android.net.Uri) -> Unit = {},
+    onAttachFile: (android.net.Uri) -> Unit = {},
+    /** A source below a reply was tapped. */
+    onOpenSource: (com.miniichat.data.MessageSource) -> Unit = {},
+    /** Read an attached document. */
+    onOpenAttachment: (com.miniichat.data.Attachment) -> Unit = {},
     onTranscribe: (com.miniichat.data.Attachment) -> Unit = {},
     onCancelTranscription: () -> Unit = {},
     onSaveToWiki: (String) -> Unit = {},
@@ -272,6 +278,8 @@ fun ChatScreen(
                         message = msg,
                         playback = playback,
                         onTranscribeAudio = onTranscribe,
+                        onOpenAttachment = onOpenAttachment,
+                        onOpenSource = onOpenSource,
                         transcribingUri = transcription?.attachmentUri,
                         markdownActions = markdownActions,
                         onSaveToWiki = { onSaveToWiki(msg.id) },
@@ -363,6 +371,8 @@ fun ChatScreen(
             hasSpeechModel = hasSpeechModel,
             onRecordingFinished = onRecordingFinished,
             onImportAudio = onImportAudio,
+            onAttachFile = onAttachFile,
+            onOpenAttachment = onOpenAttachment,
             onTranscribe = onTranscribe,
             vocabulary = vocabTerms,
             placeholder = if (isProjectChat && messages.isEmpty())
@@ -451,8 +461,10 @@ private fun MessageItem(
     message: Message,
     playback: AudioPlayback,
     onTranscribeAudio: (com.miniichat.data.Attachment) -> Unit = {},
+    onOpenAttachment: (com.miniichat.data.Attachment) -> Unit = {},
     transcribingUri: String? = null,
     markdownActions: MarkdownActions = MarkdownActions(),
+    onOpenSource: (com.miniichat.data.MessageSource) -> Unit = {},
     onSaveToWiki: () -> Unit = {},
     isLastAssistant: Boolean,
     isStreaming: Boolean,
@@ -477,6 +489,7 @@ private fun MessageItem(
             message = message,
             playback = playback,
             onTranscribeAudio = onTranscribeAudio,
+            onOpenAttachment = onOpenAttachment,
             transcribingUri = transcribingUri,
             editing = editing,
             editingDraft = editingDraft,
@@ -496,6 +509,7 @@ private fun MessageItem(
             onDelete = onDelete,
             markdownActions = markdownActions,
             onSaveToWiki = onSaveToWiki,
+            onOpenSource = onOpenSource,
             isProjectChat = isProjectChat,
             onSetChangesUndone = onSetChangesUndone,
             onOpenProject = onOpenProject,
@@ -511,6 +525,7 @@ private fun UserBubble(
     message: Message,
     playback: AudioPlayback,
     onTranscribeAudio: (com.miniichat.data.Attachment) -> Unit = {},
+    onOpenAttachment: (com.miniichat.data.Attachment) -> Unit = {},
     transcribingUri: String? = null,
     editing: Boolean,
     editingDraft: String,
@@ -556,16 +571,19 @@ private fun UserBubble(
                                 }
                             }
                         } else {
+                        val document = att.type == "file" && com.miniichat.documents.DocKind.of(att.name, att.mimeType) != null
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.primaryContainer)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .clickable(enabled = document, onClickLabel = stringResource(R.string.doc_read)) { onOpenAttachment(att) }
+                                .padding(horizontal = 10.dp, vertical = if (document) 10.dp else 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = if (att.type == "image")
                                     Icons.Default.Image
+                                else if (document) Icons.Default.Description
                                 else
                                     Icons.Default.AttachFile,
                                 contentDescription = null,
@@ -700,6 +718,7 @@ private fun AssistantRow(
     streamPhase: String? = null,
     onDelete: () -> Unit,
     markdownActions: MarkdownActions = MarkdownActions(),
+    onOpenSource: (com.miniichat.data.MessageSource) -> Unit = {},
     onSaveToWiki: () -> Unit = {},
     isProjectChat: Boolean = false,
     onSetChangesUndone: (Boolean) -> Unit = {},
@@ -718,7 +737,11 @@ private fun AssistantRow(
                 TypingDots()
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    stringResource(if (streamPhase == "organizing") R.string.phase_organizing else R.string.phase_writing),
+                    stringResource(when (streamPhase) {
+                        "organizing" -> R.string.phase_organizing
+                        "searching" -> R.string.phase_searching
+                        else -> R.string.phase_writing
+                    }),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -779,6 +802,7 @@ private fun AssistantRow(
                 }
             }
         }
+        if (message.sources.isNotEmpty() && message.content.isNotEmpty()) SourceList(message.sources, onOpenSource)
         if (isProjectChat && (message.projectChanges.isNotEmpty() || message.actionsError != null)) {
             Spacer(Modifier.height(10.dp))
             ProjectChangesBox(message, projectName, onSetChangesUndone)
@@ -790,6 +814,25 @@ private fun AssistantRow(
                 Spacer(Modifier.width(4.dp))
                 SaveToWikiButton(onSaveToWiki)
             }
+        }
+    }
+}
+
+/** What the reply could draw on; the numbers are those the model cites. */
+@Composable
+private fun SourceList(sources: List<com.miniichat.data.MessageSource>, onOpen: (com.miniichat.data.MessageSource) -> Unit) {
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.padding(top = 6.dp)) {
+        Text(
+            stringResource(R.string.search_sources, sources.size) + if (open) " ▴" else " ▾",
+            Modifier.clip(RoundedCornerShape(8.dp)).clickable { open = !open }.padding(horizontal = 6.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (open) sources.forEachIndexed { i, s ->
+            Text("[${i + 1}] ${s.title}",
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onOpen(s) }.padding(horizontal = 6.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
     }
 }

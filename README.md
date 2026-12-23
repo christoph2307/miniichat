@@ -31,6 +31,16 @@
 - **Export** — sortable/filterable checkbox list → ZIP (Obsidian vault layout), Markdown share, or API targets
   (generic webhook today; pluggable [Export API](docs/EXPORT_API.md) for further tools).
 
+### New in 1.33.0
+
+- **Reader for Word, Excel, PowerPoint and PDF** — tap a document attached to a chat or a downloaded mail, or open one
+  from another app ("Open with" / "Share"). Works offline. PDF with its original pages, zoom and passwords; Office files as
+  text, tables and pictures (not their exact layout). The AI gets the text of attached documents.
+- **Answers from your own data (RAG)** — notes, mails, documents and chats are split into passages and stored in a vector
+  database on the phone (`search/`: SQLite, full-text index + EmbeddingGemma vectors via llama.cpp). Each message is searched
+  by meaning and by words; passages that fit go to the chat's model and are listed below the reply as sources. In a project
+  only that project is searched. Settings → AI: switch, model download (334 MB, once), rebuild.
+
 ### New in 1.9.0
 
 - **Document templates** — pick the target document per chat (chip in the top bar or step 1 of a new chat):

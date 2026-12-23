@@ -75,6 +75,8 @@ data class MarkdownActions(
     val onTag: ((String) -> Unit)? = null,
     /** Resolve `![[name]]` / `![alt](path)` to a local file. */
     val resolveAsset: ((String) -> File?)? = null,
+    /** Open an attached Word, Excel, PowerPoint or PDF file (`![[offer.pdf]]`) in the reader. */
+    val onOpenDocument: ((File) -> Unit)? = null,
     /** Toggle `- [ ]` at the given 0-based source line. */
     val onToggleTask: ((line: Int, checked: Boolean) -> Unit)? = null,
     /** In-app links such as `miniichat://chat/<id>`. */
@@ -573,6 +575,15 @@ private fun parseInline(text: String, ctx: InlineCtx): AnnotatedString = buildAn
                 val target = inner.substringBefore('|').substringBefore('#').trim()
                 val heading = inner.substringBefore('|').substringAfter('#', "").trim().ifBlank { null }
                 val label = inner.substringAfter('|', "").ifBlank { if (heading != null) "$target › $heading" else target }
+                val document = ctx.actions.onOpenDocument?.takeIf { com.miniichat.documents.DocKind.of(target) != null }?.let { open ->
+                    ctx.actions.resolveAsset?.invoke(target)?.takeIf { it.exists() }?.let { f -> f to open }
+                }
+                if (document != null) {
+                    withLink(LinkAnnotation.Clickable("file:$target", TextLinkStyles(SpanStyle(color = ctx.link, fontWeight = FontWeight.Medium))) {
+                        document.second(document.first)
+                    }) { append("📄 $label") }
+                    i = end + 2; continue
+                }
                 val exists = ctx.actions.linkExists(target)
                 val style = SpanStyle(
                     color = if (exists) ctx.link else ctx.unresolved,

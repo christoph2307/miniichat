@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transform
@@ -157,6 +159,231 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private var streamingJob: Job? = null
 
+    // ---------------- Documents: Word, Excel, PowerPoint, PDF ----------------
+
+    val documentFiles = com.miniichat.documents.DocumentFiles(app)
+    private val _openDocument = MutableStateFlow<com.miniichat.ui.OpenDocument?>(null)
+    val openDocument: StateFlow<com.miniichat.ui.OpenDocument?> = _openDocument.asStateFlow()
+    private var documentJob: Job? = null
+
+    /** A file picked for the chat: a copy goes into the draft, so that it can be read later and offline. */
+    fun attachFile(uri: android.net.Uri) {
+        val key = draftKey()
+        viewModelScope.launch {
+            keepFile(uri)?.let { att -> updateDraft(key) { it.copy(attachments = it.attachments + att) } }
+        }
+    }
+
+    private suspend fun keepFile(uri: android.net.Uri): Attachment? = try {
+        withContext(Dispatchers.IO) { documentFiles.keep(uri) }
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e
+    } catch (e: com.miniichat.util.AttachmentTooLargeException) {
+        showToast(getApplication<Application>().getString(R.string.attachment_too_large, (e.limitBytes / 1024 / 1024).toInt())); null
+    } catch (e: Exception) {
+        com.miniichat.util.AppLog.e("attachFile failed", e)
+        showToast(getApplication<Application>().getString(R.string.doc_gone)); null
+    }
+
+    /** True for files the reader can show. */
+    fun isDocument(uri: android.net.Uri): Boolean = com.miniichat.documents.DocKind.of(displayName(uri).orEmpty(),
+        runCatching { getApplication<Application>().contentResolver.getType(uri) }.getOrNull().orEmpty()) != null
+
+    /** Opened or shared from another app, for example an attachment in the mail app. */
+    fun openDocumentUri(uri: android.net.Uri) {
+        viewModelScope.launch { keepFile(uri)?.let { openAttachment(it, inChat = false) } }
+    }
+
+    fun openAttachment(att: Attachment, inChat: Boolean = true) {
+        val kind = com.miniichat.documents.DocKind.of(att.name, att.mimeType) ?: return
+        readDocument(com.miniichat.ui.OpenDocument(att.name, null, kind, inChat = inChat)) { documentFiles.fileOf(att) }
+    }
+
+    /** An attachment of a mail note or another wiki file. */
+    fun openDocumentFile(file: File) {
+        val kind = com.miniichat.documents.DocKind.of(file.name) ?: return
+        readDocument(com.miniichat.ui.OpenDocument(file.name, null, kind)) { file.takeIf { it.exists() } }
+    }
+
+    private fun readDocument(start: com.miniichat.ui.OpenDocument, find: () -> File?) {
+        documentJob?.cancel()
+        _openDocument.value = start
+        documentJob = viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) { find() }
+            if (file == null) { _openDocument.value = start.copy(problem = com.miniichat.ui.OpenDocument.Problem.GONE); return@launch }
+            // the pages of a PDF are there at once, its text follows
+            showDocument(start.copy(file = file), file)
+        }
+    }
+
+    private suspend fun showDocument(base: com.miniichat.ui.OpenDocument, readable: File) {
+        val pdf = base.kind == com.miniichat.documents.DocKind.PDF
+        // show the pages at once: reading the text of a long PDF takes a while
+        if (pdf && withContext(Dispatchers.IO) { documentFiles.canDraw(readable) }) _openDocument.value = base.copy(pages = readable)
+        try {
+            // a PDF whose text can't be read may still have pages that can be drawn, a locked one has none
+            val doc = kotlinx.coroutines.runInterruptible(Dispatchers.IO) { com.miniichat.documents.DocumentReader.read(readable) }
+            _openDocument.value = base.copy(document = doc, pages = readable.takeIf { pdf })
+        } catch (e: com.miniichat.documents.UnreadableDocument) {
+            com.miniichat.util.AppLog.e("document not readable", e)
+            _openDocument.value = when {
+                e.password && pdf -> base.copy(problem = com.miniichat.ui.OpenDocument.Problem.PASSWORD)
+                e.password -> base.copy(problem = com.miniichat.ui.OpenDocument.Problem.LOCKED_OFFICE)
+                pdf -> base.copy(pages = readable, document = com.miniichat.documents.Document(base.kind, emptyList()))
+                else -> base.copy(problem = com.miniichat.ui.OpenDocument.Problem.UNREADABLE)
+            }
+        }
+    }
+
+    fun unlockDocument(password: String) {
+        val cur = _openDocument.value ?: return
+        val file = cur.file ?: return
+        documentJob?.cancel()
+        _openDocument.value = cur.copy(problem = null)
+        documentJob = viewModelScope.launch {
+            val open = withContext(Dispatchers.IO) {
+                runCatching { documentFiles.unlock(file, password) }.onFailure { com.miniichat.util.AppLog.e("unlock failed", it) }
+            }
+            val copy = open.getOrNull()
+            when {
+                open.isFailure -> _openDocument.value = cur.copy(problem = com.miniichat.ui.OpenDocument.Problem.UNREADABLE)
+                copy == null -> _openDocument.value = cur.copy(problem = com.miniichat.ui.OpenDocument.Problem.WRONG_PASSWORD)
+                else -> showDocument(cur.copy(problem = null), copy)
+            }
+        }
+    }
+
+    fun closeDocument() {
+        documentJob?.cancel()
+        _openDocument.value = null
+        viewModelScope.launch(Dispatchers.IO) { documentFiles.forgetUnlocked() }
+    }
+
+    /** The open document as the attachment of a new chat. An unlocked PDF goes along without its password. */
+    fun askAboutDocument(onReady: () -> Unit) {
+        val cur = _openDocument.value ?: return
+        val file = cur.pages ?: cur.file ?: return
+        viewModelScope.launch {
+            val att = runCatching { withContext(Dispatchers.IO) { file.inputStream().use { documentFiles.keep(it, cur.name, cur.kind.mimeType) } } }
+                .onFailure { com.miniichat.util.AppLog.e("askAboutDocument failed", it); showToast(getApplication<Application>().getString(R.string.doc_unreadable)) }
+                .getOrNull() ?: return@launch
+            closeDocument()
+            val id = newConversation()
+            updateDraft(draftKey(id)) { it.copy(attachments = it.attachments + att) }
+            onReady()
+        }
+    }
+
+    /** Files of deleted chats. Skipped when some chats can't be read: then nobody knows what is unused. */
+    private fun deleteUnusedFiles() {
+        viewModelScope.launch(Dispatchers.IO) {
+            documentFiles.forgetUnlocked()
+            val chats = store.completeSnapshot() ?: return@launch
+            val used = (chats.flatMap { c -> c.messages.flatMap { it.attachments } } +
+                com.miniichat.data.DraftRepository.drafts.value.values.flatMap { it.attachments })
+                .mapNotNull { android.net.Uri.parse(it.uri).path }.toSet()
+            documentFiles.deleteUnused(used)
+        }
+    }
+
+    // ---------------- Search index over notes, mails, documents and chats ----------------
+
+    val embeddingModels = WhisperModelManager(app, "embed", ".gguf")
+    private val searchIndex = com.miniichat.search.SearchIndex(com.miniichat.search.VectorDb(app),
+        com.miniichat.search.Embedder { embeddingModels.fileFor(com.miniichat.search.Embedder.FILE) })
+    val searchState: StateFlow<com.miniichat.search.IndexState> = searchIndex.state
+    private val indexRestart = MutableStateFlow(0)
+
+    /** Follows every change of notes and chats; started once everything is loaded. */
+    private fun startIndexing() {
+        viewModelScope.launch(Dispatchers.IO) {
+            projectStore.load()
+            kotlinx.coroutines.flow.combine(wikiStore.notes, store.conversationsFlow, embeddingModels.installed,
+                settingsRepo.settings.map { it.searchInChat }.distinctUntilChanged(), indexRestart) { _, _, _, on, _ -> on }
+                .collectLatest { on ->
+                    if (!on) { searchIndex.free(); return@collectLatest }
+                    kotlinx.coroutines.delay(4000)   // a reply being written changes the chat all the time
+                    try {
+                        // null: some chats can't be read, their entries must not be thrown away
+                        val chats = store.completeSnapshot() ?: return@collectLatest
+                        searchIndex.sync(indexEntries(wikiStore.notes.value, chats)) {
+                            _isStreaming.value || transcription.value != null || DictaphoneRecorder.state.value.file != null
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e
+                    } catch (e: Exception) { com.miniichat.util.AppLog.e("search index", e) }
+                }
+        }
+    }
+
+    private fun indexEntries(notes: List<WikiNote>, chats: List<Conversation>): List<com.miniichat.search.SearchIndex.Entry> {
+        val projects = projectStore.projects.value
+        val folders = projects.associate { it.folder to it.id }
+        val noteEntries = notes.filter { !isHub(it) }.map { n ->
+            val project = n.extra[com.miniichat.projects.ProjectHub.PROJECT_KEY]
+                ?: folders.entries.filter { (f, _) -> n.folder == f || n.folder.startsWith("$f/") }.maxByOrNull { it.key.length }?.value
+            com.miniichat.search.SearchIndex.Entry(com.miniichat.search.Source("note:${n.id}", n.title, project, "${n.body.length}-${n.body.hashCode()}")) {
+                com.miniichat.plan.PlanSources.noteText(n.body)
+            }
+        }
+        val chatEntries = chats.filter { it.messages.isNotEmpty() }.map { c ->
+            fun text() = c.messages.filter { it.content.isNotBlank() }.joinToString("\n\n") { m ->
+                if (m.role == "user") "User: ${m.content}" else com.miniichat.projects.ProjectActions.stripForDisplay(m.content)
+            }
+            val version = c.messages.fold(7) { h, m -> h * 31 + m.content.hashCode() }
+            com.miniichat.search.SearchIndex.Entry(com.miniichat.search.Source("chat:${c.id}", c.title, c.projectId, "$version")) { text() }
+        }
+        val fileEntries = chats.flatMap { c -> c.messages.flatMap { it.attachments }.filter { isDocument(it) }.map { fileEntry(it, c.projectId) } }
+            .distinctBy { it.source.id }
+        return noteEntries + chatEntries + fileEntries
+    }
+
+    private fun isDocument(att: Attachment) = att.type == "file" && com.miniichat.documents.DocKind.of(att.name, att.mimeType) != null
+
+    private fun fileEntry(att: Attachment, projectId: String?) = com.miniichat.search.SearchIndex.Entry(
+        com.miniichat.search.Source("file:${att.uri}", att.name, projectId, "1-${att.sizeBytes}")) { documentFiles.fullText(att).orEmpty() }
+
+    /**
+     * Passages that fit the message: in a project from that project, otherwise from everything.
+     * The chat itself, its documents and the page being updated are part of the request already.
+     */
+    private suspend fun findPassages(message: Message, conv: Conversation?, project: com.miniichat.projects.Project?, maxChars: Int): List<com.miniichat.search.Passage> = try {
+        // "and what does it cost?" needs the question before
+        val before = conv?.messages?.lastOrNull { it.role == "user" && it.id != message.id }?.content.orEmpty()
+        val query = if (message.content.length < 60) (before.take(300) + "\n" + message.content).trim() else message.content.take(1500)
+        val skip = setOf("chat:${conv?.id}", "note:${conv?.updatesNoteId}") +
+            (conv?.messages.orEmpty().flatMap { it.attachments } + message.attachments).map { "file:${it.uri}" }
+        val all = searchIndex.sources()
+        val scope = project?.takeIf { it.id != com.miniichat.projects.INBOX_ID }?.id
+        // a slow phone must not hold up the answer
+        kotlinx.coroutines.withTimeoutOrNull(8_000) {
+            searchIndex.find(query, maxChars) { id -> id !in skip && (scope == null || all[id]?.projectId == scope) }
+        }.orEmpty()
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e
+    } catch (e: Exception) { com.miniichat.util.AppLog.e("search failed", e); emptyList() }
+
+    /** The text of an attached document; of one that is too long its beginning and what fits the question. */
+    private suspend fun documentText(att: Attachment, question: String, max: Int): String {
+        val text = documentFiles.textOf(att, Int.MAX_VALUE)
+        if (text.length <= max) return text
+        val start = text.take(max / 4)
+        val passages = try {
+            searchIndex.ensure(fileEntry(att, conversations.value.firstOrNull { c -> c.messages.any { m -> att in m.attachments } }?.projectId), 10_000)
+            searchIndex.find(question, max - start.length, relevantOnly = false) { it == "file:${att.uri}" }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) { com.miniichat.util.AppLog.e("search in ${att.name}", e); emptyList() }
+        if (passages.isEmpty()) return text.take(max) + "\n[…]"
+        return "(long document: its beginning and the passages that fit the question)\n$start\n[…]\n" +
+            passages.sortedBy { it.position }.joinToString("\n[…]\n") { it.text } + "\n[…]"
+    }
+
+    fun rebuildSearchIndex() { viewModelScope.launch { searchIndex.rebuild(); indexRestart.value++ } }
+
+    /** A source below a reply was tapped. Notes and chats are opened by the screen. */
+    fun openSourceFile(source: com.miniichat.data.MessageSource) {
+        val uri = source.id.removePrefix("file:")
+        val att = conversations.value.firstNotNullOfOrNull { c -> c.messages.firstNotNullOfOrNull { m -> m.attachments.firstOrNull { it.uri == uri } } }
+        if (att != null) openAttachment(att) else showToast(getApplication<Application>().getString(R.string.doc_gone))
+    }
+
     // ---------------- Dictaphone + local speech recognition ----------------
 
     val modelManager = WhisperModelManager(app)
@@ -165,6 +392,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // app-wide services (survive this ViewModel; transcription runs as a foreground service)
         com.miniichat.data.DraftRepository.init(app)
         com.miniichat.whisper.TranscriptionManager.init(app)
+        deleteUnusedFiles()
         viewModelScope.launch {
             com.miniichat.whisper.TranscriptionManager.events.collect { e ->
                 when (e) {
@@ -331,7 +559,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val wikiLoaded = kotlinx.coroutines.CompletableDeferred<Unit>()
 
     init {
-        viewModelScope.launch { wikiStore.load(); wikiLoaded.complete(Unit) }
+        viewModelScope.launch { wikiStore.load(); wikiLoaded.complete(Unit); startIndexing() }
     }
 
     // ─────────────────────────────── Projects ───────────────────────────────
@@ -943,7 +1171,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     tags = listOf("email"),
                     source = "email",
                     extra = mapOf(com.miniichat.projects.ProjectHub.PROJECT_KEY to p.id, "type" to "email"),
-                    body = (header + "\n" + email.body.trim()).trim()
+                    body = (header + "\n" + email.body.trim() + "\n" + saveMailFiles(email)).trim()
                 ))
             }.getOrNull()
             note?.let { projectStore.appendLog(p.id, listOf("Email imported: [[${it.title}]]")) }
@@ -960,7 +1188,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 note?.let { append("(${app.getString(R.string.email_import_saved_as)} [[${it.title}]])\n\n") }
                 append(app.getString(R.string.email_import_instruction))
             }
-            sendMessage(text)
+            sendMessage(text, mailDocuments(email))
         }
     }
 
@@ -980,6 +1208,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         _pendingEmail.value = null
         val id = newConversation()   // in the Inbox
         updateDraft(draftKey(id)) { d -> d.copy(text = (d.text + "\n\n" + email.asText(8000)).trim()) }
+        viewModelScope.launch {
+            val files = mailDocuments(email)
+            if (files.isNotEmpty()) updateDraft(draftKey(id)) { it.copy(attachments = it.attachments + files) }
+        }
     }
 
     private fun cleanSubject(s: String) =
@@ -1871,7 +2103,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         val organized = userMsg.organized?.takeIf { userMsg.organizedKey == key } ?: run {
                             _streamPhase.value = "organizing"
                             val target = organizeTarget(provider to model)
-                            val input = buildUserMessage(userMsg, false, cleaned.text, filter).content
+                            val input = buildUserMessage(userMsg, false, cleaned.text, filter,
+                                documentChars(com.miniichat.llm.LocalLlm.isLocalProvider(target.first), true)).content
                             val notes = client.complete(
                                 target.first, current, target.second,
                                 listOf(
@@ -1903,7 +2136,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     _streamPhase.value = "writing"
 
                     val historyForApi = mutableListOf<ChatMessage>()
-                    val system = systemBase + (if (hasDictation) pre.dictationGuidance(stats) else "")
+                    val passages = if (current.searchInChat) {
+                        _streamPhase.value = "searching"
+                        findPassages(userMsg, updated, project, if (isLocal) current.localContextSize.coerceIn(1024, 32768) / 2 else 10_000)
+                    } else emptyList()
+                    _streamPhase.value = "writing"
+                    if (passages.isNotEmpty()) store.update(activeId) { c -> c.copy(messages = c.messages.map { m ->
+                        if (m.id == assistantId) m.copy(sources = passages.map { com.miniichat.data.MessageSource(it.source.id, it.source.title) }.distinct()) else m }) }
+                    val system = systemBase + (if (hasDictation) pre.dictationGuidance(stats) else "") +
+                        com.miniichat.search.PassagePrompt.build(passages)
                     if (system.isNotBlank()) historyForApi.add(ChatMessage("system", system))
                     updated.messages
                         .filter { !(it.role == "assistant" && it.content.isEmpty()) }
@@ -1911,7 +2152,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                             val isLast = msg.id == userMsg.id
                             if (msg.role == "user" && (msg.attachments.isNotEmpty() || isLast)) {
                                 historyForApi.add(buildUserMessage(msg, current.sendAudioToModel && !isLocal,
-                                    if (isLast) lastUserText else null, if (isLast) filter else { t -> t }))
+                                    if (isLast) lastUserText else null, if (isLast) filter else { t -> t }, documentChars(isLocal, isLast)))
                             } else {
                                 historyForApi.add(ChatMessage(msg.role, msg.content))
                             }
@@ -2039,23 +2280,32 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         store.update(convId) { c -> c.copy(messages = c.messages.filterNot { it.id == msgId }) }
     }
 
+    /** Models on the phone have a small context; documents of earlier messages must leave room for the new one. */
+    private fun documentChars(local: Boolean, current: Boolean): Int = when {
+        !local -> if (current) 120_000 else 60_000
+        else -> (settings.value.localContextSize.coerceIn(1024, 32768) * 3 / 2).let { if (current) it else it / 4 }
+    }
+
     /**
      * Build an API message from a user message with attachments:
      * images → image_url parts, audio → transcript text (+ optional input_audio part),
-     * other files → filename references.
+     * Word, Excel, PowerPoint and PDF files → their text, other files → filename references.
      * @param contentOverride text to send instead of [Message.content] (cleaned / organised)
      * @param transcriptFilter clean-up applied to transcripts of attached recordings
+     * @param documentChars how much text of all attached documents together
      */
     private suspend fun buildUserMessage(
         msg: Message,
         sendAudio: Boolean,
         contentOverride: String? = null,
-        transcriptFilter: (String) -> String = { it }
+        transcriptFilter: (String) -> String = { it },
+        documentChars: Int = documentChars(local = false, current = true)
     ): ChatMessage = withContext(Dispatchers.IO) { // reads and encodes photos and recordings
         val resolver = getApplication<Application>().contentResolver
         val parts = mutableListOf<com.miniichat.api.ChatPart>()
         val notes = mutableListOf<String>()
         val content = contentOverride ?: msg.content
+        val documents = msg.attachments.count { isDocument(it) }
 
         for (att in msg.attachments) {
             when (att.type) {
@@ -2097,7 +2347,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         } else notes.add("(audio too large to upload, transcript only)")
                     }
                 }
-                else -> notes.add("[file: ${att.name} (${att.mimeType})]")
+                else -> if (!isDocument(att)) notes.add("[file: ${att.name} (${att.mimeType})]")
+                else notes.add("[attached document ${att.name} — content]:\n" +
+                    documentText(att, content, documentChars / documents.coerceAtLeast(1)) + "\n[end of ${att.name}]")
             }
         }
 
@@ -2267,10 +2519,34 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         showToast(app.getString(R.string.mail_downloaded, ok) + (errors.firstOrNull()?.let { "\n$it" } ?: ""))
     }
 
+    /** Stores the attachments as wiki files. Returns the note's section: links and, for the AI and the search, their text. */
+    private suspend fun saveMailFiles(email: com.miniichat.email.Email): String {
+        if (email.files.isEmpty()) return ""
+        val files = email.files.map { f -> f to wikiStore.addAsset(java.io.ByteArrayInputStream(f.bytes), f.name) }
+        return withContext(Dispatchers.IO) {
+            buildString {
+                append("\n## ").append(getApplication<Application>().getString(R.string.mail_attachments)).append("\n\n")
+                files.forEach { (_, name) -> append("- ![[").append(name).append("]]\n") }
+                files.forEach { (f, name) ->
+                    (f.text() ?: documentFiles.textOf(f.name, f.mimeType, f.bytes, 20_000))?.takeIf { it.isNotBlank() }?.let { t ->
+                        append("\n### ").append(name).append("\n\n```\n").append(t.replace("```", "ˋˋˋ")).append("\n```\n")
+                    }
+                }
+            }
+        }
+    }
+
+    /** Documents of an email as attachments of a chat. */
+    private suspend fun mailDocuments(email: com.miniichat.email.Email): List<Attachment> = withContext(Dispatchers.IO) {
+        email.files.filter { com.miniichat.documents.DocKind.of(it.name, it.mimeType) != null }.mapNotNull { f ->
+            runCatching { documentFiles.keep(f.bytes.inputStream(), f.name, f.mimeType) }
+                .onFailure { com.miniichat.util.AppLog.e("mail attachment", it) }.getOrNull()
+        }
+    }
+
     /** The mail as a project note: header, body, attachments stored as wiki files (text ones also inline). */
     private suspend fun saveMailNote(p: com.miniichat.projects.Project, h: com.miniichat.mail.MailHeader, email: com.miniichat.email.Email): WikiNote {
         val subject = email.subject.ifBlank { h.subject }.ifBlank { "Email" }
-        val files = email.files.map { f -> f to wikiStore.addAsset(java.io.ByteArrayInputStream(f.bytes), f.name) }
         val body = buildString {
             append("**From:** ").append(email.from.ifBlank { h.from }).append("  \n")
             if (email.to.isNotBlank()) append("**To:** ").append(email.to).append("  \n")
@@ -2278,15 +2554,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 java.time.Instant.ofEpochMilli(h.date).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime().toString().take(16)
             }).append("  \n")
             append("\n").append(email.body.trim()).append("\n")
-            if (files.isNotEmpty()) {
-                append("\n## ").append(getApplication<Application>().getString(R.string.mail_attachments)).append("\n\n")
-                files.forEach { (_, name) -> append("- ![[").append(name).append("]]\n") }
-                files.forEach { (f, name) ->
-                    f.text()?.takeIf { it.isNotBlank() }?.let { t ->
-                        append("\n### ").append(name).append("\n\n```\n").append(t.replace("```", "ˋˋˋ")).append("\n```\n")
-                    }
-                }
-            }
+            append(saveMailFiles(email))
         }
         return wikiStore.save(WikiNote(
             id = WikiStore.newId(),
@@ -2531,6 +2799,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     /** True for files that look like an Outline export (zip, textpack, textbundle). */
     fun isBundleUri(uri: android.net.Uri): Boolean {
+        if (isDocument(uri)) return false   // docx & co. are zips as well, some apps say so
         val type = getApplication<Application>().contentResolver.getType(uri).orEmpty()
         val name = displayName(uri).orEmpty().lowercase()
         return type.contains("zip") || name.endsWith(".zip") || name.endsWith(".textpack") || name.endsWith(".textbundle")

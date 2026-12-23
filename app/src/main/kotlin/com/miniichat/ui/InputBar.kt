@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
@@ -89,6 +90,9 @@ fun InputBar(
     hasSpeechModel: Boolean = false,
     onRecordingFinished: (FinishedRecording, Boolean) -> Unit = { _, _ -> },
     onImportAudio: (Uri) -> Unit = {},
+    /** Any file that is no picture. */
+    onAttachFile: (Uri) -> Unit = {},
+    onOpenAttachment: (Attachment) -> Unit = {},
     onTranscribe: (Attachment) -> Unit = {},
     /** Placeholder text (depends on the selected document template). */
     placeholder: String? = null,
@@ -213,17 +217,17 @@ fun InputBar(
     val pickFile = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        if (uri != null) {
+        if (uri != null && ctx.contentResolver.getType(uri)?.startsWith("image/") != true) onAttachFile(uri)
+        else if (uri != null) {
             val (name, size) = AttachmentLoader.queryNameSize(ctx.contentResolver, uri)
             if (size in 1..AttachmentLoader.MAX_ATTACHMENT_BYTES || size <= 0) {
                 ctx.contentResolver.runCatching {
                     takePersistableUriPermission(uri,
                         android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
-                val isImage = mime.startsWith("image/")
+                val mime = ctx.contentResolver.getType(uri) ?: "image/jpeg"
                 onAttachmentsChange(attachments + Attachment(
-                    type = if (isImage) "image" else "file",
+                    type = "image",
                     uri = uri.toString(),
                     mimeType = mime, name = name, sizeBytes = size
                 ))
@@ -265,7 +269,7 @@ fun InputBar(
                             }
                         )
                     } else {
-                        AttachmentChip(att = att, onRemove = {
+                        AttachmentChip(att = att, onOpen = { onOpenAttachment(att) }, onRemove = {
                             onAttachmentsChange(attachments - att)
                         })
                     }
@@ -411,17 +415,19 @@ fun InputBar(
 }
 
 @Composable
-private fun AttachmentChip(att: Attachment, onRemove: () -> Unit) {
+private fun AttachmentChip(att: Attachment, onOpen: () -> Unit, onRemove: () -> Unit) {
+    val document = att.type == "file" && com.miniichat.documents.DocKind.of(att.name, att.mimeType) != null
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(enabled = document, onClickLabel = stringResource(R.string.doc_read), onClick = onOpen)
             .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = if (att.type == "image") Icons.Default.Image
-            else Icons.Default.AttachFile,
+            else if (document) Icons.Default.Description else Icons.Default.AttachFile,
             contentDescription = null,
             modifier = Modifier.size(14.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant
