@@ -86,16 +86,19 @@ class NpuTestService : Service() {
             say("Devices: " + devices.replace('\t', ' ').replace('\n', ';'))
             check(devices.lines().any { it.startsWith("GPU") }) { "NPU not available" }
         }
+        say("Loading the model")
         val (ctx, loadMs) = timed { WhisperLib.initContext(model.absolutePath, npu, true) }
         check(ctx != 0L) { "model could not be loaded" }
         say("Model: ${model.name}, loaded in $loadMs ms")
         val threads = Transcriber.defaultThreads()
+        say("Encoding")
         repeat(2) {
             val ms = WhisperLib.benchEncode(ctx, threads)
             check(ms >= 0) { "encoder failed" }
             say("Encoder: %.0f ms per 30 s".format(ms))
         }
         val audio = clip()
+        say("Transcribing")
         val (text, ms) = timed { WhisperLib.transcribe(ctx, audio, "de", threads, false, null, null, false, 1, null) }
         report(text, ms, say)
         val (_, beamMs) = timed { WhisperLib.transcribe(ctx, audio, "de", threads, false, null, null, false, 5, null) }

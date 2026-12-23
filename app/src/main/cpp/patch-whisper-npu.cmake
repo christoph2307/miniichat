@@ -1,9 +1,16 @@
-# NPU build only: cmake -DSRC=<whisper.cpp source dir> -P patch-whisper-npu.cmake
+# NPU build only: cmake -DSRC=<whisper.cpp source dir> -DGGML=<ggml dir of llama.cpp> -P patch-whisper-npu.cmake
 #
 # 1. The Hexagon backend cannot convert F32 -> F16 and reshape in the same copy, and whisper does both when it
 #    stores keys and values in its caches ("pre-allocated tensor ... cannot run the operation (CPY)").
 #    A 2D view of the same memory has the shape of the source, so only the conversion is left.
-# 2. llama.cpp brings another version of the DSP library under the same name: give ours its own.
+# 2. Use the newer ggml of llama.cpp: its Hexagon backend is proven on phones, and both engines then share
+#    the libraries that run on the NPU.
+if (NOT EXISTS "${GGML}/src/ggml-hexagon/ggml-hexagon.cpp")
+    message(FATAL_ERROR "patch-whisper-npu: no ggml with Hexagon backend in '${GGML}'")
+endif()
+file(REMOVE_RECURSE "${SRC}/ggml")
+file(COPY "${GGML}/" DESTINATION "${SRC}/ggml")
+
 function(patch file from to expected)
     file(READ "${SRC}/${file}" text)
     string(FIND "${text}" "${to}" done)
@@ -35,4 +42,3 @@ patch(${w} "ggml_view_1d(ctx0, kv_self.k, n_tokens*n_state,"
            "ggml_view_2d(ctx0, kv_self.k, n_state, n_tokens, ggml_element_size(kv_self.k)*n_state," 2)
 patch(${w} "ggml_view_1d(ctx0, kv_self.v, n_tokens*n_state,"
            "ggml_view_2d(ctx0, kv_self.v, n_state, n_tokens, ggml_element_size(kv_self.v)*n_state," 1)
-patch(ggml/src/ggml-hexagon/ggml-hexagon.cpp "libggml-htp-v%u" "libwhisper-htp-v%u" 1)

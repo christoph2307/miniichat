@@ -102,7 +102,7 @@ fun NpuTestScreen(settings: AppSettings, manager: WhisperModelManager, onBack: (
             }
             if (state.report.isNotBlank()) {
                 SelectionContainer { Text(state.report.trim(), style = MaterialTheme.typography.bodySmall) }
-                if (!busy) TextButton(onClick = {
+                TextButton(onClick = {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                         .putExtra(Intent.EXTRA_SUBJECT, "MiniiChat NPU test").putExtra(Intent.EXTRA_TEXT, NpuTest.fullReport(ctx))
                     ctx.startActivity(Intent.createChooser(send, null))

@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 image="ghcr.io/snapdragon-toolchain/arm64-android:v0.8@sha256:e39e5e9c0957550a92c0de756b7556d81196c7c7f7328ed80de252bfb4878adf"
 out=npu/build
-mkdir -p "$out/jniLibs/arm64-v8a"
+rm -rf "$out/jniLibs"; mkdir -p "$out/jniLibs/arm64-v8a"
 docker run --rm --platform linux/amd64 -v "$PWD:/src" -w /src "$@" "$image" bash -euc '
   git config --global --add safe.directory "*"
   build() { # name, source dir, extra arguments
@@ -20,13 +20,12 @@ docker run --rm --platform linux/amd64 -v "$PWD:/src" -w /src "$@" "$image" bash
     cmake --build "npu/build/$n"
   }
   strip="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-  build whisper app/src/main/cpp -DWHISPER_JNI_HEXAGON=ON -DWHISPER_JNI_LIB_NAME=whisper_jni_npu
   build llama llm-local/src/main/cpp -DLLAMA_JNI_HEXAGON=ON -DLLAMA_JNI_LIB_NAME=llama_jni_npu
+  # whisper.cpp with the ggml of llama.cpp, see patch-whisper-npu.cmake
+  build whisper app/src/main/cpp -DWHISPER_JNI_HEXAGON=ON -DWHISPER_JNI_LIB_NAME=whisper_jni_npu \
+    -DWHISPER_JNI_GGML=/src/npu/build/llama/_deps/llama-src/ggml
   "$strip" -o npu/build/jniLibs/arm64-v8a/libwhisper_jni_npu.so npu/build/whisper/libwhisper_jni_npu.so
   "$strip" -o npu/build/jniLibs/arm64-v8a/libllama_jni_npu.so npu/build/llama/libllama_jni_npu.so
-  for v in 73 75 79 81; do
-    cp "$(find npu/build/whisper -name "libggml-htp-v$v.so" | head -1)" "npu/build/jniLibs/arm64-v8a/libwhisper-htp-v$v.so"
-  done
   for v in 73 75 79 81 85; do
     cp "$(find npu/build/llama -name "libggml-htp-v$v.so" | head -1)" "npu/build/jniLibs/arm64-v8a/"
   done

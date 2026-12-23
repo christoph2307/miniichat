@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,7 +50,9 @@ object NpuTest {
     private const val QNN_NAME = "whisper_large_v3_turbo-precompiled_qnn_onnx-float-qualcomm_qcs8550_proxy"
     private const val QNN_URL = "https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/" +
         "whisper_large_v3_turbo/releases/v0.70.0/$QNN_NAME.zip"
-    private const val TIMEOUT_MS = 8 * 60_000L
+    /** Each test takes well under a minute when it works. */
+    private const val TIMEOUT_MS = 3 * 60_000L
+    private val logs = StringBuffer()
 
     data class State(val running: String? = null, val progress: Float? = null, val report: String = "")
 
@@ -107,14 +110,18 @@ object NpuTest {
         val app = c.applicationContext
         val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
         _state.update { it.copy(report = "NPU test, MiniiChat Lab $version\n${Build.MANUFACTURER} ${Build.MODEL}, chip $chip, Android ${Build.VERSION.RELEASE}\n${Transcriber.cpuLayout()}\n") }
-        val logs = StringBuilder()
+        logs.setLength(0)
         val hexagon = Npu.usable(Npu.generation)
         _state.update { it.copy(report = it.report + "NPU: " + (Npu.generation?.let { g -> "Qualcomm Hexagon v$g" } ?: "none this app can use") + "\n") }
         suspend fun one(kind: Kind, model: File): Boolean {
             _state.update { it.copy(running = kind.title) }
-            val (ok, text, log) = runOne(app, kind, model)
-            _state.update { it.copy(report = it.report + "\n■ ${kind.title}\n$text\n") }
+            val before = _state.value.report + "\n■ ${kind.title}\n"
+            save(app)
+            val (ok, text, log) = runOne(app, kind, model) { sofar -> _state.update { it.copy(report = before + sofar + "\n") } }
+            _state.update { it.copy(report = "$before$text\n") }
             if (kind != Kind.WHISPER_CPU && kind != Kind.LLM_CPU) logs.append("\n--- log: ${kind.title} ---\n").append(log)
+            save(app)
+            currentCoroutineContext().ensureActive()
             delay(1_000)
             return ok
         }
@@ -127,11 +134,15 @@ object NpuTest {
             one(Kind.LLM_CPU, llm)
             if (hexagon) one(Kind.LLM_HEXAGON, llm)
         }
-        File(app.filesDir, "npu-report.txt").writeText(_state.value.report + logs)
     }
 
+    /** After every step, so that a report never shows an earlier run. */
+    private fun save(c: Context) { File(c.filesDir, "npu-report.txt").writeText(_state.value.report + logs) }
+
     /** Report of the last run with the engines' logs, for sharing. */
-    fun fullReport(c: Context): String = runCatching { File(c.filesDir, "npu-report.txt").readText() }.getOrDefault(_state.value.report)
+    fun fullReport(c: Context): String =
+        if (_state.value.report.isNotBlank()) _state.value.report + logs
+        else runCatching { File(c.filesDir, "npu-report.txt").readText() }.getOrDefault("")
 
     private fun start(title: String, block: suspend () -> Unit) {
         if (job?.isActive == true) return
@@ -143,7 +154,7 @@ object NpuTest {
         }
     }
 
-    private suspend fun runOne(app: Context, kind: Kind, model: File): Triple<Boolean, String, String> {
+    private suspend fun runOne(app: Context, kind: Kind, model: File, progress: (String) -> Unit): Triple<Boolean, String, String> {
         val run = File(app.cacheDir, "npu-run").apply { deleteRecursively(); mkdirs() }
         val gone = kotlinx.coroutines.CompletableDeferred<Unit>()
         val connection = object : ServiceConnection {
@@ -157,8 +168,13 @@ object NpuTest {
             .putExtra(NpuTestService.EXTRA_QNN, qnnDir(app).absolutePath)
         withContext(Dispatchers.Main) { app.bindService(intent, connection, Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT) }
         var finished = false
+        var cancelled = false
         try {
-            finished = withTimeoutOrNull(TIMEOUT_MS) { gone.await() } != null
+            finished = withTimeoutOrNull(TIMEOUT_MS) {
+                while (withTimeoutOrNull(500) { gone.await() } == null) progress(runCatching { File(run, "result").readText().trim() }.getOrDefault(""))
+            } != null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            cancelled = true    // still report how far it got
         } finally {
             runCatching { app.unbindService(connection) }
             // cancelled or hanging: end the test process
@@ -166,7 +182,8 @@ object NpuTest {
         }
         val done = File(run, "done").exists()
         var text = runCatching { File(run, "result").readText().trim() }.getOrDefault("")
-        if (!finished) text += "\nFAILED: no answer after ${TIMEOUT_MS / 60_000} minutes"
+        if (cancelled) text += "\nFAILED: cancelled while it was running"
+        else if (!finished) text += "\nFAILED: no answer after ${TIMEOUT_MS / 60_000} minutes"
         else if (!done) text += "\nFAILED: the test process crashed. " + exitReason(app, run)
         val engineLog = runCatching { File(run, "log").readText().let { if (it.length > 14_000) it.take(7_000) + "\n[…]\n" + it.takeLast(7_000) else it } }.getOrDefault("")
         val log = engineLog + if (done && "FAILED" !in text) "" else "\n[system log]\n" + systemLog(run)

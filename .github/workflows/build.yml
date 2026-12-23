@@ -69,7 +69,6 @@ jobs:
           has arm64-v8a libwhisper_jni_v82.so
           has arm64-v8a libllama_jni.so
           has arm64-v8a libwhisper_jni_npu.so
-          has arm64-v8a libwhisper-htp-v73.so
           has arm64-v8a libllama_jni_npu.so
           has arm64-v8a libggml-htp-v73.so
           has armeabi-v7a libwhisper_jni.so
