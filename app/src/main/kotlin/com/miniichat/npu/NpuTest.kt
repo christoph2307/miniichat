@@ -8,7 +8,10 @@ import android.content.ServiceConnection
 import android.os.Build
 import android.os.IBinder
 import android.os.Process
+import com.miniichat.audio.WavIO
 import com.miniichat.llm.Npu
+import com.miniichat.whisper.SystemSpeech
+import com.miniichat.whisper.WhisperListener
 import com.miniichat.whisper.Transcriber
 import com.miniichat.whisper.TranscriptionManager
 import kotlinx.coroutines.CoroutineScope
@@ -79,6 +82,13 @@ object NpuTest {
             delay(1_000)
             return ok
         }
+        if (SystemSpeech.ready) {
+            _state.update { it.copy(running = SYSTEM_TITLE) }
+            val result = runCatching { systemSpeech(app) }
+            currentCoroutineContext().ensureActive()
+            _state.update { it.copy(report = it.report + "\n■ $SYSTEM_TITLE\n" + result.getOrElse { e -> "FAILED: ${e.message}" } + "\n") }
+            save(app)
+        }
         if (whisper != null) {
             one(Kind.WHISPER_CPU, whisper)
             if (hexagon && !one(Kind.WHISPER_HEXAGON, whisper)) one(Kind.WHISPER_HEXAGON_HVX, whisper)
@@ -88,6 +98,27 @@ object NpuTest {
             if (hexagon) one(Kind.LLM_HEXAGON, llm)
         }
     }
+
+    private const val SYSTEM_TITLE = "Speech: built into Android"
+
+    private suspend fun systemSpeech(c: Context): String {
+        val f = clipFile(c)
+        val info = checkNotNull(WavIO.readInfo(f))
+        val mode = if ((SystemSpeech.state.value as? SystemSpeech.State.Ready)?.advanced == true) "Gemini Nano on the AI chip" else "simple mode"
+        val start = System.nanoTime()
+        val text = SystemSpeech.transcribe(f, info, 0, WavIO.SAMPLE_RATE * 30, "de", object : WhisperListener {
+            override fun onProgress(percent: Int) {}
+            override fun onSegment(text: String) {}
+        })
+        return "Mode: $mode\n" + rating(text, (System.nanoTime() - start) / 1_000_000)
+    }
+
+    internal fun clipFile(c: Context) = File(c.cacheDir, "npu-test.wav").also { f ->
+        c.assets.open("npu-test.wav").use { i -> f.outputStream().use { i.copyTo(it) } }
+    }
+
+    internal fun rating(text: String, ms: Long) = "30 s of speech in %.1f s = %.1fx realtime\n".format(ms / 1000.0, 30_000.0 / ms) +
+        "Word errors: ${wordErrors(REFERENCE, text)} of ${REFERENCE.split(' ').size}\nText: $text"
 
     /** After every step, so that a report never shows an earlier run. */
     private fun save(c: Context) { File(c.filesDir, "npu-report.txt").writeText(_state.value.report + logs) }

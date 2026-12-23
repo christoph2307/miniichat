@@ -163,7 +163,9 @@ fun AppRoot(vm: ChatViewModel) {
     val transcription by vm.transcription.collectAsState()
     val draft by vm.draft.collectAsState()
     val installedModels by vm.modelManager.installed.collectAsState()
-    val hasSpeechModel = settings.whisperModel.isNotBlank() && settings.whisperModel in installedModels
+    val systemSpeech by com.miniichat.whisper.SystemSpeech.state.collectAsState()
+    val hasSpeechModel = (settings.whisperModel.isNotBlank() && settings.whisperModel in installedModels) ||
+        systemSpeech is com.miniichat.whisper.SystemSpeech.State.Ready
     val wikiIndex by vm.wikiIndex.collectAsState()
     val wikiFolders by vm.wikiFolders.collectAsState()
     val aiLink by vm.aiLink.collectAsState()

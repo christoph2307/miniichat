@@ -63,17 +63,9 @@ class NpuTestService : Service() {
     }
 
     private fun clip(): FloatArray {
-        val f = File(cacheDir, "npu-test.wav")
-        assets.open("npu-test.wav").use { i -> f.outputStream().use { i.copyTo(it) } }
+        val f = NpuTest.clipFile(this)
         val info = WavIO.readInfo(f) ?: error("test recording unreadable")
         return WavIO.readFloats(f, info, 0, WavIO.SAMPLE_RATE * 30)
-    }
-
-    private fun report(text: String, ms: Long, say: (String) -> Unit) {
-        val errors = wordErrors(NpuTest.REFERENCE, text)
-        say("30 s of speech in %.1f s = %.1fx realtime".format(ms / 1000.0, 30_000.0 / ms))
-        say("Word errors: $errors of ${NpuTest.REFERENCE.split(' ').size}")
-        say("Text: $text")
     }
 
     private fun whisper(model: File, log: String, say: (String) -> Unit) {
@@ -99,7 +91,7 @@ class NpuTestService : Service() {
         val audio = clip()
         say("Transcribing")
         val (text, ms) = timed { WhisperLib.transcribe(ctx, audio, "de", threads, false, null, null, false, 1, null) }
-        report(text, ms, say)
+        say(NpuTest.rating(text, ms))
         val (_, beamMs) = timed { WhisperLib.transcribe(ctx, audio, "de", threads, false, null, null, false, 5, null) }
         say("With beam search: %.1f s".format(beamMs / 1000.0))
     }

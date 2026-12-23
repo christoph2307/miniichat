@@ -766,7 +766,11 @@
     <string name="system_model_off">Remove</string>
     <string name="system_model_unavailable">This phone does not have it.</string>
     <string name="speech_npu">Run on the AI chip (NPU)</string>
-    <string name="speech_npu_hint">About six times as fast as the processor. If it fails, the recording continues on the processor.</string>
+    <string name="speech_npu_hint">Much faster than the processor (about six times on a Galaxy S23). If it fails, the recording continues on the processor.</string>
     <string name="speech_npu_failed">The NPU failed repeatedly, so the processor is used. Switch off and on to try again.</string>
     <string name="speech_npu_model">This model can\'t use the NPU: choose one with q8_0 in its name.</string>
+    <string name="system_speech">Android\'s own speech recognition</string>
+    <string name="system_speech_hint">For phones whose AI chip Whisper can\'t use. On many newer phones (Pixel 10, Galaxy S26 and others) Gemini Nano transcribes on the AI chip; the other phones only get a simple mode. Recordings stay on the phone; Google\'s library sends usage statistics to Google. If it can\'t work, for example in the background, the Whisper model selected above takes over.</string>
+    <string name="system_speech_advanced">In use: Gemini Nano on the AI chip</string>
+    <string name="system_speech_basic">In use: simple mode, usually less accurate than Whisper Turbo</string>
 </resources>
