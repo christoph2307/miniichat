@@ -101,6 +101,10 @@ need a GitHub login. Bump `versionCode` for a new update to be offered.
 
 **Engine builds** (picked automatically at start, see Settings → Speech recognition → Engine):
 baseline (any CPU) · ARMv8.2 dot-product/FP16 (most phones since 2019, much faster) ·
+**NPU (Qualcomm Hexagon v73 and newer, Snapdragon 8 Gen 2 onwards):** q8_0 models run on the NPU, on a Galaxy S23
+about 6× as fast as on the CPU (turbo: 19.6× instead of 3.3× real time, same text). It works in a process of its own
+(`whisper/NpuWhisper.kt`); after a crash or hang the recording continues on the CPU. Engines: `npu/build.sh`.
+
 **GPU: currently disabled.** An OpenCL build (Qualcomm Adreno kernels) exists in `:whisper-gpu`.
 On a Galaxy S23 it first crashed while loading the model, because ggml-opencl's backend context
 didn't exist yet (fixed by initialising the backend first). After that fix the encoder hung the

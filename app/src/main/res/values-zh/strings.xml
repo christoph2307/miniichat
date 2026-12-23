@@ -220,7 +220,7 @@
     <string name="speech_share_log">分享引擎日志</string>
     <string name="speech_gpu_fa">GPU 上的 Flash Attention</string>
     <string name="speech_gpu_fa_hint">更快，但常导致 GPU 驱动崩溃。默认关闭。</string>
-    <string name="speech_gpu_disabled">GPU 加速已关闭：在 Galaxy S23（Adreno 740）上，OpenCL 引擎在转写时导致手机卡死。语音识别在 CPU 上运行（快速 ARMv8.2 构建）。</string>
+    <string name="speech_gpu_disabled">GPU 加速已关闭：在 Galaxy S23（Adreno 740）上，OpenCL 引擎在转写时导致手机卡死。</string>
     <string name="tx_channel">转写</string>
     <string name="tx_notification_title">正在转写录音…</string>
     <string name="speech_auto_threads">自动 = %1$d 线程</string>
@@ -277,4 +277,26 @@
     <string name="speech_faster_model">当前语音模型在此手机上较慢。“%1$s”识别效果相同，速度约快 3 倍，但文件更大。</string>
     <string name="speech_faster_use">立即使用</string>
     <string name="speech_faster_download">下载（%1$d MB）</string>
+    <string name="npu_test">NPU 测试</string>
+    <string name="npu_intro">使用一段简短的德语录音，比较在手机 AI 芯片（NPU）上运行语音识别和本地聊天的几种方式与当前引擎。请保持此页面打开，需要几分钟。测试可能崩溃或卡住，但不会影响你的聊天。</string>
+    <string name="npu_start">开始测试</string>
+    <string name="npu_cancel">取消</string>
+    <string name="npu_share">分享报告</string>
+    <string name="npu_llm">聊天模型</string>
+    <string name="npu_no_llm">未安装本地聊天模型：将跳过聊天测试。可在设置中下载。</string>
+    <string name="npu_no_whisper">未安装语音模型。</string>
+    <string name="local_models_npu">在 AI 芯片（NPU）上运行</string>
+    <string name="local_models_npu_hint">比处理器快得多。无法在其上运行的模型会自动改用处理器。</string>
+    <string name="local_models_npu_off">崩溃后改用处理器运行：%1$s。关闭再打开可重试。</string>
+    <string name="local_models_chip">检测到 AI 芯片：Qualcomm Hexagon v%1$d</string>
+    <string name="local_models_chip_old">检测到 AI 芯片：Qualcomm Hexagon v%1$d。该芯片过旧（需要 v73 或更新），因此模型在处理器上运行。</string>
+    <string name="system_model">手机内置</string>
+    <string name="system_model_hint">Android 自带的语言模型。许多较新的手机都有，Android 会在手机的 AI 芯片上运行它，不论芯片厂商。你的文本保留在手机上；Google 的库会向 Google 发送使用统计。</string>
+    <string name="system_model_set_up">检查并设置</string>
+    <string name="system_model_off">移除</string>
+    <string name="system_model_unavailable">此手机没有该模型。</string>
+    <string name="speech_npu">在 AI 芯片（NPU）上运行</string>
+    <string name="speech_npu_hint">速度约为处理器的六倍。如果失败，录音会改由处理器继续转写。</string>
+    <string name="speech_npu_failed">NPU 多次失败，因此改用处理器。关闭再打开可重试。</string>
+    <string name="speech_npu_model">此模型无法使用 NPU：请选择名称中带 q8_0 的模型。</string>
 </resources>

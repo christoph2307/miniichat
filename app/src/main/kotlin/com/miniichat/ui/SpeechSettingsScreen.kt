@@ -78,7 +78,8 @@ fun SpeechSettingsScreen(
     onBack: () -> Unit,
     onChange: ((AppSettings) -> AppSettings) -> Unit,
     recordingsUsage: () -> Pair<Int, Long>,
-    onDeleteUnusedRecordings: () -> Unit
+    onDeleteUnusedRecordings: () -> Unit,
+    onNpuTest: () -> Unit
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -398,6 +399,25 @@ fun SpeechSettingsScreen(
                         Text(stringResource(R.string.speech_gpu_none), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error)
                     }
+                    val hasNpu by androidx.compose.runtime.produceState(false) {
+                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.miniichat.llm.Npu.run { usable(generation) } }
+                    }
+                    if (hasNpu) {
+                        val npu = com.miniichat.whisper.NpuWhisper
+                        var on by remember { mutableStateOf(npu.enabled) }
+                        val fits = remember(settings.whisperModel) {
+                            settings.whisperModel.isBlank() || npu.supports(manager.fileFor(settings.whisperModel))
+                        }
+                        ToggleRow(
+                            title = stringResource(R.string.speech_npu),
+                            subtitle = stringResource(when {
+                                on && !fits -> R.string.speech_npu_model
+                                on && npu.gaveUp -> R.string.speech_npu_failed
+                                else -> R.string.speech_npu_hint
+                            }),
+                            checked = on
+                        ) { v -> npu.enabled = v; on = v }
+                    }
                     if (WhisperLib.GPU_FEATURE_ENABLED) {
                         ToggleRow(
                             title = stringResource(R.string.speech_gpu),
@@ -466,6 +486,8 @@ fun SpeechSettingsScreen(
                     }
                 }
             }
+
+            TextButton(onClick = onNpuTest) { Text(stringResource(R.string.npu_test)) }
 
             // ---------- Storage ----------
             SectionHeader(stringResource(R.string.speech_storage))

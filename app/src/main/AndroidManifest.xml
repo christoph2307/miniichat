@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -42,6 +43,9 @@
 
         <!-- GPU speech recognition: access to the vendor OpenCL driver (Android 12+ requirement) -->
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
+        <!-- NPU (Qualcomm Hexagon): the vendor's driver library -->
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
 
         <activity
             android:name=".MainActivity"
@@ -98,6 +102,23 @@
             android:name=".whisper.TranscriptionService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Google's ML Kit: started by llm/SystemModel when the user sets the built-in model up, not with the app -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
+
+        <!-- own process: a crash or hang of the NPU driver must not take the app with it -->
+        <service
+            android:name=".npu.NpuTestService"
+            android:exported="false"
+            android:process=":npu" />
+
+        <service
+            android:name=".whisper.NpuWhisperService"
+            android:exported="false"
+            android:process=":speech" />
 
         <service
             android:name=".audio.RecordingService"

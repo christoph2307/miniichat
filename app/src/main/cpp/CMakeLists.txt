@@ -67,6 +67,14 @@ if (WHISPER_JNI_OPENCL)
     add_compile_definitions(WHISPER_JNI_HAS_GPU=1)
 endif()
 
+# Optional NPU backend (Qualcomm Hexagon). Needs the Hexagon SDK, see npu/build.sh.
+option(WHISPER_JNI_HEXAGON "build the Hexagon NPU backend" OFF)
+set(HTP_PATCH "")
+if (WHISPER_JNI_HEXAGON)
+    set(GGML_HEXAGON ON CACHE BOOL "" FORCE)
+    set(HTP_PATCH COMMAND ${CMAKE_COMMAND} -DSRC=<SOURCE_DIR> -DGGML=${WHISPER_JNI_GGML} -P ${CMAKE_CURRENT_LIST_DIR}/patch-whisper-npu.cmake)
+endif()
+
 if (DEFINED WHISPER_CPP_SOURCE_DIR AND EXISTS "${WHISPER_CPP_SOURCE_DIR}/CMakeLists.txt")
     # Offline builds: -DWHISPER_CPP_SOURCE_DIR=/path/to/whisper.cpp
     add_subdirectory(${WHISPER_CPP_SOURCE_DIR} whisper_build)
@@ -79,6 +87,7 @@ else()
         # threads must not busy-wait for each other when Android gives us fewer cores
         PATCH_COMMAND  ${CMAKE_COMMAND} -DGGML_CPU_C=<SOURCE_DIR>/ggml/src/ggml-cpu/ggml-cpu.c
                        -P ${CMAKE_CURRENT_LIST_DIR}/patch-ggml-barrier.cmake
+                       ${HTP_PATCH}
     )
     FetchContent_MakeAvailable(whisper)
 endif()
@@ -97,6 +106,10 @@ else()
     find_package(JNI REQUIRED)
     target_include_directories(whisper_jni PRIVATE ${JNI_INCLUDE_DIRS})
     target_link_libraries(whisper_jni PRIVATE whisper)
+endif()
+
+if (WHISPER_JNI_HEXAGON)
+    target_compile_definitions(whisper_jni PRIVATE WHISPER_JNI_NPU=1)
 endif()
 
 target_compile_options(whisper_jni PRIVATE -O3)

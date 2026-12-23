@@ -93,6 +93,8 @@ object TranscriptionManager {
         settings = SettingsRepository(app)
         DraftRepository.init(app)
         WhisperLib.configure(app)
+        com.miniichat.llm.LocalLlm.init(app)   // also sets up the NPU detection; after a reboot nothing else has done it
+        NpuWhisper.init(app)
         VadModel.init(app)
         app.registerComponentCallbacks(object : ComponentCallbacks2 {
             override fun onConfigurationChanged(newConfig: Configuration) {}
@@ -126,7 +128,7 @@ object TranscriptionManager {
             .putString("jobs", json.encodeToString(ListSerializer(TxJob.serializer()), queue.toList())).apply()
     }
 
-    private fun freeMemory() {
+    fun freeMemory() {
         scope.launch { transcriber.unloadIfIdle(); com.miniichat.llm.LocalLlm.unloadIfIdle() }
     }
 
@@ -286,7 +288,7 @@ object TranscriptionManager {
         )
         val elapsed = SystemClock.elapsedRealtime() - started
         val audioMs = a.durationMs.takeIf { it > 0 } ?: WavIO.readInfo(wav)?.durationMs ?: 0L
-        val engine = if (WhisperLib.hasGpuDevice()) "GPU" else "CPU"
+        val engine = transcriber.engine
         val speed = if (elapsed > 0 && audioMs > 0) "%.1f× realtime".format(audioMs.toDouble() / elapsed) else ""
         val summary = "${formatDuration(audioMs)} audio in ${formatDuration(elapsed)}" +
             (if (speed.isNotEmpty()) " · $speed" else "") + " · $engine · " + model.name.removePrefix("ggml-").removeSuffix(".bin")

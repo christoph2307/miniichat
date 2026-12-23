@@ -36,7 +36,7 @@ import com.miniichat.R
 import com.miniichat.data.ProviderConfig
 import kotlinx.coroutines.launch
 
-private enum class Screen { Chat, Settings, Providers, ProviderEdit, Assistants, Speech, Wiki, Note, Export, ExportTargets,
+private enum class Screen { Chat, Settings, Providers, ProviderEdit, Assistants, Speech, NpuTest, Wiki, Note, Export, ExportTargets,
     Templates, Vocabulary, LocalModels, Today, Connections, Mail, Plan, Project, KaneoSync, Home, MailAccounts, ErrorLog }
 
 /** The top-level tabs; everything else opens over them. */
@@ -68,6 +68,7 @@ fun AppRoot(vm: ChatViewModel) {
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Assistants) {
         screen = Screen.Settings
     }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.NpuTest) { screen = Screen.Speech }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Speech) {
         screen = Screen.Settings
     }
@@ -760,8 +761,12 @@ fun AppRoot(vm: ChatViewModel) {
                     onBack = { screen = Screen.Settings },
                     onChange = { vm.updateSettings(it) },
                     recordingsUsage = { vm.recordingsUsage() },
-                    onDeleteUnusedRecordings = { vm.deleteUnusedRecordings() }
+                    onDeleteUnusedRecordings = { vm.deleteUnusedRecordings() },
+                    onNpuTest = { screen = Screen.NpuTest }
                 )
+            }
+            Screen.NpuTest -> {
+                NpuTestScreen(settings = settings, manager = vm.modelManager, onBack = { screen = Screen.Speech })
             }
             Screen.Assistants -> {
                 AssistantsScreen(

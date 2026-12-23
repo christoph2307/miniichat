@@ -220,7 +220,7 @@
     <string name="speech_share_log">Share engine log</string>
     <string name="speech_gpu_fa">Flash attention on GPU</string>
     <string name="speech_gpu_fa_hint">Faster, but a common cause of GPU driver crashes. Off by default.</string>
-    <string name="speech_gpu_disabled">GPU acceleration is switched off: on the Galaxy S23 (Adreno 740) the OpenCL engine froze the phone during transcription. Speech recognition runs on the CPU (fast ARMv8.2 build).</string>
+    <string name="speech_gpu_disabled">GPU acceleration is switched off: on the Galaxy S23 (Adreno 740) the OpenCL engine froze the phone during transcription.</string>
     <string name="tx_channel">Transcription</string>
     <string name="tx_notification_title">Transcribing recordings…</string>
     <string name="speech_auto_threads">auto = %1$d threads</string>
@@ -747,4 +747,26 @@
     <string name="speech_faster_model">Your speech model is slow on this phone. “%1$s” recognises just as well and is about 3× faster, but the file is larger.</string>
     <string name="speech_faster_use">Use it now</string>
     <string name="speech_faster_download">Download (%1$d MB)</string>
+    <string name="npu_test">NPU test</string>
+    <string name="npu_intro">Compares ways to run speech recognition and the on-device chat on the phone\'s AI chip (NPU) with the current engine, using a short German test recording. Keep this page open; it takes a few minutes. A test may crash or hang without harming your chats.</string>
+    <string name="npu_start">Start test</string>
+    <string name="npu_cancel">Cancel</string>
+    <string name="npu_share">Share report</string>
+    <string name="npu_llm">Chat model</string>
+    <string name="npu_no_llm">No on-device chat model installed: the chat test is left out. You can download one in the settings.</string>
+    <string name="npu_no_whisper">No speech model installed.</string>
+    <string name="local_models_npu">Run on the AI chip (NPU)</string>
+    <string name="local_models_npu_hint">Much faster than the processor. Models that don\'t work on it run on the processor automatically.</string>
+    <string name="local_models_npu_off">Runs on the processor after a crash: %1$s. Switch off and on to try again.</string>
+    <string name="local_models_chip">AI chip found: Qualcomm Hexagon v%1$d</string>
+    <string name="local_models_chip_old">AI chip found: Qualcomm Hexagon v%1$d. It is too old for this engine (v73 or newer needed), so models run on the processor.</string>
+    <string name="system_model">Built into the phone</string>
+    <string name="system_model_hint">Android\'s own language model. Many newer phones have it, and Android runs it on their AI chip, whoever made it. Your texts stay on the phone; Google\'s library sends usage statistics to Google.</string>
+    <string name="system_model_set_up">Check and set up</string>
+    <string name="system_model_off">Remove</string>
+    <string name="system_model_unavailable">This phone does not have it.</string>
+    <string name="speech_npu">Run on the AI chip (NPU)</string>
+    <string name="speech_npu_hint">About six times as fast as the processor. If it fails, the recording continues on the processor.</string>
+    <string name="speech_npu_failed">The NPU failed repeatedly, so the processor is used. Switch off and on to try again.</string>
+    <string name="speech_npu_model">This model can\'t use the NPU: choose one with q8_0 in its name.</string>
 </resources>

@@ -216,6 +216,10 @@ Java_com_miniichat_whisper_WhisperLib_setLogFile(JNIEnv *env, jobject, jstring p
         }
     }
     whisper_log_set(engineLog, nullptr);
+#ifdef WHISPER_JNI_NPU
+    // otherwise the reason of an engine crash would be lost
+    ggml_set_abort_callback([](const char * text) { engineLog(GGML_LOG_LEVEL_ERROR, text, nullptr); engineLog(GGML_LOG_LEVEL_ERROR, "\n", nullptr); });
+#endif
     ggml_log_set(engineLog, nullptr);
 }
 
