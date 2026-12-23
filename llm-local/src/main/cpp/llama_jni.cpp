@@ -15,6 +15,10 @@
 
 #if defined(__ANDROID__)
 #include <android/log.h>
+#ifdef LLAMA_JNI_NPU
+#include <dlfcn.h>
+#include <remote.h>
+#endif
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "llama_jni", __VA_ARGS__)
 #else
 #include <cstdio>
@@ -86,7 +90,7 @@ int eval(Handle * h, const llama_token * tokens, int count, int pos_0) {
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_com_miniichat_llm_LlamaLib_nativeLoad(JNIEnv * env, jobject, jstring jpath, jint n_ctx, jint n_threads) {
+Java_com_miniichat_llm_LlamaLib_nativeLoad(JNIEnv * env, jobject, jstring jpath, jint n_ctx, jint n_threads, jboolean npu) {
     if (!g_backend_ready.exchange(true)) {
         llama_log_set([](ggml_log_level level, const char * text, void *) {
 #ifdef LLAMA_JNI_NPU
@@ -96,13 +100,23 @@ Java_com_miniichat_llm_LlamaLib_nativeLoad(JNIEnv * env, jobject, jstring jpath,
 #endif
             if (level >= GGML_LOG_LEVEL_ERROR) LOGE("%s", text);
         }, nullptr);
+#if defined(LLAMA_JNI_NPU) && defined(__ANDROID__)
+        // otherwise the reason of an engine crash would be lost
+        ggml_set_abort_callback([](const char * text) {
+            LOGE("%s", text);
+            if (FILE * f = getenv("LLAMA_JNI_LOG") ? fopen(getenv("LLAMA_JNI_LOG"), "a") : nullptr) { fprintf(f, "[abort] %s\n", text); fclose(f); }
+        });
+#endif
         llama_backend_init();
     }
     const char * path = env->GetStringUTFChars(jpath, nullptr);
     llama_model_params mp = llama_model_default_params();
 #ifdef LLAMA_JNI_NPU
-    mp.n_gpu_layers = 999;          // the NPU counts as a "GPU" for llama.cpp
+    static ggml_backend_dev_t no_devices[] = { nullptr };
+    mp.n_gpu_layers = npu ? 999 : 0;    // the NPU counts as a "GPU" for llama.cpp
+    if (!npu) mp.devices = no_devices;
 #else
+    (void) npu;
     mp.n_gpu_layers = 0;            // CPU only (Android GPU backends are not reliable, see whisper GPU notes)
 #endif
     llama_model * model = llama_model_load_from_file(path, mp);
@@ -130,6 +144,21 @@ Java_com_miniichat_llm_LlamaLib_nativeLoad(JNIEnv * env, jobject, jstring jpath,
     if (!h->batch) { llama_free(ctx); llama_model_free(model); delete h; return 0; }
     return reinterpret_cast<jlong>(h);
 }
+
+#if defined(LLAMA_JNI_NPU) && defined(__ANDROID__)
+/** Generation of the Hexagon NPU as reported by Qualcomm's driver (FastRPC capability query); 0 = no NPU or no access. */
+JNIEXPORT jint JNICALL
+Java_com_miniichat_llm_LlamaLib_nativeNpuGeneration(JNIEnv *, jobject) {
+    void * lib = dlopen("libcdsprpc.so", RTLD_NOW | RTLD_LOCAL);    // stays loaded: the engine uses it, too
+    if (!lib) return 0;
+    auto control = reinterpret_cast<int (*)(uint32_t, void *, uint32_t)>(dlsym(lib, "remote_handle_control"));
+    if (!control) return 0;
+    struct { uint32_t domain, attribute, value; } q = { CDSP_DOMAIN_ID, ARCH_VER, 0 };
+    if (control(DSPRPC_GET_DSP_INFO, &q, sizeof(q)) != 0) return 0;
+    const uint32_t v = q.value & 0xff;                              // 0x73 = generation 73
+    return static_cast<jint>((v >> 4) * 10 + (v & 0xf));
+}
+#endif
 
 JNIEXPORT void JNICALL
 Java_com_miniichat_llm_LlamaLib_nativeFree(JNIEnv *, jobject, jlong ptr) {

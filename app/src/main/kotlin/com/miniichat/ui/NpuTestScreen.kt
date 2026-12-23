@@ -51,7 +51,7 @@ fun NpuTestScreen(settings: AppSettings, manager: WhisperModelManager, onBack: (
     val qnn = remember(state.running) { NpuTest.qnnInstalled(ctx) }
     val whisper = settings.whisperModel.takeIf { it.isNotBlank() }?.let(manager::fileFor)?.takeIf { it.exists() }
     val llms = remember { LocalLlm.dir.listFiles { f -> f.name.endsWith(".gguf") }.orEmpty().sortedBy { it.length() } }
-    var llm by remember { mutableStateOf<File?>(llms.firstOrNull()) }
+    var llm by remember { mutableStateOf<File?>(null) }
 
     // the test needs the app in the foreground
     DisposableEffect(busy) { view.keepScreenOn = busy; onDispose { view.keepScreenOn = false } }
@@ -87,7 +87,7 @@ fun NpuTestScreen(settings: AppSettings, manager: WhisperModelManager, onBack: (
             } else {
                 Text(stringResource(R.string.npu_llm), style = MaterialTheme.typography.labelLarge)
                 llms.forEach { f ->
-                    FilterChip(selected = f == llm, enabled = !busy, onClick = { llm = f }, label = { Text(LocalModels.label(f.name)) })
+                    FilterChip(selected = f == llm, enabled = !busy, onClick = { llm = if (llm == f) null else f }, label = { Text(LocalModels.label(f.name)) })
                 }
             }
             if (busy) {

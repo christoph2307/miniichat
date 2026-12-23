@@ -8,6 +8,7 @@ import android.content.ServiceConnection
 import android.os.Build
 import android.os.IBinder
 import android.os.Process
+import com.miniichat.llm.Npu
 import com.miniichat.util.abortOnCancel
 import com.miniichat.util.downloadResumable
 import com.miniichat.whisper.Transcriber
@@ -107,6 +108,8 @@ object NpuTest {
         val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
         _state.update { it.copy(report = "NPU test, MiniiChat Lab $version\n${Build.MANUFACTURER} ${Build.MODEL}, chip $chip, Android ${Build.VERSION.RELEASE}\n${Transcriber.cpuLayout()}\n") }
         val logs = StringBuilder()
+        val hexagon = Npu.usable(Npu.generation)
+        _state.update { it.copy(report = it.report + "NPU: " + (Npu.generation?.let { g -> "Qualcomm Hexagon v$g" } ?: "none this app can use") + "\n") }
         suspend fun one(kind: Kind, model: File): Boolean {
             _state.update { it.copy(running = kind.title) }
             val (ok, text, log) = runOne(app, kind, model)
@@ -117,12 +120,12 @@ object NpuTest {
         }
         if (whisper != null) {
             one(Kind.WHISPER_CPU, whisper)
-            if (!one(Kind.WHISPER_HEXAGON, whisper)) one(Kind.WHISPER_HEXAGON_HVX, whisper)
+            if (hexagon && !one(Kind.WHISPER_HEXAGON, whisper)) one(Kind.WHISPER_HEXAGON_HVX, whisper)
             if (qnnInstalled(app)) one(Kind.WHISPER_QNN, whisper)
         }
         if (llm != null) {
             one(Kind.LLM_CPU, llm)
-            one(Kind.LLM_HEXAGON, llm)
+            if (hexagon) one(Kind.LLM_HEXAGON, llm)
         }
         File(app.filesDir, "npu-report.txt").writeText(_state.value.report + logs)
     }
@@ -165,15 +168,28 @@ object NpuTest {
         var text = runCatching { File(run, "result").readText().trim() }.getOrDefault("")
         if (!finished) text += "\nFAILED: no answer after ${TIMEOUT_MS / 60_000} minutes"
         else if (!done) text += "\nFAILED: the test process crashed. " + exitReason(app, run)
-        val log = runCatching { File(run, "log").readText().let { if (it.length > 14_000) it.take(7_000) + "\n[…]\n" + it.takeLast(7_000) else it } }.getOrDefault("(empty)")
+        val engineLog = runCatching { File(run, "log").readText().let { if (it.length > 14_000) it.take(7_000) + "\n[…]\n" + it.takeLast(7_000) else it } }.getOrDefault("")
+        val log = engineLog + if (done && "FAILED" !in text) "" else "\n[system log]\n" + systemLog(run)
         return Triple(done && "FAILED" !in text, text.trim(), log)
     }
 
+    /** What the ended test process wrote to Android's log (apps may read their own entries). */
+    private fun systemLog(run: File): String = runCatching {
+        val pid = File(run, "pid").readText().trim()
+        ProcessBuilder("logcat", "-d", "-v", "brief", "--pid=$pid").redirectErrorStream(true).start()
+            .inputStream.bufferedReader().use { it.readText() }.takeLast(12_000)
+    }.getOrElse { "(${it.message})" }
+
     private suspend fun exitReason(app: Context, run: File): String {
         if (Build.VERSION.SDK_INT < 30) return ""
-        delay(500)
         val pid = runCatching { File(run, "pid").readText().toInt() }.getOrNull() ?: return ""
-        return app.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(app.packageName, pid, 1)
-            .firstOrNull()?.let { "reason=${it.reason} status=${it.status} ${it.description.orEmpty()}" }.orEmpty()
+        // a process with a lot of memory takes a while to disappear
+        repeat(20) {
+            delay(500)
+            app.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(app.packageName, pid, 1).firstOrNull()?.let {
+                return "reason=${it.reason} status=${it.status} memory=${it.rss / 1024} MB ${it.description.orEmpty()}"
+            }
+        }
+        return "(no reason recorded)"
     }
 }

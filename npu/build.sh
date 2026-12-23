@@ -26,6 +26,8 @@ docker run --rm --platform linux/amd64 -v "$PWD:/src" -w /src "$@" "$image" bash
   "$strip" -o npu/build/jniLibs/arm64-v8a/libllama_jni_npu.so npu/build/llama/libllama_jni_npu.so
   for v in 73 75 79 81; do
     cp "$(find npu/build/whisper -name "libggml-htp-v$v.so" | head -1)" "npu/build/jniLibs/arm64-v8a/libwhisper-htp-v$v.so"
+  done
+  for v in 73 75 79 81 85; do
     cp "$(find npu/build/llama -name "libggml-htp-v$v.so" | head -1)" "npu/build/jniLibs/arm64-v8a/"
   done
 '

@@ -109,6 +109,12 @@
             android:authorities="${applicationId}.onnxruntime.telemetry"
             tools:node="remove" />
 
+        <!-- Google's ML Kit: started by llm/SystemModel when the user sets the built-in model up, not with the app -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
+
         <!-- own process: a crash or hang of the NPU driver must not take the app with it -->
         <service
             android:name=".npu.NpuTestService"

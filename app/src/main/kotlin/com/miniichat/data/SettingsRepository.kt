@@ -64,6 +64,8 @@ data class AppSettings(
     /** Language of the built-in document templates and the documents: auto (app language) | de | en */
     val templateLanguage: String = "auto",
     val localThreads: Int = 0,
+    /** Run on-device models on the NPU where the phone has a supported one. */
+    val localNpu: Boolean = true,
     val localMaxTokens: Int = 1536,
     // --- Projects ---
     /** Project chats: send the transcript as soon as a recording is transcribed. */
@@ -110,6 +112,7 @@ class SettingsRepository(private val context: Context) {
         val L_CTX = intPreferencesKey("local_ctx")
         val T_LANG = stringPreferencesKey("template_language")
         val L_THREADS = intPreferencesKey("local_threads")
+        val L_NPU = booleanPreferencesKey("local_npu")
         val L_MAXTOK = intPreferencesKey("local_max_tokens")
         val P_AUTOSEND = booleanPreferencesKey("project_auto_send")
         val DELETE_AUDIO = booleanPreferencesKey("delete_audio_after_reply")
@@ -155,6 +158,7 @@ class SettingsRepository(private val context: Context) {
         localContextSize = p[Keys.L_CTX] ?: 8192,
         templateLanguage = p[Keys.T_LANG] ?: "auto",
         localThreads = p[Keys.L_THREADS] ?: 0,
+        localNpu = p[Keys.L_NPU] ?: true,
         localMaxTokens = p[Keys.L_MAXTOK] ?: 1536,
         projectAutoSend = p[Keys.P_AUTOSEND] ?: true,
         remindersEnabled = p[Keys.P_REMIND] ?: true,
@@ -199,6 +203,7 @@ class SettingsRepository(private val context: Context) {
             p[Keys.L_CTX] = next.localContextSize
             p[Keys.T_LANG] = next.templateLanguage
             p[Keys.L_THREADS] = next.localThreads
+            p[Keys.L_NPU] = next.localNpu
             p[Keys.L_MAXTOK] = next.localMaxTokens
             p[Keys.P_AUTOSEND] = next.projectAutoSend
             p[Keys.P_REMIND] = next.remindersEnabled

@@ -53,6 +53,7 @@ add_library(llama_jni SHARED llama_jni.cpp)
 set_target_properties(llama_jni PROPERTIES OUTPUT_NAME ${LLAMA_JNI_LIB_NAME})
 if (LLAMA_JNI_HEXAGON)
     target_compile_definitions(llama_jni PRIVATE LLAMA_JNI_NPU=1)
+    target_include_directories(llama_jni PRIVATE ${HEXAGON_SDK_ROOT}/incs ${HEXAGON_SDK_ROOT}/incs/stddef)
 endif()
 target_compile_options(llama_jni PRIVATE -O3)
 

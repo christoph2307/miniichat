@@ -14,19 +14,22 @@ import java.nio.IntBuffer
  * run through ONNX Runtime's QNN backend. The encoder takes a 30 s mel spectrogram and returns the
  * keys/values for the decoder's cross attention; the decoder takes one token at a time.
  */
-class QnnWhisper(dir: File, private val features: WhisperFeatures) : AutoCloseable {
+class QnnWhisper(dir: File, private val features: WhisperFeatures, say: (String) -> Unit = {}) : AutoCloseable {
     private val env = OrtEnvironment.getEnvironment().apply { setTelemetry(false) }
     private val encoder: OrtSession
     private val decoder: OrtSession
 
     init {
         fun open(name: String): OrtSession = OrtSession.SessionOptions().use { o ->
+            say("Loading $name")
+            o.setSessionLogLevel(ai.onnxruntime.OrtLoggingLevel.ORT_LOGGING_LEVEL_INFO)
             o.addQnn(mapOf("backend_path" to "libQnnHtp.so", "htp_performance_mode" to "burst"))
             o.addConfigEntry("session.disable_cpu_ep_fallback", "1")
             env.createSession(File(dir, "${name}_onnx/$name.onnx").absolutePath, o)
         }
-        encoder = open("encoder")
-        decoder = try { open("decoder") } catch (e: Throwable) { encoder.close(); throw e }
+        // the small part first: if only the large one fails, the reason is its size
+        decoder = open("decoder")
+        encoder = try { open("encoder") } catch (e: Throwable) { decoder.close(); throw e }
     }
 
     data class Result(val text: String, val melMs: Long, val encoderMs: Long, val decoderMs: Long, val tokens: Int)

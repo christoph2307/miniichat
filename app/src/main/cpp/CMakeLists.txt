@@ -72,8 +72,7 @@ option(WHISPER_JNI_HEXAGON "build the Hexagon NPU backend" OFF)
 set(HTP_PATCH "")
 if (WHISPER_JNI_HEXAGON)
     set(GGML_HEXAGON ON CACHE BOOL "" FORCE)
-    # llama.cpp brings another version of the DSP library under the same name: give ours its own
-    set(HTP_PATCH COMMAND sed -i "s/libggml-htp-v%u/libwhisper-htp-v%u/" <SOURCE_DIR>/ggml/src/ggml-hexagon/ggml-hexagon.cpp)
+    set(HTP_PATCH COMMAND ${CMAKE_COMMAND} -DSRC=<SOURCE_DIR> -P ${CMAKE_CURRENT_LIST_DIR}/patch-whisper-npu.cmake)
 endif()
 
 if (DEFINED WHISPER_CPP_SOURCE_DIR AND EXISTS "${WHISPER_CPP_SOURCE_DIR}/CMakeLists.txt")
@@ -107,6 +106,10 @@ else()
     find_package(JNI REQUIRED)
     target_include_directories(whisper_jni PRIVATE ${JNI_INCLUDE_DIRS})
     target_link_libraries(whisper_jni PRIVATE whisper)
+endif()
+
+if (WHISPER_JNI_HEXAGON)
+    target_compile_definitions(whisper_jni PRIVATE WHISPER_JNI_NPU=1)
 endif()
 
 target_compile_options(whisper_jni PRIVATE -O3)

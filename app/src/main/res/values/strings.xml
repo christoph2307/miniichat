@@ -760,4 +760,14 @@
     <string name="npu_llm">Chat model</string>
     <string name="npu_no_llm">No on-device chat model installed: the chat test is left out. You can download one in the settings.</string>
     <string name="npu_no_whisper">No speech model installed.</string>
+    <string name="local_models_npu">Run on the AI chip (NPU)</string>
+    <string name="local_models_npu_hint">Much faster than the processor. Models that don\'t work on it run on the processor automatically.</string>
+    <string name="local_models_npu_off">Runs on the processor after a crash: %1$s. Switch off and on to try again.</string>
+    <string name="local_models_chip">AI chip found: Qualcomm Hexagon v%1$d</string>
+    <string name="local_models_chip_old">AI chip found: Qualcomm Hexagon v%1$d. It is too old for this engine (v73 or newer needed), so models run on the processor.</string>
+    <string name="system_model">Built into the phone</string>
+    <string name="system_model_hint">Android\'s own language model. Many newer phones have it, and Android runs it on their AI chip, whoever made it. Your texts stay on the phone; Google\'s library sends usage statistics to Google.</string>
+    <string name="system_model_set_up">Check and set up</string>
+    <string name="system_model_off">Remove</string>
+    <string name="system_model_unavailable">This phone does not have it.</string>
 </resources>

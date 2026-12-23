@@ -36,6 +36,7 @@ object LocalLlm {
     private val mutex = Mutex()
     private var handle = 0L
     private var loadedKey: String? = null
+    private var onNpu = false
     private const val IDLE_MS = 5 * 60_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var idleJob: Job? = null
@@ -44,7 +45,13 @@ object LocalLlm {
     private val _status = MutableStateFlow("")
     val status: StateFlow<String> = _status.asStateFlow()
 
-    fun init(context: Context) { if (!::app.isInitialized) app = context.applicationContext }
+    fun init(context: Context) {
+        if (::app.isInitialized) return
+        app = context.applicationContext
+        Npu.init(app)
+        LlamaLib.useNpu = Npu.mayExist
+        SystemModel.init(app)
+    }
 
     val dir: File get() = File(app.filesDir, "llm").apply { mkdirs() }
 
@@ -77,22 +84,30 @@ object LocalLlm {
         _status.value = ""
     }
 
-    private fun ensureLoaded(file: File, nCtx: Int, threads: Int) {
-        val key = "${file.absolutePath}|$nCtx|$threads"
+    private fun ensureLoaded(file: File, nCtx: Int, threads: Int, npuWanted: Boolean) {
+        LlamaLib.loadError?.let { throw IllegalStateException(it.message ?: "On-device engine unavailable") }
+        val npu = npuWanted && Npu.usableFor(file.name)
+        val key = "${file.absolutePath}|$nCtx|$threads|$npu"
         if (handle != 0L && loadedKey == key) return
         freeLocked()
-        LlamaLib.loadError?.let { throw IllegalStateException(it.message ?: "On-device engine unavailable") }
         if (!file.exists()) throw IllegalStateException("Model not found: ${file.name}. Download it in Settings → On-device models.")
         _status.value = "Loading ${LocalModels.label(file.name)}…"
-        val h = LlamaLib.nativeLoad(file.absolutePath, nCtx, threads)
+        var h = Npu.guarded(file.name, npu) { LlamaLib.nativeLoad(file.absolutePath, nCtx, threads, npu) }
+        onNpu = npu && h != 0L
+        if (npu && h == 0L) { // too large for the NPU, or an unsupported model
+            com.miniichat.util.AppLog.e("${file.name} could not be loaded on the NPU: using the CPU")
+            h = LlamaLib.nativeLoad(file.absolutePath, nCtx, threads, false)
+        }
         if (h == 0L) {
             _status.value = ""
             throw IllegalStateException("Could not load ${file.name} (not enough memory or unsupported model)")
         }
         handle = h
         loadedKey = key
-        _status.value = "Loaded: ${LocalModels.label(file.name)}"
+        _status.value = "Loaded: ${LocalModels.label(file.name)}${place()}"
     }
+
+    private fun place() = if (onNpu) " · NPU" else ""
 
     /** Format with the model's chat template, ChatML as fallback. */
     private fun format(h: Long, msgs: List<Pair<String, String>>): ByteArray {
@@ -134,7 +149,11 @@ object LocalLlm {
     }
 
     /** Streams the reply; cancelling the collector stops generation. */
-    fun chat(modelFile: String, messages: List<ChatMessage>, temperature: Float?, settings: AppSettings): Flow<String> = callbackFlow {
+    fun chat(modelFile: String, messages: List<ChatMessage>, temperature: Float?, settings: AppSettings): Flow<String> =
+        if (modelFile == SystemModel.ID) SystemModel.chat(toPairs(messages), temperature ?: DEFAULT_TEMPERATURE)
+        else chatGguf(modelFile, messages, temperature, settings)
+
+    private fun chatGguf(modelFile: String, messages: List<ChatMessage>, temperature: Float?, settings: AppSettings): Flow<String> = callbackFlow {
         val worker = launch(Dispatchers.IO) {
             mutex.withLock {
                 val threads = settings.localThreads.takeIf { it > 0 } ?: com.miniichat.whisper.Transcriber.defaultThreads()
@@ -142,8 +161,9 @@ object LocalLlm {
                 LlamaLib.loadError?.let { throw IllegalStateException(it.message ?: "On-device engine unavailable") }
                 LlamaLib.nativeResetAbort()
                 ensureActive()
-                ensureLoaded(File(dir, modelFile), settings.localContextSize.coerceIn(1024, 32768), threads)
-                val h = handle
+                val nCtx = settings.localContextSize.coerceIn(1024, 32768)
+                ensureLoaded(File(dir, modelFile), nCtx, threads, settings.localNpu)
+                var h = handle
                 val maxTokens = settings.localMaxTokens.coerceIn(128, 8192)
                 val ctx = LlamaLib.nativeContextSize(h)
                 val prompt = fitPrompt(h, toPairs(messages), (ctx - maxTokens).coerceAtLeast(256))
@@ -153,7 +173,7 @@ object LocalLlm {
                 val started = System.currentTimeMillis()
                 var count = 0
                 _status.value = "Generating with ${LocalModels.label(modelFile)}…"
-                val rc = abortOnCancel(LlamaLib::nativeAbort) { LlamaLib.nativeGenerate(h, prompt, maxTokens, temperature ?: DEFAULT_TEMPERATURE, 0.9f,
+                fun generate() = Npu.guarded(modelFile, onNpu) { LlamaLib.nativeGenerate(h, prompt, maxTokens, temperature ?: DEFAULT_TEMPERATURE, 0.9f,
                     (System.nanoTime() and 0x7fffffff).toInt(), object : TokenListener {
                         override fun onToken(bytes: ByteArray): Boolean {
                             count++
@@ -162,9 +182,19 @@ object LocalLlm {
                             return job?.isActive != false
                         }
                     }) }
+                val rc = abortOnCancel(LlamaLib::nativeAbort) {
+                    val first = generate()
+                    if (first < 0 && count == 0 && onNpu) {
+                        com.miniichat.util.AppLog.e("$modelFile failed on the NPU (code $first): using the CPU")
+                        Npu.switchOff(modelFile)
+                        ensureLoaded(File(dir, modelFile), nCtx, threads, false)
+                        h = handle
+                        generate()
+                    } else first
+                }
                 decoder.flush().takeIf { it.isNotEmpty() }?.let { trySend(it) }
                 val secs = (System.currentTimeMillis() - started) / 1000.0
-                _status.value = "Loaded: ${LocalModels.label(modelFile)} · last reply %.1f tok/s".format(if (secs > 0) count / secs else 0.0)
+                _status.value = "Loaded: ${LocalModels.label(modelFile)}${place()} · last reply %.1f tok/s".format(if (secs > 0) count / secs else 0.0)
                 when {
                     rc == 1 -> trySend("\n\n[stopped: context full — increase the context size]")
                     rc < 0 -> throw IllegalStateException("On-device generation failed (code $rc)")

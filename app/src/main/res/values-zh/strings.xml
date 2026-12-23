@@ -290,4 +290,14 @@
     <string name="npu_llm">聊天模型</string>
     <string name="npu_no_llm">未安装本地聊天模型：将跳过聊天测试。可在设置中下载。</string>
     <string name="npu_no_whisper">未安装语音模型。</string>
+    <string name="local_models_npu">在 AI 芯片（NPU）上运行</string>
+    <string name="local_models_npu_hint">比处理器快得多。无法在其上运行的模型会自动改用处理器。</string>
+    <string name="local_models_npu_off">崩溃后改用处理器运行：%1$s。关闭再打开可重试。</string>
+    <string name="local_models_chip">检测到 AI 芯片：Qualcomm Hexagon v%1$d</string>
+    <string name="local_models_chip_old">检测到 AI 芯片：Qualcomm Hexagon v%1$d。该芯片过旧（需要 v73 或更新），因此模型在处理器上运行。</string>
+    <string name="system_model">手机内置</string>
+    <string name="system_model_hint">Android 自带的语言模型。许多较新的手机都有，Android 会在手机的 AI 芯片上运行它，不论芯片厂商。你的文本保留在手机上；Google 的库会向 Google 发送使用统计。</string>
+    <string name="system_model_set_up">检查并设置</string>
+    <string name="system_model_off">移除</string>
+    <string name="system_model_unavailable">此手机没有该模型。</string>
 </resources>

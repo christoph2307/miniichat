@@ -114,10 +114,15 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     /** GGUF language models in filesDir/llm. */
     val localModelManager = WhisperModelManager(app, "llm", ".gguf")
 
+    /** Models that can run on this phone: installed files and, once set up, the system's own model. */
+    private fun onDeviceModels(): List<String> =
+        localModelManager.installed.value.filter { com.miniichat.llm.LlamaLib.cpuSupported } +
+            listOf(com.miniichat.llm.SystemModel.ID).filter { com.miniichat.llm.SystemModel.state.value == com.miniichat.llm.SystemModel.State.Ready }
+
     /** Configured providers plus the virtual "On-device" provider when local models are installed. */
-    val allProviders: StateFlow<List<ProviderConfig>> = combine(providers, localModelManager.installed) { list, local ->
-        if (local.isEmpty() || !com.miniichat.llm.LlamaLib.cpuSupported) list
-        else list + com.miniichat.llm.LocalLlm.virtualProvider(local)
+    val allProviders: StateFlow<List<ProviderConfig>> = combine(providers, localModelManager.installed, com.miniichat.llm.SystemModel.state) { list, _, _ ->
+        val local = onDeviceModels()
+        if (local.isEmpty()) list else list + com.miniichat.llm.LocalLlm.virtualProvider(local)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** What the running request is doing: null, "organizing" (step 1 of 2) or "writing". */
@@ -1700,9 +1705,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun organizeTarget(main: Pair<ProviderConfig, String>): Pair<ProviderConfig, String> {
         val s = settings.value
         if (s.organizeEngine != "local") return main
-        val installed = localModelManager.installed.value
+        val installed = onDeviceModels()
         val file = s.organizeLocalModel.takeIf { it in installed } ?: installed.firstOrNull()
-        if (file == null || !com.miniichat.llm.LlamaLib.cpuSupported) return main
+        if (file == null) return main
         return com.miniichat.llm.LocalLlm.virtualProvider(installed) to file
     }
 

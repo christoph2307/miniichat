@@ -39,9 +39,7 @@ class NpuTestService : Service() {
     }
 
     private fun test(intent: Intent, run: File, say: (String) -> Unit) {
-        val libs = applicationInfo.nativeLibraryDir
-        // where the NPU looks for its half of the engines
-        Os.setenv("ADSP_LIBRARY_PATH", "$libs;/vendor/lib/rfsa/adsp;/vendor/dsp/cdsp;/system/lib/rfsa/adsp;/dsp", true)
+        com.miniichat.llm.Npu.setLibraryPath(this)
         val log = File(run, "log").absolutePath
         val model = File(intent.getStringExtra(EXTRA_MODEL)!!)
         when (val kind = NpuTest.Kind.valueOf(intent.getStringExtra(EXTRA_KIND)!!)) {
@@ -106,7 +104,14 @@ class NpuTestService : Service() {
 
     private fun qnn(dir: File, ggml: File, say: (String) -> Unit) {
         val features = WhisperFeatures.read(ggml)
-        val (engine, loadMs) = timed { QnnWhisper(dir, features) }
+        // the model is large: free memory at each step tells whether Android ended the test for lack of it
+        fun memory() = File("/proc/meminfo").readLines().first { it.startsWith("MemAvailable") }.filter(Char::isDigit).toLong() / 1024
+        val watcher = Thread {
+            var least = Long.MAX_VALUE
+            try { while (true) { memory().let { if (it < least - 100) { least = it; say("  free memory: $it MB") } }; Thread.sleep(100) } } catch (_: InterruptedException) {}
+        }.apply { isDaemon = true; start() }
+        val (engine, loadMs) = timed { QnnWhisper(dir, features) { say(it) } }
+        watcher.interrupt(); watcher.join()
         say("Loaded in $loadMs ms")
         val audio = clip()
         engine.transcribe(audio) // the first run includes set-up work
@@ -117,7 +122,8 @@ class NpuTestService : Service() {
 
     private fun llm(model: File, say: (String) -> Unit) {
         LlamaLib.loadError?.let { throw it }
-        val (h, loadMs) = timed { LlamaLib.nativeLoad(model.absolutePath, 2048, Transcriber.defaultThreads()) }
+        check(LlamaLib.npuBuildLoaded == LlamaLib.useNpu) { "NPU engine not available" }
+        val (h, loadMs) = timed { LlamaLib.nativeLoad(model.absolutePath, 2048, Transcriber.defaultThreads(), LlamaLib.useNpu) }
         check(h != 0L) { "model could not be loaded" }
         say("Model: ${model.name}, loaded in $loadMs ms")
         val message = "Fasse den folgenden Text in drei Stichpunkten zusammen.\n\n" + List(6) { NpuTest.REFERENCE }.joinToString("\n")

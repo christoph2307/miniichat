@@ -14,8 +14,8 @@ android {
         applicationId = "com.miniichat.lab"
         minSdk = 26
         targetSdk = 34
-        versionCode = 53
-        versionName = "1.31.0-npu1"
+        versionCode = 54
+        versionName = "1.31.0-npu2"
         vectorDrawables { useSupportLibrary = true }
         // commit of this build (CI) — written to the engine log to match crash backtraces with symbols
         resValue("string", "build_sha", (System.getenv("GITHUB_SHA") ?: "local").take(7))
@@ -178,6 +178,8 @@ dependencies {
     // NPU test: Qualcomm's precompiled Whisper. The model was built with QAIRT 2.51, so the runtime must not be older
     implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:1.29.0")
     implementation("com.qualcomm.qti:qnn-runtime:2.53.0")
+    // the phone's own language model (Gemini Nano), on the AI chips of all makers
+    implementation("com.google.mlkit:genai-prompt:1.0.0")
     // GPU (OpenCL) engine disabled — hangs the Adreno 740 during transcription (see WhisperLib.GPU_FEATURE_ENABLED)
     // implementation(project(":whisper-gpu"))
 
