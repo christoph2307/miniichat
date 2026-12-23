@@ -679,4 +679,36 @@
     <string name="system_speech_hint">Für Handys, deren KI-Chip Whisper nicht nutzen kann. Auf vielen neueren Handys (Pixel 10, Galaxy S26 und andere) transkribiert Gemini Nano auf dem KI-Chip; die übrigen haben nur einen einfachen Modus. Aufnahmen bleiben auf dem Handy; Googles Bibliothek sendet Nutzungsstatistiken an Google. Geht es nicht, etwa im Hintergrund, übernimmt das oben gewählte Whisper-Modell.</string>
     <string name="system_speech_advanced">Aktiv: Gemini Nano auf dem KI-Chip</string>
     <string name="system_speech_basic">Aktiv: einfacher Modus, meist ungenauer als Whisper Turbo</string>
+    <!-- reader for Word, Excel, PowerPoint, PDF -->
+    <string name="doc_read">Lesen</string>
+    <string name="doc_ask_ai">KI dazu fragen</string>
+    <string name="doc_open_with">In anderer App öffnen</string>
+    <string name="doc_show_text">Als Text anzeigen</string>
+    <string name="doc_show_pages">Seiten anzeigen</string>
+    <string name="doc_page">Seite %1$d</string>
+    <string name="doc_slide">Folie %1$d</string>
+    <string name="doc_footnotes">Fußnoten</string>
+    <string name="doc_header_footer">Kopf- und Fußzeile</string>
+    <string name="doc_empty">Hier steht nichts.</string>
+    <string name="doc_no_text">Dieses PDF enthält keinen Text, nur Bilder der Seiten (Scan). Die KI kann es nicht lesen.</string>
+    <string name="doc_truncated">Sehr große Datei: Nur der erste Teil wird angezeigt.</string>
+    <string name="doc_gone">Die Datei ist nicht mehr da. Bitte neu anhängen.</string>
+    <string name="doc_unreadable">Diese Datei lässt sich nicht lesen. Vielleicht ist sie beschädigt.</string>
+    <string name="doc_locked_office">Diese Datei hat ein Passwort oder das alte Format vor 2007. Bitte in einer anderen App öffnen.</string>
+    <string name="doc_password">Dieses PDF ist mit einem Passwort geschützt.</string>
+    <string name="doc_password_wrong">Falsches Passwort</string>
+    <string name="doc_unlock">Öffnen</string>
+    <!-- search index -->
+    <string name="search_section">Antworten aus eigenen Daten</string>
+    <string name="search_in_chat">Notizen, Mails, Dokumente und Chats durchsuchen</string>
+    <string name="search_in_chat_hint">Passende Stellen gehen zusammen mit deiner Nachricht an das KI-Modell des Chats. In einem Projekt nur Stellen aus diesem Projekt. Die Suche selbst läuft auf dem Handy.</string>
+    <string name="search_model">Suche nach Bedeutung</string>
+    <string name="search_model_hint">Findet Stellen auch bei anderer Wortwahl. Einmal laden (%1$d MB), danach offline. Ohne wird nur nach Wörtern gesucht.</string>
+    <string name="search_model_ready">Installiert, funktioniert offline (%1$d MB)</string>
+    <string name="search_status">%1$d Quellen, %2$d Textstellen</string>
+    <string name="search_progress">Bedeutung wird erfasst: %1$d %%</string>
+    <string name="search_rebuild">Neu aufbauen</string>
+    <string name="search_sources">Quellen (%1$d)</string>
+    <string name="search_source_gone">Diese Quelle gibt es nicht mehr.</string>
+    <string name="phase_searching">Durchsucht deine Daten…</string>
 </resources>

@@ -303,4 +303,36 @@
     <string name="system_speech_hint">适用于 Whisper 无法使用其 AI 芯片的手机。在许多较新的手机（Pixel 10、Galaxy S26 等）上，由 Gemini Nano 在 AI 芯片上转写；其他手机只有简单模式。录音保留在手机上；Google 的库会向 Google 发送使用统计。无法工作时（例如在后台），由上面选择的 Whisper 模型接替。</string>
     <string name="system_speech_advanced">使用中：AI 芯片上的 Gemini Nano</string>
     <string name="system_speech_basic">使用中：简单模式，通常不如 Whisper Turbo 准确</string>
+    <!-- reader for Word, Excel, PowerPoint, PDF -->
+    <string name="doc_read">阅读</string>
+    <string name="doc_ask_ai">向 AI 提问</string>
+    <string name="doc_open_with">用其他应用打开</string>
+    <string name="doc_show_text">以文本显示</string>
+    <string name="doc_show_pages">显示页面</string>
+    <string name="doc_page">第 %1$d 页</string>
+    <string name="doc_slide">幻灯片 %1$d</string>
+    <string name="doc_footnotes">脚注</string>
+    <string name="doc_header_footer">页眉和页脚</string>
+    <string name="doc_empty">没有内容。</string>
+    <string name="doc_no_text">此 PDF 没有文本，只有页面图片（扫描件）。AI 无法读取。</string>
+    <string name="doc_truncated">文件很大：仅显示前面部分。</string>
+    <string name="doc_gone">文件已不存在，请重新添加。</string>
+    <string name="doc_unreadable">无法读取此文件，可能已损坏。</string>
+    <string name="doc_locked_office">此文件有密码或为 2007 年之前的旧格式，请用其他应用打开。</string>
+    <string name="doc_password">此 PDF 受密码保护。</string>
+    <string name="doc_password_wrong">密码错误</string>
+    <string name="doc_unlock">打开</string>
+    <!-- search index -->
+    <string name="search_section">基于您的数据回答</string>
+    <string name="search_in_chat">搜索笔记、邮件、文档和聊天</string>
+    <string name="search_in_chat_hint">匹配的段落会与您的消息一起发送给聊天的 AI 模型。在项目中仅使用该项目的段落。搜索本身在手机上运行。</string>
+    <string name="search_model">语义搜索</string>
+    <string name="search_model_hint">即使用词不同也能找到段落。下载一次（%1$d MB）后可离线使用。否则仅按词语匹配。</string>
+    <string name="search_model_ready">已安装，可离线使用（%1$d MB）</string>
+    <string name="search_status">%1$d 个来源，%2$d 个段落</string>
+    <string name="search_progress">正在分析语义：%1$d%%</string>
+    <string name="search_rebuild">重建</string>
+    <string name="search_sources">来源（%1$d）</string>
+    <string name="search_source_gone">该来源已不存在。</string>
+    <string name="phase_searching">正在搜索您的数据…</string>
 </resources>

@@ -14,8 +14,8 @@ android {
         applicationId = "com.miniichat.lab"
         minSdk = 26
         targetSdk = 34
-        versionCode = 57
-        versionName = "1.32.0"
+        versionCode = 58
+        versionName = "1.33.0"
         vectorDrawables { useSupportLibrary = true }
         // commit of this build (CI) — written to the engine log to match crash backtraces with symbols
         resValue("string", "build_sha", (System.getenv("GITHUB_SHA") ?: "local").take(7))
@@ -115,6 +115,14 @@ android {
         }
     }
 
+    // PDFBox reads its font tables from the assets, in unit tests from the classpath
+    testOptions.unitTests.isReturnDefaultValues = true
+    testOptions.unitTests.all { t ->
+        val variant = if (t.name.contains("Release")) "Release" else "Debug"
+        t.dependsOn("merge${variant}Assets")
+        t.classpath += files(layout.buildDirectory.dir("intermediates/assets/${variant.lowercase()}/merge${variant}Assets"))
+    }
+
     packaging {
         jniLibs {
             // libOpenCL.so from the Khronos ICD loader is only a link stub for :whisper-gpu;
@@ -177,6 +185,8 @@ dependencies {
     implementation("com.google.mlkit:genai-prompt:1.0.0")
     // the phone's own speech recognition (Gemini Nano on newer phones)
     implementation("com.google.mlkit:genai-speech-recognition:1.0.0-beta1")
+    // text of PDF files (the pages themselves are drawn by Android)
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     // GPU (OpenCL) engine disabled — hangs the Adreno 740 during transcription (see WhisperLib.GPU_FEATURE_ENABLED)
     // implementation(project(":whisper-gpu"))
 

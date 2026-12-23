@@ -33,8 +33,14 @@ data class Message(
     /** The [projectChanges] were undone by the user. */
     val changesUndone: Boolean = false,
     /** The reply had an actions block that could not be read. */
-    val actionsError: String? = null
+    val actionsError: String? = null,
+    /** Notes, mails, documents and chats whose passages the model got for this reply. */
+    val sources: List<MessageSource> = emptyList()
 )
+
+/** [id] as in the search index: "note:…", "file:…" or "chat:…". */
+@Serializable
+data class MessageSource(val id: String, val title: String)
 
 @Serializable
 data class Conversation(

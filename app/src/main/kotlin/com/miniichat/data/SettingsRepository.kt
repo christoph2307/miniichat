@@ -36,6 +36,7 @@ data class AppSettings(
     val sendAudioToModel: Boolean = false,    // also attach WAV as input_audio for audio-capable LLMs
     // --- Wiki ---
     val wikiContextInChat: Boolean = true,    // tell the LLM about existing notes (titles) + frontmatter format
+    val searchInChat: Boolean = true,         // give the LLM matching passages from notes, mails, documents and chats
     val wikiAutoLinkOnSave: Boolean = true,   // local [[link]] insertion for mentioned note titles
     val wikiDefaultFolder: String = "Inbox",
     val wikiSaveImages: Boolean = true,       // copy photos of the prompt into the note
@@ -95,6 +96,7 @@ class SettingsRepository(private val context: Context) {
         val AUTO_TRANSCRIBE = booleanPreferencesKey("auto_transcribe")
         val SEND_AUDIO = booleanPreferencesKey("send_audio_to_model")
         val WIKI_CTX = booleanPreferencesKey("wiki_context_in_chat")
+        val SEARCH_CHAT = booleanPreferencesKey("search_in_chat")
         val WIKI_AUTOLINK = booleanPreferencesKey("wiki_autolink_on_save")
         val WIKI_FOLDER = stringPreferencesKey("wiki_default_folder")
         val WIKI_IMAGES = booleanPreferencesKey("wiki_save_images")
@@ -141,6 +143,7 @@ class SettingsRepository(private val context: Context) {
         deleteAudioAfterReply = p[Keys.DELETE_AUDIO] ?: false,
         sendAudioToModel = p[Keys.SEND_AUDIO] ?: false,
         wikiContextInChat = p[Keys.WIKI_CTX] ?: true,
+        searchInChat = p[Keys.SEARCH_CHAT] ?: true,
         wikiAutoLinkOnSave = p[Keys.WIKI_AUTOLINK] ?: true,
         wikiDefaultFolder = p[Keys.WIKI_FOLDER] ?: "Inbox",
         wikiSaveImages = p[Keys.WIKI_IMAGES] ?: true,
@@ -186,6 +189,7 @@ class SettingsRepository(private val context: Context) {
             p[Keys.DELETE_AUDIO] = next.deleteAudioAfterReply
             p[Keys.SEND_AUDIO] = next.sendAudioToModel
             p[Keys.WIKI_CTX] = next.wikiContextInChat
+            p[Keys.SEARCH_CHAT] = next.searchInChat
             p[Keys.WIKI_AUTOLINK] = next.wikiAutoLinkOnSave
             p[Keys.WIKI_FOLDER] = next.wikiDefaultFolder
             p[Keys.WIKI_IMAGES] = next.wikiSaveImages
