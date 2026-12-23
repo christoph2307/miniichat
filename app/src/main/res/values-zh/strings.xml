@@ -274,4 +274,7 @@
     <string name="speech_background">后台与待机</string>
     <string name="speech_background_hint">屏幕关闭时也会继续转写长录音。部分手机仍会在待机时暂停应用以省电。请允许 MiniiChat 继续运行：</string>
     <string name="speech_background_allow">允许待机时运行</string>
+    <string name="speech_faster_model">当前语音模型在此手机上较慢。“%1$s”识别效果相同，速度约快 3 倍，但文件更大。</string>
+    <string name="speech_faster_use">立即使用</string>
+    <string name="speech_faster_download">下载（%1$d MB）</string>
 </resources>

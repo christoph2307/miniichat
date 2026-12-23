@@ -650,4 +650,7 @@
     <string name="speech_background">Hintergrund und Standby</string>
     <string name="speech_background_hint">Lange Aufnahmen werden auch bei ausgeschaltetem Bildschirm transkribiert. Manche Handys halten Apps im Standby trotzdem an, um Akku zu sparen. Erlaube MiniiChat, weiterzuarbeiten:</string>
     <string name="speech_background_allow">Im Standby erlauben</string>
+    <string name="speech_faster_model">Dein Sprachmodell ist auf diesem Handy langsam. „%1$s“ erkennt genauso gut und ist etwa 3× schneller, die Datei ist aber größer.</string>
+    <string name="speech_faster_use">Jetzt verwenden</string>
+    <string name="speech_faster_download">Herunterladen (%1$d MB)</string>
 </resources>

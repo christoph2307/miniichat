@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -133,6 +134,27 @@ fun SpeechSettingsScreen(
 
             // ---------- Models ----------
             SectionHeader(stringResource(R.string.speech_models))
+            val faster = remember(settings.whisperModel) {
+                WhisperModels.fasterVersion(settings.whisperModel)?.takeIf { WhisperLib.cpuSupportsV82() }
+            }
+            if (faster != null) SectionCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.speech_faster_model, faster.label), style = MaterialTheme.typography.bodyMedium)
+                    val dl = downloads[faster.fileName]
+                    if (faster.fileName in installed) {
+                        Button(onClick = { onChange { it.copy(whisperModel = faster.fileName) } }) {
+                            Text(stringResource(R.string.speech_faster_use))
+                        }
+                    } else if (dl != null && dl.error == null) {
+                        LinearProgressIndicator(progress = { dl.fraction }, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        Button(onClick = {
+                            manager.clearError(faster.fileName)
+                            manager.download(faster.fileName, faster.url)
+                        }) { Text(stringResource(R.string.speech_faster_download, faster.sizeMb)) }
+                    }
+                }
+            }
             SectionCard {
                 Column {
                     val known = WhisperModels.catalog.map { it.fileName }.toSet()
