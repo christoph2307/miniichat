@@ -12,9 +12,12 @@ object LlamaLib {
         android.os.Build.SUPPORTED_64_BIT_ABIS.contains("arm64-v8a") && com.miniichat.whisper.WhisperLib.cpuSupportsV82()
     }
 
+    /** NPU test (npu/NpuTestService, own process): set before the library is first used. */
+    @Volatile var useNpu = false
+
     val loadError: Throwable? by lazy {
         if (!cpuSupported) UnsupportedOperationException("This CPU is not supported for on-device models (needs 64-bit ARMv8.2 with dot product)")
-        else runCatching { System.loadLibrary("llama_jni") }.exceptionOrNull()
+        else runCatching { System.loadLibrary(if (useNpu) "llama_jni_npu" else "llama_jni") }.exceptionOrNull()
     }
     val isAvailable: Boolean get() = loadError == null
 

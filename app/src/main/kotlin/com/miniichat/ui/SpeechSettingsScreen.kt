@@ -78,7 +78,8 @@ fun SpeechSettingsScreen(
     onBack: () -> Unit,
     onChange: ((AppSettings) -> AppSettings) -> Unit,
     recordingsUsage: () -> Pair<Int, Long>,
-    onDeleteUnusedRecordings: () -> Unit
+    onDeleteUnusedRecordings: () -> Unit,
+    onNpuTest: () -> Unit
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -466,6 +467,8 @@ fun SpeechSettingsScreen(
                     }
                 }
             }
+
+            TextButton(onClick = onNpuTest) { Text(stringResource(R.string.npu_test)) }
 
             // ---------- Storage ----------
             SectionHeader(stringResource(R.string.speech_storage))

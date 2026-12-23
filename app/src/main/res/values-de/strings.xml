@@ -653,4 +653,17 @@
     <string name="speech_faster_model">Dein Sprachmodell ist auf diesem Handy langsam. „%1$s“ erkennt genauso gut und ist etwa 3× schneller, die Datei ist aber größer.</string>
     <string name="speech_faster_use">Jetzt verwenden</string>
     <string name="speech_faster_download">Herunterladen (%1$d MB)</string>
+    <string name="npu_test">NPU-Test</string>
+    <string name="npu_intro">Vergleicht Wege, die Spracherkennung und den lokalen Chat auf dem KI-Chip (NPU) des Handys laufen zu lassen, mit der jetzigen Technik – anhand einer kurzen deutschen Testaufnahme. Lass diese Seite offen, es dauert einige Minuten. Ein Test kann abstürzen oder hängen, deine Chats sind davon nicht betroffen.</string>
+    <string name="npu_qnn">Qualcomms Modell für den Snapdragon 8 Gen 2</string>
+    <string name="npu_qnn_hint">2 GB Download, beim Entpacken 4,5 GB freier Speicher nötig. Optional: ohne das Modell entfällt nur dieser eine Test.</string>
+    <string name="npu_download">Herunterladen</string>
+    <string name="npu_installed">Installiert</string>
+    <string name="npu_qnn_unfit">Dein Chip ist %1$s; das Modell gibt es nur für den SM8550, dieser Test ist also nicht möglich.</string>
+    <string name="npu_start">Test starten</string>
+    <string name="npu_cancel">Abbrechen</string>
+    <string name="npu_share">Bericht teilen</string>
+    <string name="npu_llm">Chat-Modell</string>
+    <string name="npu_no_llm">Kein lokales Chat-Modell installiert: Der Chat-Test entfällt. In den Einstellungen kannst du eines herunterladen.</string>
+    <string name="npu_no_whisper">Kein Sprachmodell installiert.</string>
 </resources>

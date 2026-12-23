@@ -117,7 +117,12 @@ object WhisperLib {
 
     private fun tryLoad(name: String): Boolean = runCatching { System.loadLibrary(name) }.isSuccess
 
+    /** NPU test (npu/NpuTestService, own process): set before the library is first used. */
+    @Volatile var useNpu = false
+
     private fun load(): Throwable? {
+        if (useNpu) return runCatching { System.loadLibrary("whisper_jni_npu") }
+            .onSuccess { variant = "NPU (Hexagon)" }.exceptionOrNull()
         val v82 = cpuSupportsV82()
         if (GPU_FEATURE_ENABLED && v82 && gpuRequested && tryLoad("whisper_jni_gpu")) {
             variant = "GPU (OpenCL) + armv8.2"

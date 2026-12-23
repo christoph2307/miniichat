@@ -14,8 +14,8 @@ android {
         applicationId = "com.miniichat.lab"
         minSdk = 26
         targetSdk = 34
-        versionCode = 52
-        versionName = "1.30.0-lab"
+        versionCode = 53
+        versionName = "1.31.0-npu1"
         vectorDrawables { useSupportLibrary = true }
         // commit of this build (CI) — written to the engine log to match crash backtraces with symbols
         resValue("string", "build_sha", (System.getenv("GITHUB_SHA") ?: "local").take(7))
@@ -97,6 +97,8 @@ android {
     sourceSets["main"].java.srcDirs("src/main/kotlin")
     (project.findProperty("prebuiltNative") as String?)?.let { sourceSets["main"].jniLibs.srcDir(it) }  // CI: .github/scripts/reuse-native.sh
 
+    sourceSets["main"].jniLibs.srcDir("$rootDir/npu/build/jniLibs")  // NPU engines, built by npu/build.sh
+
     // Output: miniichat-1.0.1-arm64-v8a-release.apk / miniichat-1.0.1-armeabi-v7a-release.apk
     applicationVariants.all {
         val variant = this
@@ -117,6 +119,11 @@ android {
             // libOpenCL.so from the Khronos ICD loader is only a link stub for :whisper-gpu;
             // at runtime the phone's own driver (/vendor/lib64/libOpenCL.so) must be used.
             excludes += setOf("**/libOpenCL.so")
+            // the NPU loads its libraries from the file system, not from inside the APK
+            useLegacyPackaging = true
+            // QNN runtime: only what precompiled models for the Snapdragon 8 Gen 2 (Hexagon v73) need
+            excludes += setOf("**/libQnnHtpPrepare.so", "**/libQnnGpu.so", "**/libQnnDsp*.so") +
+                listOf("68", "69", "75", "79", "81", "85").map { "**/libQnnHtpV${it}*.so" }
         }
         resources {
             excludes += setOf(
@@ -168,6 +175,9 @@ dependencies {
     implementation(project(":whisper-opt"))
     // on-device language models (llama.cpp, arm64 only)
     implementation(project(":llm-local"))
+    // NPU test: Qualcomm's precompiled Whisper. The model was built with QAIRT 2.51, so the runtime must not be older
+    implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:1.29.0")
+    implementation("com.qualcomm.qti:qnn-runtime:2.53.0")
     // GPU (OpenCL) engine disabled — hangs the Adreno 740 during transcription (see WhisperLib.GPU_FEATURE_ENABLED)
     // implementation(project(":whisper-gpu"))
 

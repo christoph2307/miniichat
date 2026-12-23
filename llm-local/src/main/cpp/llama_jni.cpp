@@ -6,6 +6,8 @@
 
 #include <jni.h>
 #include <atomic>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -87,13 +89,22 @@ JNIEXPORT jlong JNICALL
 Java_com_miniichat_llm_LlamaLib_nativeLoad(JNIEnv * env, jobject, jstring jpath, jint n_ctx, jint n_threads) {
     if (!g_backend_ready.exchange(true)) {
         llama_log_set([](ggml_log_level level, const char * text, void *) {
+#ifdef LLAMA_JNI_NPU
+            // full log for the NPU test report; flushed per line so that it survives a crash
+            static FILE * file = getenv("LLAMA_JNI_LOG") ? fopen(getenv("LLAMA_JNI_LOG"), "a") : nullptr;
+            if (file && level != GGML_LOG_LEVEL_DEBUG) { fputs(text, file); fflush(file); }
+#endif
             if (level >= GGML_LOG_LEVEL_ERROR) LOGE("%s", text);
         }, nullptr);
         llama_backend_init();
     }
     const char * path = env->GetStringUTFChars(jpath, nullptr);
     llama_model_params mp = llama_model_default_params();
+#ifdef LLAMA_JNI_NPU
+    mp.n_gpu_layers = 999;          // the NPU counts as a "GPU" for llama.cpp
+#else
     mp.n_gpu_layers = 0;            // CPU only (Android GPU backends are not reliable, see whisper GPU notes)
+#endif
     llama_model * model = llama_model_load_from_file(path, mp);
     env->ReleaseStringUTFChars(jpath, path);
     if (!model) return 0;

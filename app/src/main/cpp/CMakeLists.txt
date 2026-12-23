@@ -67,6 +67,15 @@ if (WHISPER_JNI_OPENCL)
     add_compile_definitions(WHISPER_JNI_HAS_GPU=1)
 endif()
 
+# Optional NPU backend (Qualcomm Hexagon). Needs the Hexagon SDK, see npu/build.sh.
+option(WHISPER_JNI_HEXAGON "build the Hexagon NPU backend" OFF)
+set(HTP_PATCH "")
+if (WHISPER_JNI_HEXAGON)
+    set(GGML_HEXAGON ON CACHE BOOL "" FORCE)
+    # llama.cpp brings another version of the DSP library under the same name: give ours its own
+    set(HTP_PATCH COMMAND sed -i "s/libggml-htp-v%u/libwhisper-htp-v%u/" <SOURCE_DIR>/ggml/src/ggml-hexagon/ggml-hexagon.cpp)
+endif()
+
 if (DEFINED WHISPER_CPP_SOURCE_DIR AND EXISTS "${WHISPER_CPP_SOURCE_DIR}/CMakeLists.txt")
     # Offline builds: -DWHISPER_CPP_SOURCE_DIR=/path/to/whisper.cpp
     add_subdirectory(${WHISPER_CPP_SOURCE_DIR} whisper_build)
@@ -79,6 +88,7 @@ else()
         # threads must not busy-wait for each other when Android gives us fewer cores
         PATCH_COMMAND  ${CMAKE_COMMAND} -DGGML_CPU_C=<SOURCE_DIR>/ggml/src/ggml-cpu/ggml-cpu.c
                        -P ${CMAKE_CURRENT_LIST_DIR}/patch-ggml-barrier.cmake
+                       ${HTP_PATCH}
     )
     FetchContent_MakeAvailable(whisper)
 endif()

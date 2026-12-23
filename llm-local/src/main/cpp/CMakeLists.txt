@@ -26,6 +26,12 @@ set(GGML_LLAMAFILE         OFF CACHE BOOL "" FORCE)
 set(GGML_BUILD_TESTS       OFF CACHE BOOL "" FORCE)
 set(GGML_BUILD_EXAMPLES    OFF CACHE BOOL "" FORCE)
 
+# Optional NPU backend (Qualcomm Hexagon). Needs the Hexagon SDK, see npu/build.sh.
+option(LLAMA_JNI_HEXAGON "build the Hexagon NPU backend" OFF)
+if (LLAMA_JNI_HEXAGON)
+    set(GGML_HEXAGON ON CACHE BOOL "" FORCE)
+endif()
+
 if (DEFINED LLAMA_CPP_SOURCE_DIR AND EXISTS "${LLAMA_CPP_SOURCE_DIR}/CMakeLists.txt")
     # Offline / host builds: -DLLAMA_CPP_SOURCE_DIR=/path/to/llama.cpp
     add_subdirectory(${LLAMA_CPP_SOURCE_DIR} llama_build)
@@ -42,7 +48,12 @@ else()
     FetchContent_MakeAvailable(llama)
 endif()
 
+set(LLAMA_JNI_LIB_NAME "llama_jni" CACHE STRING "name of the JNI library")
 add_library(llama_jni SHARED llama_jni.cpp)
+set_target_properties(llama_jni PROPERTIES OUTPUT_NAME ${LLAMA_JNI_LIB_NAME})
+if (LLAMA_JNI_HEXAGON)
+    target_compile_definitions(llama_jni PRIVATE LLAMA_JNI_NPU=1)
+endif()
 target_compile_options(llama_jni PRIVATE -O3)
 
 if (ANDROID)
