@@ -672,7 +672,11 @@
     <string name="system_model_off">Entfernen</string>
     <string name="system_model_unavailable">Dieses Handy hat es nicht.</string>
     <string name="speech_npu">Auf dem KI-Chip (NPU) ausführen</string>
-    <string name="speech_npu_hint">Etwa sechsmal so schnell wie der Prozessor. Klappt es nicht, macht der Prozessor mit der Aufnahme weiter.</string>
+    <string name="speech_npu_hint">Deutlich schneller als der Prozessor (auf einem Galaxy S23 etwa sechsmal). Klappt es nicht, macht der Prozessor mit der Aufnahme weiter.</string>
     <string name="speech_npu_failed">Der KI-Chip hat wiederholt versagt, deshalb läuft der Prozessor. Zum erneuten Versuch aus- und wieder einschalten.</string>
     <string name="speech_npu_model">Dieses Modell kann den KI-Chip nicht nutzen: Wähle eines mit q8_0 im Namen.</string>
+    <string name="system_speech">Spracherkennung von Android</string>
+    <string name="system_speech_hint">Für Handys, deren KI-Chip Whisper nicht nutzen kann. Auf vielen neueren Handys (Pixel 10, Galaxy S26 und andere) transkribiert Gemini Nano auf dem KI-Chip; die übrigen haben nur einen einfachen Modus. Aufnahmen bleiben auf dem Handy; Googles Bibliothek sendet Nutzungsstatistiken an Google. Geht es nicht, etwa im Hintergrund, übernimmt das oben gewählte Whisper-Modell.</string>
+    <string name="system_speech_advanced">Aktiv: Gemini Nano auf dem KI-Chip</string>
+    <string name="system_speech_basic">Aktiv: einfacher Modus, meist ungenauer als Whisper Turbo</string>
 </resources>

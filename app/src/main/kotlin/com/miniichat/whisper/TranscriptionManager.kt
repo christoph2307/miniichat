@@ -95,6 +95,7 @@ object TranscriptionManager {
         WhisperLib.configure(app)
         com.miniichat.llm.LocalLlm.init(app)   // also sets up the NPU detection; after a reboot nothing else has done it
         NpuWhisper.init(app)
+        SystemSpeech.init(app)
         VadModel.init(app)
         app.registerComponentCallbacks(object : ComponentCallbacks2 {
             override fun onConfigurationChanged(newConfig: Configuration) {}
@@ -252,18 +253,17 @@ object TranscriptionManager {
             updateJob(job.id) { it.copy(attachment = a, importUri = null, attempts = 1) }
             importTarget = null
             val s = settings.settings.first()
-            if (!s.autoTranscribe || modelFile(s.whisperModel) == null) return
+            if (!s.autoTranscribe || !hasModel(s.whisperModel)) return
         }
         val a = att ?: return
         val s = settings.settings.first()
-        val model = modelFile(s.whisperModel)
-            ?: throw IllegalStateException("No speech model installed (Settings → Speech recognition)")
+        val model = modelFile(s.whisperModel)   // may be missing: Android's own speech recognition needs none
         val wav = File(Uri.parse(a.uri).path ?: throw IllegalArgumentException("Bad recording path"))
         if (!wav.exists()) throw IllegalStateException("Recording file not found: ${wav.name}")
 
         setState(self) { TranscriptionUi(a.uri, a.name, phase = "loading") }
         WhisperLib.isAvailable // load the native library first so the log shows the real engine
-        WhisperLib.log("[app] transcribe ${a.name} (${a.durationMs} ms) model=${model.name} threads=" +
+        WhisperLib.log("[app] transcribe ${a.name} (${a.durationMs} ms) model=${model?.name} threads=" +
             (if (s.whisperThreads > 0) "${s.whisperThreads}" else "auto(${Transcriber.defaultThreads()})") +
             " engine=${WhisperLib.variant} ${Transcriber.cpuLayout()}")
         val started = SystemClock.elapsedRealtime()
@@ -291,7 +291,7 @@ object TranscriptionManager {
         val engine = transcriber.engine
         val speed = if (elapsed > 0 && audioMs > 0) "%.1f× realtime".format(audioMs.toDouble() / elapsed) else ""
         val summary = "${formatDuration(audioMs)} audio in ${formatDuration(elapsed)}" +
-            (if (speed.isNotEmpty()) " · $speed" else "") + " · $engine · " + model.name.removePrefix("ggml-").removeSuffix(".bin")
+            (if (speed.isNotEmpty()) " · $speed" else "") + " · $engine" + (if (engine == "Android" || model == null) "" else " · " + model.name.removePrefix("ggml-").removeSuffix(".bin"))
         WhisperLib.lastRunSummary = summary
         WhisperLib.log("[app] done: $summary, ${text.length} chars")
         if (text.isBlank()) {
@@ -319,8 +319,7 @@ object TranscriptionManager {
      */
     suspend fun transcribeClip(wav: File, language: String): String {
         val s = settings.settings.first()
-        val model = modelFile(s.whisperModel)
-            ?: throw IllegalStateException("No speech model installed (Settings → Speech recognition)")
+        val model = modelFile(s.whisperModel)   // may be missing: Android's own speech recognition needs none
         return transcriber.transcribeWav(
             modelFile = model, wav = wav,
             opts = TranscribeOptions(language = language.ifBlank { "auto" }, threads = s.whisperThreads,
@@ -349,7 +348,8 @@ object TranscriptionManager {
     private fun modelFile(name: String): File? =
         name.takeIf { it.isNotBlank() }?.let { File(File(app.filesDir, "whisper"), it) }?.takeIf { it.exists() }
 
-    fun hasModel(modelName: String): Boolean = modelFile(modelName) != null
+    /** Can transcribe: with this model or Android's own speech recognition. */
+    fun hasModel(modelName: String): Boolean = modelFile(modelName) != null || SystemSpeech.ready
 
     // ── speed test ──
     data class BenchState(val running: Boolean, val results: List<Pair<Int, Double>>, val best: Int? = null, val error: String? = null)

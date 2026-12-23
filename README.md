@@ -105,6 +105,11 @@ baseline (any CPU) · ARMv8.2 dot-product/FP16 (most phones since 2019, much fas
 about 6× as fast as on the CPU (turbo: 19.6× instead of 3.3× real time, same text). It works in a process of its own
 (`whisper/NpuWhisper.kt`); after a crash or hang the recording continues on the CPU. Engines: `npu/build.sh`.
 
+**Other phones:** Settings → *Speech recognition* → *Android's own speech recognition* (`whisper/SystemSpeech.kt`, ML Kit GenAI)
+uses Gemini Nano on the AI chip where Google offers it (Pixel 10/11, phones with Dimensity 9400 or Snapdragon 8 Elite class chips,
+Exynos 2600). Optional, because Google's library sends usage statistics; it only works while the app is open, otherwise Whisper
+takes over. The *NPU test* at the end of that page measures every engine a phone has and makes a report to share.
+
 **GPU: currently disabled.** An OpenCL build (Qualcomm Adreno kernels) exists in `:whisper-gpu`.
 On a Galaxy S23 it first crashed while loading the model, because ggml-opencl's backend context
 didn't exist yet (fixed by initialising the backend first). After that fix the encoder hung the

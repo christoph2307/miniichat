@@ -46,9 +46,14 @@ object SystemModel {
     val state: StateFlow<State> = _state.asStateFlow()
 
     private val model: GenerativeModel by lazy {
-        MlKit.initialize(app)
+        startLibrary(app)
         Generation.getClient()
     }
+
+    private var started = false
+
+    /** Google's library, shared with the speech recognition (whisper/SystemSpeech). */
+    @Synchronized fun startLibrary(c: Context) { if (!started) { MlKit.initialize(c); started = true } }
 
     fun init(c: Context) {
         app = c.applicationContext
@@ -108,18 +113,18 @@ object SystemModel {
         }
     }
 
-    private val UNSUPPORTED = setOf(
+    internal val UNSUPPORTED = setOf(
         GenAiException.ErrorCode.NOT_AVAILABLE, GenAiException.ErrorCode.NOT_SUPPORTED,
         GenAiException.ErrorCode.FEATURE_NOT_FOUND, GenAiException.ErrorCode.AICORE_INCOMPATIBLE
     )
 
-    private fun explain(e: Exception): String = when ((e as? GenAiException)?.errorCode) {
-        GenAiException.ErrorCode.BUSY -> "$LABEL is busy. Try again in a moment."
-        GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> "Android's daily limit for $LABEL is reached. Use another model for now."
-        GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> "$LABEL only works while the app is open."
-        GenAiException.ErrorCode.NOT_ENOUGH_DISK_SPACE -> "Not enough free storage for $LABEL."
-        GenAiException.ErrorCode.NEEDS_SYSTEM_UPDATE -> "$LABEL needs a system update."
-        else -> "$LABEL: ${e.message ?: e.javaClass.simpleName}"
+    internal fun explain(e: Exception, name: String = LABEL): String = when ((e as? GenAiException)?.errorCode) {
+        GenAiException.ErrorCode.BUSY -> "$name is busy. Try again in a moment."
+        GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> "Android's daily limit for $name is reached. Use another model for now."
+        GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> "$name only works while the app is open."
+        GenAiException.ErrorCode.NOT_ENOUGH_DISK_SPACE -> "Not enough free storage for $name."
+        GenAiException.ErrorCode.NEEDS_SYSTEM_UPDATE -> "$name needs a system update."
+        else -> "$name: ${e.message ?: e.javaClass.simpleName}"
     }
 
     /** One prompt for the conversation; the oldest turns are left out until it fits. Null if even the last message doesn't. */

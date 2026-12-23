@@ -80,7 +80,7 @@ fun NpuTestScreen(settings: AppSettings, manager: WhisperModelManager, onBack: (
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 TextButton(onClick = { NpuTest.cancel() }) { Text(stringResource(R.string.npu_cancel)) }
             } else {
-                Button(enabled = whisper != null || llm != null, onClick = { NpuTest.run(ctx, whisper, llm) }) {
+                Button(enabled = whisper != null || llm != null || com.miniichat.whisper.SystemSpeech.ready, onClick = { NpuTest.run(ctx, whisper, llm) }) {
                     Text(stringResource(R.string.npu_start))
                 }
             }

@@ -245,6 +245,8 @@ fun SpeechSettingsScreen(
                 }
             }
 
+            if (android.os.Build.VERSION.SDK_INT >= 31) SystemSpeechCard(settings.whisperLanguage)
+
             // ---------- Background / standby ----------
             BatteryExemptionCard()
 
@@ -585,6 +587,43 @@ private fun BatteryExemptionCard() {
                     runCatching { ask.launch(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
                 }
             }) { Text(stringResource(R.string.speech_background_allow)) }
+        }
+    }
+}
+
+/** Android's own speech recognition: on the AI chip of phones whose NPU whisper.cpp doesn't support. */
+@Composable
+private fun SystemSpeechCard(language: String) {
+    val speech = com.miniichat.whisper.SystemSpeech
+    val state by speech.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    SectionHeader(stringResource(R.string.system_speech))
+    SectionCard {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(stringResource(R.string.system_speech_hint), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            when (val s = state) {
+                com.miniichat.whisper.SystemSpeech.State.Checking -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                is com.miniichat.whisper.SystemSpeech.State.Downloading -> {
+                    LinearProgressIndicator(progress = { if (s.total > 0) s.bytes.toFloat() / s.total else 0f },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    Text("${s.bytes / 1_000_000} / ${if (s.total > 0) s.total / 1_000_000 else "?"} MB", style = MaterialTheme.typography.labelSmall)
+                }
+                is com.miniichat.whisper.SystemSpeech.State.Ready -> {
+                    Text(stringResource(if (s.advanced) R.string.system_speech_advanced else R.string.system_speech_basic),
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+                    TextButton(onClick = { speech.turnOff() }) { Text(stringResource(R.string.system_model_off)) }
+                }
+                else -> {
+                    if (s is com.miniichat.whisper.SystemSpeech.State.Failed) {
+                        Text(s.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (s is com.miniichat.whisper.SystemSpeech.State.Unavailable) {
+                        Text(stringResource(R.string.system_model_unavailable), style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { scope.launch { speech.setUp(language) } }) { Text(stringResource(R.string.system_model_set_up)) }
+                }
+            }
         }
     }
 }

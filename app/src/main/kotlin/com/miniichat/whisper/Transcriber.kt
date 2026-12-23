@@ -4,6 +4,7 @@ import com.miniichat.audio.WavIO
 import com.miniichat.util.abortOnCancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -63,7 +64,7 @@ class Transcriber {
         loadedPath = null
     }
 
-    private fun freeAll() { freeLocked(); NpuWhisper.close() }
+    private fun freeAll() { freeLocked(); NpuWhisper.close(); SystemSpeech.close() }
 
     /** Give the model's memory back unless it is in use right now. */
     fun unloadIfIdle() {
@@ -90,13 +91,15 @@ class Transcriber {
 
     /**
      * Cancelling the caller stops the native run as well.
+     * Uses Android's speech recognition if it is set up, then the NPU, then the CPU.
      * @param onProgress overall progress 0..1
      * @param onPartial accumulated text so far
      * @param resume continue after the part that was finished earlier
      * @param onCheckpoint called after every chunk with what is needed to [resume] from there
      */
     suspend fun transcribeWav(
-        modelFile: File,
+        /** null: only [SystemSpeech] */
+        modelFile: File?,
         wav: File,
         opts: TranscribeOptions,
         onProgress: (Float) -> Unit,
@@ -107,9 +110,11 @@ class Transcriber {
         withContext(Dispatchers.Default) {
             if (WhisperLib.isAvailable) WhisperLib.resetAbort()
             ensureActive()
-            var npu = NpuWhisper.usableFor(modelFile)
-            if (npu) freeLocked() else ensureLoaded(modelFile)
-            engine = if (npu) "NPU" else if (WhisperLib.hasGpuDevice()) "GPU" else "CPU"
+            var system = SystemSpeech.ready && !opts.translate
+            check(system || modelFile != null) { "No speech model installed (Settings → Speech recognition)" }
+            var npu = modelFile != null && NpuWhisper.usableFor(modelFile)
+            if (system) freeLocked() else if (npu) freeLocked() else ensureLoaded(modelFile!!)
+            engine = if (system) "Android" else if (npu) "NPU" else if (WhisperLib.hasGpuDevice()) "GPU" else "CPU"
             val info = WavIO.readInfo(wav) ?: throw IllegalArgumentException("Unsupported audio file")
             if (info.sampleRate != WavIO.SAMPLE_RATE || info.bits != 16) {
                 throw IllegalArgumentException("Expected 16 kHz PCM16 WAV, got ${info.sampleRate} Hz / ${info.bits} bit")
@@ -160,7 +165,24 @@ class Transcriber {
                 val threads = minOf(wantedThreads, allowedCpus() ?: wantedThreads)
                 ensureActive()
                 var result: Pair<String, String>? = null
-                if (npu) {
+                while (system && result == null) {
+                    val listener = Listener()
+                    try {
+                        result = SystemSpeech.transcribe(wav, info, start, chunkLen, language, listener) to ""
+                    } catch (e: SystemSpeechFailed) {
+                        if (modelFile == null) {
+                            if (!e.notNow) throw IllegalStateException(e.message)
+                            WhisperLib.log("[app] ${e.message} Waiting.")
+                            onPartial(prefix)
+                            delay(RETRY_MS)
+                        } else {
+                            WhisperLib.log("[app] ${SystemSpeech.LABEL}: ${e.message}; continuing with Whisper at ${start / WavIO.SAMPLE_RATE} s")
+                            system = false
+                            engine = (if (start > (from?.sample ?: 0L)) "Android+" else "") + if (npu) "NPU" else "CPU"
+                        }
+                    } finally { listener.active = false }
+                }
+                if (result == null && npu && modelFile != null) {
                     val listener = Listener()
                     try {
                         result = NpuWhisper.transcribe(modelFile, wav, start, chunkLen, language, threads, opts, prompt, listener)
@@ -168,11 +190,11 @@ class Transcriber {
                         WhisperLib.log("[app] NPU: ${e.message}; continuing on the CPU at ${start / WavIO.SAMPLE_RATE} s\n" +
                             "--- end of the NPU log ---\n" + NpuWhisper.log().takeLast(4_000) + "\n---")
                         npu = false
-                        engine = if (start > (from?.sample ?: 0L)) "NPU+CPU" else "CPU"
+                        engine = if (engine != "NPU" || start > (from?.sample ?: 0L)) "$engine+CPU" else "CPU"
                     } finally { listener.active = false }
                 }
                 if (result == null) {
-                    ensureLoaded(modelFile)
+                    ensureLoaded(modelFile!!)
                     ensureActive()
                     val t = abortOnCancel(WhisperLib::requestAbort) {
                         WhisperLib.guardGpu(WhisperLib.gpuBuildLoaded) {
@@ -220,6 +242,8 @@ class Transcriber {
     companion object {
         /** 5-minute chunks keep native memory small while giving whisper plenty of context. */
         const val CHUNK_SAMPLES = WavIO.SAMPLE_RATE * 60 * 5
+        /** Android's speech recognition only works while the app is open: look again after this time. */
+        private const val RETRY_MS = 5_000L
         const val SEARCH_SAMPLES = WavIO.SAMPLE_RATE * 3
 
         /**
