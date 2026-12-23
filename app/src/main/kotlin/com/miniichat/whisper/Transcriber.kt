@@ -34,10 +34,13 @@ class Transcriber {
     private val mutex = Mutex()
     private var ctxPtr = 0L
     private var loadedPath: String? = null
+    /** What the last transcription ran on. */
+    @Volatile var engine = "CPU"
+        private set
 
     private suspend fun ensureLoaded(modelFile: File) {
         if (ctxPtr != 0L && loadedPath == modelFile.absolutePath) return
-        freeLocked()
+        freeAll()
         if (!WhisperLib.isAvailable) {
             throw IllegalStateException("Native whisper library failed to load: ${WhisperLib.loadError?.message}")
         }
@@ -60,9 +63,11 @@ class Transcriber {
         loadedPath = null
     }
 
+    private fun freeAll() { freeLocked(); NpuWhisper.close() }
+
     /** Give the model's memory back unless it is in use right now. */
     fun unloadIfIdle() {
-        if (mutex.tryLock()) try { freeLocked() } finally { mutex.unlock() }
+        if (mutex.tryLock()) try { freeAll() } finally { mutex.unlock() }
     }
 
     /**
@@ -102,7 +107,9 @@ class Transcriber {
         withContext(Dispatchers.Default) {
             if (WhisperLib.isAvailable) WhisperLib.resetAbort()
             ensureActive()
-            ensureLoaded(modelFile)
+            var npu = NpuWhisper.usableFor(modelFile)
+            if (npu) freeLocked() else ensureLoaded(modelFile)
+            engine = if (npu) "NPU" else if (WhisperLib.hasGpuDevice()) "GPU" else "CPU"
             val info = WavIO.readInfo(wav) ?: throw IllegalArgumentException("Unsupported audio file")
             if (info.sampleRate != WavIO.SAMPLE_RATE || info.bits != 16) {
                 throw IllegalArgumentException("Expected 16 kHz PCM16 WAV, got ${info.sampleRate} Hz / ${info.bits} bit")
@@ -129,13 +136,17 @@ class Transcriber {
                 val chunkStart = start
                 val chunkLen = chunk.size
                 val prefix = sb.toString()
-                val listener = object : WhisperListener {
+                // [active]: events from the NPU's process may arrive after its result
+                class Listener : WhisperListener {
+                    @Volatile var active = true
                     val local = StringBuilder()
                     override fun onProgress(percent: Int) {
+                        if (!active) return
                         val done = chunkStart + chunkLen * (percent / 100f)
                         onProgress((done / totalSamples).coerceIn(0f, 1f))
                     }
                     override fun onSegment(text: String) {
+                        if (!active) return
                         local.append(text)
                         onPartial((prefix + local).trim())
                     }
@@ -148,14 +159,32 @@ class Transcriber {
                 // in the background Android may allow only some of the cores: more threads than that don't help
                 val threads = minOf(wantedThreads, allowedCpus() ?: wantedThreads)
                 ensureActive()
-                val text = abortOnCancel(WhisperLib::requestAbort) {
-                    WhisperLib.guardGpu(WhisperLib.gpuBuildLoaded) {
-                        WhisperLib.transcribe(ctxPtr, chunk, language, threads, opts.translate, prompt, listener,
-                            opts.fastShortAudio, opts.beamSize, opts.vadModel)
-                    }
+                var result: Pair<String, String>? = null
+                if (npu) {
+                    val listener = Listener()
+                    try {
+                        result = NpuWhisper.transcribe(modelFile, wav, start, chunkLen, language, threads, opts, prompt, listener)
+                    } catch (e: NpuFailed) {
+                        WhisperLib.log("[app] NPU: ${e.message}; continuing on the CPU at ${start / WavIO.SAMPLE_RATE} s\n" +
+                            "--- end of the NPU log ---\n" + NpuWhisper.log().takeLast(4_000) + "\n---")
+                        npu = false
+                        engine = if (start > (from?.sample ?: 0L)) "NPU+CPU" else "CPU"
+                    } finally { listener.active = false }
                 }
+                if (result == null) {
+                    ensureLoaded(modelFile)
+                    ensureActive()
+                    val t = abortOnCancel(WhisperLib::requestAbort) {
+                        WhisperLib.guardGpu(WhisperLib.gpuBuildLoaded) {
+                            WhisperLib.transcribe(ctxPtr, chunk, language, threads, opts.translate, prompt, Listener(),
+                                opts.fastShortAudio, opts.beamSize, opts.vadModel)
+                        }
+                    }
+                    result = t to WhisperLib.detectedLanguage(ctxPtr)
+                }
+                val (text, detected) = result
                 if (language == "auto" && text.isNotBlank() && totalSamples > start + chunkLen) {
-                    WhisperLib.detectedLanguage(ctxPtr).takeIf { it.isNotBlank() }?.let {
+                    detected.takeIf { it.isNotBlank() }?.let {
                         WhisperLib.log("[app] language detected: $it (kept for the rest of the recording)")
                         language = it
                     }

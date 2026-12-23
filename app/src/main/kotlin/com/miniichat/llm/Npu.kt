@@ -28,8 +28,8 @@ object Npu {
 
     /** Hexagon generation reported by the chip (73 = Snapdragon 8 Gen 2), null without one. Loads the engine: not on the main thread. */
     val generation: Int? by lazy {
-        if (!mayExist || !LlamaLib.isAvailable || !LlamaLib.npuBuildLoaded) null
-        else guarded(PROBE, PROBE !in switchedOff) { LlamaLib.nativeNpuGeneration() }.takeIf { it > 0 }
+        if (!mayExist || PROBE in switchedOff || !LlamaLib.isAvailable || !LlamaLib.npuBuildLoaded) null
+        else guarded(PROBE, true) { LlamaLib.nativeNpuGeneration() }.takeIf { it > 0 }
     }
 
     /** The engine would run code for generation 73 on older chips, too, and crash there. */

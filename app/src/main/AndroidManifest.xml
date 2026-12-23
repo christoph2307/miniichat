@@ -103,12 +103,6 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- ONNX Runtime (NPU test) would send usage data to Microsoft -->
-        <provider
-            android:name="ai.onnxruntime.TelemetryInitializer"
-            android:authorities="${applicationId}.onnxruntime.telemetry"
-            tools:node="remove" />
-
         <!-- Google's ML Kit: started by llm/SystemModel when the user sets the built-in model up, not with the app -->
         <provider
             android:name="com.google.mlkit.common.internal.MlKitInitProvider"
@@ -120,6 +114,11 @@
             android:name=".npu.NpuTestService"
             android:exported="false"
             android:process=":npu" />
+
+        <service
+            android:name=".whisper.NpuWhisperService"
+            android:exported="false"
+            android:process=":speech" />
 
         <service
             android:name=".audio.RecordingService"

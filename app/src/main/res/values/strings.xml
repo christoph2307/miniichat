@@ -220,7 +220,7 @@
     <string name="speech_share_log">Share engine log</string>
     <string name="speech_gpu_fa">Flash attention on GPU</string>
     <string name="speech_gpu_fa_hint">Faster, but a common cause of GPU driver crashes. Off by default.</string>
-    <string name="speech_gpu_disabled">GPU acceleration is switched off: on the Galaxy S23 (Adreno 740) the OpenCL engine froze the phone during transcription. Speech recognition runs on the CPU (fast ARMv8.2 build).</string>
+    <string name="speech_gpu_disabled">GPU acceleration is switched off: on the Galaxy S23 (Adreno 740) the OpenCL engine froze the phone during transcription.</string>
     <string name="tx_channel">Transcription</string>
     <string name="tx_notification_title">Transcribing recordings…</string>
     <string name="speech_auto_threads">auto = %1$d threads</string>
@@ -749,11 +749,6 @@
     <string name="speech_faster_download">Download (%1$d MB)</string>
     <string name="npu_test">NPU test</string>
     <string name="npu_intro">Compares ways to run speech recognition and the on-device chat on the phone\'s AI chip (NPU) with the current engine, using a short German test recording. Keep this page open; it takes a few minutes. A test may crash or hang without harming your chats.</string>
-    <string name="npu_qnn">Qualcomm\'s model for the Snapdragon 8 Gen 2</string>
-    <string name="npu_qnn_hint">2 GB download, needs 4.5 GB of free storage while unpacking. Optional: without it this one test is left out.</string>
-    <string name="npu_download">Download</string>
-    <string name="npu_installed">Installed</string>
-    <string name="npu_qnn_unfit">Your chip is %1$s; the model is only made for the SM8550, so this test is not possible.</string>
     <string name="npu_start">Start test</string>
     <string name="npu_cancel">Cancel</string>
     <string name="npu_share">Share report</string>
@@ -770,4 +765,8 @@
     <string name="system_model_set_up">Check and set up</string>
     <string name="system_model_off">Remove</string>
     <string name="system_model_unavailable">This phone does not have it.</string>
+    <string name="speech_npu">Run on the AI chip (NPU)</string>
+    <string name="speech_npu_hint">About six times as fast as the processor. If it fails, the recording continues on the processor.</string>
+    <string name="speech_npu_failed">The NPU failed repeatedly, so the processor is used. Switch off and on to try again.</string>
+    <string name="speech_npu_model">This model can\'t use the NPU: choose one with q8_0 in its name.</string>
 </resources>

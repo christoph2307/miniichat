@@ -48,7 +48,6 @@ class NpuTestService : Service() {
                 if (kind == NpuTest.Kind.WHISPER_HEXAGON_HVX) Os.setenv("GGML_HEXAGON_NHMX", "0", true)
                 whisper(model, log, say)
             }
-            NpuTest.Kind.WHISPER_QNN -> qnn(File(intent.getStringExtra(EXTRA_QNN)!!), model, say)
             NpuTest.Kind.LLM_CPU, NpuTest.Kind.LLM_HEXAGON -> {
                 LlamaLib.useNpu = kind == NpuTest.Kind.LLM_HEXAGON
                 Os.setenv("LLAMA_JNI_LOG", log, true)
@@ -67,7 +66,7 @@ class NpuTestService : Service() {
         val f = File(cacheDir, "npu-test.wav")
         assets.open("npu-test.wav").use { i -> f.outputStream().use { i.copyTo(it) } }
         val info = WavIO.readInfo(f) ?: error("test recording unreadable")
-        return WavIO.readFloats(f, info, 0, WhisperFeatures.SAMPLES)
+        return WavIO.readFloats(f, info, 0, WavIO.SAMPLE_RATE * 30)
     }
 
     private fun report(text: String, ms: Long, say: (String) -> Unit) {
@@ -105,24 +104,6 @@ class NpuTestService : Service() {
         say("With beam search: %.1f s".format(beamMs / 1000.0))
     }
 
-    private fun qnn(dir: File, ggml: File, say: (String) -> Unit) {
-        val features = WhisperFeatures.read(ggml)
-        // the model is large: free memory at each step tells whether Android ended the test for lack of it
-        fun memory() = File("/proc/meminfo").readLines().first { it.startsWith("MemAvailable") }.filter(Char::isDigit).toLong() / 1024
-        val watcher = Thread {
-            var least = Long.MAX_VALUE
-            try { while (true) { memory().let { if (it < least - 100) { least = it; say("  free memory: $it MB") } }; Thread.sleep(100) } } catch (_: InterruptedException) {}
-        }.apply { isDaemon = true; start() }
-        val (engine, loadMs) = timed { QnnWhisper(dir, features) { say(it) } }
-        watcher.interrupt(); watcher.join()
-        say("Loaded in $loadMs ms")
-        val audio = clip()
-        engine.transcribe(audio) // the first run includes set-up work
-        val (r, ms) = timed { engine.transcribe(audio) }
-        say("Spectrogram: ${r.melMs} ms, encoder: ${r.encoderMs} ms, decoder: ${r.decoderMs} ms for ${r.tokens} tokens")
-        report(r.text, ms, say)
-    }
-
     private fun llm(model: File, say: (String) -> Unit) {
         LlamaLib.loadError?.let { throw it }
         check(LlamaLib.npuBuildLoaded == LlamaLib.useNpu) { "NPU engine not available" }
@@ -155,6 +136,5 @@ class NpuTestService : Service() {
         const val EXTRA_RUN = "run"
         const val EXTRA_KIND = "kind"
         const val EXTRA_MODEL = "model"
-        const val EXTRA_QNN = "qnn"
     }
 }

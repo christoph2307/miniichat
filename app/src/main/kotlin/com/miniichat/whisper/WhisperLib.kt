@@ -93,7 +93,8 @@ object WhisperLib {
     fun clearCrashLog() { crashLogFile?.delete(); crashLogFile = null; gpuCrashRecovered = false }
 
     /** Current engine log (this process). */
-    fun currentLog(): String = runCatching { logFile?.readText()?.takeLast(100_000) }.getOrNull().orEmpty()
+    fun currentLog(): String = runCatching { logFile?.readText()?.takeLast(60_000) }.getOrNull().orEmpty() +
+        NpuWhisper.log().let { if (it.isBlank()) "" else "\n=== NPU ===\n$it" }
 
     /** Flash attention on the GPU (off by default — a frequent cause of OpenCL crashes). */
     var gpuFlashAttention: Boolean
@@ -117,7 +118,7 @@ object WhisperLib {
 
     private fun tryLoad(name: String): Boolean = runCatching { System.loadLibrary(name) }.isSuccess
 
-    /** NPU test (npu/NpuTestService, own process): set before the library is first used. */
+    /** Only in the processes of [NpuWhisperService] and the NPU test: set before the library is first used. */
     @Volatile var useNpu = false
 
     private fun load(): Throwable? {

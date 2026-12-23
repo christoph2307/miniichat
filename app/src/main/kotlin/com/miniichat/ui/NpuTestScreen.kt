@@ -48,7 +48,6 @@ fun NpuTestScreen(settings: AppSettings, manager: WhisperModelManager, onBack: (
     val view = LocalView.current
     val state by NpuTest.state.collectAsState()
     val busy = state.running != null
-    val qnn = remember(state.running) { NpuTest.qnnInstalled(ctx) }
     val whisper = settings.whisperModel.takeIf { it.isNotBlank() }?.let(manager::fileFor)?.takeIf { it.exists() }
     val llms = remember { LocalLlm.dir.listFiles { f -> f.name.endsWith(".gguf") }.orEmpty().sortedBy { it.length() } }
     var llm by remember { mutableStateOf<File?>(null) }
@@ -67,20 +66,6 @@ fun NpuTestScreen(settings: AppSettings, manager: WhisperModelManager, onBack: (
         ) {
             Text(stringResource(R.string.npu_intro), style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SectionCard {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(R.string.npu_qnn), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        if (NpuTest.qnnFits) stringResource(R.string.npu_qnn_hint) else stringResource(R.string.npu_qnn_unfit, NpuTest.chip),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (qnn) {
-                        Text(stringResource(R.string.npu_installed), color = MaterialTheme.colorScheme.primary)
-                    } else if (NpuTest.qnnFits) {
-                        Button(enabled = !busy, onClick = { NpuTest.downloadQnn(ctx) }) { Text(stringResource(R.string.npu_download)) }
-                    }
-                }
-            }
             if (whisper == null) Text(stringResource(R.string.npu_no_whisper), color = MaterialTheme.colorScheme.error)
             if (llms.isEmpty()) {
                 Text(stringResource(R.string.npu_no_llm), style = MaterialTheme.typography.bodySmall)
@@ -92,8 +77,7 @@ fun NpuTestScreen(settings: AppSettings, manager: WhisperModelManager, onBack: (
             }
             if (busy) {
                 Text(state.running.orEmpty())
-                state.progress?.let { p -> LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth()) }
-                    ?: LinearProgressIndicator(Modifier.fillMaxWidth())
+                LinearProgressIndicator(Modifier.fillMaxWidth())
                 TextButton(onClick = { NpuTest.cancel() }) { Text(stringResource(R.string.npu_cancel)) }
             } else {
                 Button(enabled = whisper != null || llm != null, onClick = { NpuTest.run(ctx, whisper, llm) }) {

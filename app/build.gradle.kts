@@ -14,8 +14,8 @@ android {
         applicationId = "com.miniichat.lab"
         minSdk = 26
         targetSdk = 34
-        versionCode = 55
-        versionName = "1.31.0-npu3"
+        versionCode = 56
+        versionName = "1.31.0"
         vectorDrawables { useSupportLibrary = true }
         // commit of this build (CI) — written to the engine log to match crash backtraces with symbols
         resValue("string", "build_sha", (System.getenv("GITHUB_SHA") ?: "local").take(7))
@@ -92,6 +92,7 @@ android {
 
     buildFeatures {
         compose = true
+        aidl = true
     }
 
     sourceSets["main"].java.srcDirs("src/main/kotlin")
@@ -121,9 +122,6 @@ android {
             excludes += setOf("**/libOpenCL.so")
             // the NPU loads its libraries from the file system, not from inside the APK
             useLegacyPackaging = true
-            // QNN runtime: only what precompiled models for the Snapdragon 8 Gen 2 (Hexagon v73) need
-            excludes += setOf("**/libQnnHtpPrepare.so", "**/libQnnGpu.so", "**/libQnnDsp*.so") +
-                listOf("68", "69", "75", "79", "81", "85").map { "**/libQnnHtpV${it}*.so" }
         }
         resources {
             excludes += setOf(
@@ -175,9 +173,6 @@ dependencies {
     implementation(project(":whisper-opt"))
     // on-device language models (llama.cpp, arm64 only)
     implementation(project(":llm-local"))
-    // NPU test: Qualcomm's precompiled Whisper. The model was built with QAIRT 2.51, so the runtime must not be older
-    implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:1.29.0")
-    implementation("com.qualcomm.qti:qnn-runtime:2.53.0")
     // the phone's own language model (Gemini Nano), on the AI chips of all makers
     implementation("com.google.mlkit:genai-prompt:1.0.0")
     // GPU (OpenCL) engine disabled — hangs the Adreno 740 during transcription (see WhisperLib.GPU_FEATURE_ENABLED)

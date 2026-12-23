@@ -124,7 +124,7 @@
     <string name="speech_share_log">Engine-Protokoll teilen</string>
     <string name="speech_gpu_fa">Flash Attention auf der GPU</string>
     <string name="speech_gpu_fa_hint">Schneller, aber häufige Ursache für GPU-Treiberabstürze. Standardmäßig aus.</string>
-    <string name="speech_gpu_disabled">GPU-Beschleunigung ist deaktiviert: Auf dem Galaxy S23 (Adreno 740) hat die OpenCL-Engine das Telefon während der Transkription eingefroren. Die Spracherkennung läuft auf der CPU (schneller ARMv8.2-Build).</string>
+    <string name="speech_gpu_disabled">GPU-Beschleunigung ist deaktiviert: Auf dem Galaxy S23 (Adreno 740) hat die OpenCL-Engine das Telefon während der Transkription eingefroren.</string>
     <string name="tx_channel">Transkription</string>
     <string name="tx_notification_title">Aufnahmen werden transkribiert…</string>
     <string name="speech_auto_threads">auto = %1$d Threads</string>
@@ -655,11 +655,6 @@
     <string name="speech_faster_download">Herunterladen (%1$d MB)</string>
     <string name="npu_test">NPU-Test</string>
     <string name="npu_intro">Vergleicht Wege, die Spracherkennung und den lokalen Chat auf dem KI-Chip (NPU) des Handys laufen zu lassen, mit der jetzigen Technik – anhand einer kurzen deutschen Testaufnahme. Lass diese Seite offen, es dauert einige Minuten. Ein Test kann abstürzen oder hängen, deine Chats sind davon nicht betroffen.</string>
-    <string name="npu_qnn">Qualcomms Modell für den Snapdragon 8 Gen 2</string>
-    <string name="npu_qnn_hint">2 GB Download, beim Entpacken 4,5 GB freier Speicher nötig. Optional: ohne das Modell entfällt nur dieser eine Test.</string>
-    <string name="npu_download">Herunterladen</string>
-    <string name="npu_installed">Installiert</string>
-    <string name="npu_qnn_unfit">Dein Chip ist %1$s; das Modell gibt es nur für den SM8550, dieser Test ist also nicht möglich.</string>
     <string name="npu_start">Test starten</string>
     <string name="npu_cancel">Abbrechen</string>
     <string name="npu_share">Bericht teilen</string>
@@ -676,4 +671,8 @@
     <string name="system_model_set_up">Prüfen und einrichten</string>
     <string name="system_model_off">Entfernen</string>
     <string name="system_model_unavailable">Dieses Handy hat es nicht.</string>
+    <string name="speech_npu">Auf dem KI-Chip (NPU) ausführen</string>
+    <string name="speech_npu_hint">Etwa sechsmal so schnell wie der Prozessor. Klappt es nicht, macht der Prozessor mit der Aufnahme weiter.</string>
+    <string name="speech_npu_failed">Der KI-Chip hat wiederholt versagt, deshalb läuft der Prozessor. Zum erneuten Versuch aus- und wieder einschalten.</string>
+    <string name="speech_npu_model">Dieses Modell kann den KI-Chip nicht nutzen: Wähle eines mit q8_0 im Namen.</string>
 </resources>

@@ -220,7 +220,7 @@
     <string name="speech_share_log">分享引擎日志</string>
     <string name="speech_gpu_fa">GPU 上的 Flash Attention</string>
     <string name="speech_gpu_fa_hint">更快，但常导致 GPU 驱动崩溃。默认关闭。</string>
-    <string name="speech_gpu_disabled">GPU 加速已关闭：在 Galaxy S23（Adreno 740）上，OpenCL 引擎在转写时导致手机卡死。语音识别在 CPU 上运行（快速 ARMv8.2 构建）。</string>
+    <string name="speech_gpu_disabled">GPU 加速已关闭：在 Galaxy S23（Adreno 740）上，OpenCL 引擎在转写时导致手机卡死。</string>
     <string name="tx_channel">转写</string>
     <string name="tx_notification_title">正在转写录音…</string>
     <string name="speech_auto_threads">自动 = %1$d 线程</string>
@@ -279,11 +279,6 @@
     <string name="speech_faster_download">下载（%1$d MB）</string>
     <string name="npu_test">NPU 测试</string>
     <string name="npu_intro">使用一段简短的德语录音，比较在手机 AI 芯片（NPU）上运行语音识别和本地聊天的几种方式与当前引擎。请保持此页面打开，需要几分钟。测试可能崩溃或卡住，但不会影响你的聊天。</string>
-    <string name="npu_qnn">适用于骁龙 8 Gen 2 的高通模型</string>
-    <string name="npu_qnn_hint">下载 2 GB，解压时需要 4.5 GB 可用空间。可选：没有它时仅跳过这一项测试。</string>
-    <string name="npu_download">下载</string>
-    <string name="npu_installed">已安装</string>
-    <string name="npu_qnn_unfit">你的芯片是 %1$s；该模型仅适用于 SM8550，无法进行此测试。</string>
     <string name="npu_start">开始测试</string>
     <string name="npu_cancel">取消</string>
     <string name="npu_share">分享报告</string>
@@ -300,4 +295,8 @@
     <string name="system_model_set_up">检查并设置</string>
     <string name="system_model_off">移除</string>
     <string name="system_model_unavailable">此手机没有该模型。</string>
+    <string name="speech_npu">在 AI 芯片（NPU）上运行</string>
+    <string name="speech_npu_hint">速度约为处理器的六倍。如果失败，录音会改由处理器继续转写。</string>
+    <string name="speech_npu_failed">NPU 多次失败，因此改用处理器。关闭再打开可重试。</string>
+    <string name="speech_npu_model">此模型无法使用 NPU：请选择名称中带 q8_0 的模型。</string>
 </resources>
