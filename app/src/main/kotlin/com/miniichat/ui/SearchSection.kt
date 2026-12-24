@@ -31,7 +31,8 @@ import com.miniichat.whisper.WhisperModelManager
 
 /** Settings: answers from the user's own notes, mails, documents and chats. */
 @Composable
-fun SearchSection(enabled: Boolean, onEnabled: (Boolean) -> Unit, state: IndexState, models: WhisperModelManager, onRebuild: () -> Unit) {
+fun SearchSection(enabled: Boolean, onEnabled: (Boolean) -> Unit, state: IndexState, models: WhisperModelManager,
+    onReadAll: () -> Unit, onRebuild: () -> Unit) {
     val installed by models.installed.collectAsState()
     val downloads by models.downloads.collectAsState()
     val hint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -64,12 +65,18 @@ fun SearchSection(enabled: Boolean, onEnabled: (Boolean) -> Unit, state: IndexSt
             if (dl != null && dl.error == null) LinearProgressIndicator(progress = { dl.fraction }, modifier = Modifier.fillMaxWidth())
             dl?.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Column {
+                val reading = state.toRead > 0
                 Text(
-                    stringResource(R.string.search_status, state.sources, state.passages) +
+                    if (reading) stringResource(R.string.search_reading, state.read, state.toRead)
+                    else stringResource(R.string.search_status, state.sources, state.passages) +
                         if (there && state.vectors < state.passages) "\n" + stringResource(R.string.search_progress, state.vectors * 100 / state.passages.coerceAtLeast(1)) else "",
-                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = hint)
-                TextButton(onClick = onRebuild) { Text(stringResource(R.string.search_rebuild)) }
+                    style = MaterialTheme.typography.bodySmall, color = hint)
+                if (reading) LinearProgressIndicator(progress = { state.read.toFloat() / state.toRead }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                Row {
+                    TextButton(onClick = onReadAll, enabled = !reading) { Text(stringResource(R.string.search_read_all)) }
+                    TextButton(onClick = onRebuild, enabled = !reading) { Text(stringResource(R.string.search_rebuild)) }
+                }
             }
         }
     }

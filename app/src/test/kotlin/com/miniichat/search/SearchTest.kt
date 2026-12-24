@@ -1,5 +1,8 @@
 package com.miniichat.search
 
+import com.miniichat.data.Attachment
+import com.miniichat.data.Conversation
+import com.miniichat.data.Message
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,6 +52,30 @@ class SearchTest {
     @Test fun onlyRelevantPassages() {
         assertEquals(listOf(1L, 2L), Relevance.near(listOf(1L to 0.52f, 2L to 0.45f, 3L to 0.33f)).map { it.first })
         assertEquals(emptyList<Long>(), Relevance.near(listOf(1L to 0.25f)).map { it.first })
+    }
+
+    @Test fun readsWhatIsNewChangedOrEmpty() {
+        fun s(id: String, version: String = "1", title: String = id) = Source(id, title, null, version)
+        val known = listOf(s("note:same"), s("note:old"), s("note:renamed"), s("file:empty"), s("note:gone"), s("chat:gone")).associateBy { it.id }
+        val wanted = listOf(s("note:same"), s("note:old", "2"), s("note:renamed", title = "x"), s("file:empty"), s("chat:new"))
+        val auto = IndexPlan.of(known, wanted, emptySet()) { false }
+        assertEquals(listOf("note:old", "chat:new"), auto.read.map { it.id })
+        assertEquals(listOf("note:renamed"), auto.rename.map { it.id })
+        assertEquals(setOf("note:gone", "chat:gone"), auto.delete)
+        val all = IndexPlan.of(known, wanted, setOf("file:empty")) { it.startsWith("chat:") }
+        assertEquals(listOf("note:old", "file:empty", "chat:new"), all.read.map { it.id })
+        assertEquals(setOf("note:gone"), all.delete)
+    }
+
+    @Test fun chatsWithTranscripts() {
+        fun chat(transcript: String?) = Conversation("c", "t", listOf(
+            Message("1", "user", "Hallo", listOf(Attachment("audio", "u", "audio/wav", "a.wav", transcript = transcript))), Message("2", "assistant", "Gut")))
+        assertEquals("User: Hallo\n\nRecording: Probe drei\n\nGut", ChatText.of(chat("Probe drei")))
+        // already in the message: not twice
+        assertEquals("User: Hallo\n\nGut", ChatText.of(chat("Hallo")))
+        assertTrue(ChatText.version(chat(null)) != ChatText.version(chat("Probe drei")))
+        // chats without recordings keep the version they were indexed with
+        assertEquals("${(7 * 31 + "Hallo".hashCode()) * 31 + "Gut".hashCode()}", ChatText.version(chat(null)))
     }
 
     @Test fun promptNumbersSources() {

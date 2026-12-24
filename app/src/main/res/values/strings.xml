@@ -802,6 +802,11 @@
     <string name="search_status">%1$d sources, %2$d passages</string>
     <string name="search_progress">Understanding the meaning: %1$d%%</string>
     <string name="search_rebuild">Rebuild</string>
+    <string name="search_read_all">Read in all data</string>
+    <string name="search_reading">Reading: %1$d of %2$d</string>
+    <string name="search_read_all_done">All data read in: %1$d sources, %2$d passages</string>
+    <string name="search_read_all_empty">Documents without readable text: %1$d</string>
+    <string name="search_read_all_failed">The data could not be read in. Details are in the error log.</string>
     <string name="search_sources">Sources (%1$d)</string>
     <string name="search_source_gone">This source no longer exists.</string>
     <string name="phase_searching">Searching your data…</string>

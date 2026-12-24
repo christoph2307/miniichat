@@ -556,7 +556,7 @@ fun AppRoot(vm: ChatViewModel) {
                     searchSection = {
                         val search by vm.searchState.collectAsState()
                         SearchSection(settings.searchInChat, { on -> vm.updateSettings { it.copy(searchInChat = on) } }, search,
-                            vm.embeddingModels, onRebuild = { vm.rebuildSearchIndex() })
+                            vm.embeddingModels, onReadAll = { vm.readAllIntoSearchIndex() }, onRebuild = { vm.rebuildSearchIndex() })
                     },
                     page = settingsPage,
                     onPage = { settingsPage = it }

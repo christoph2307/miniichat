@@ -292,6 +292,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         com.miniichat.search.Embedder { embeddingModels.fileFor(com.miniichat.search.Embedder.FILE) })
     val searchState: StateFlow<com.miniichat.search.IndexState> = searchIndex.state
     private val indexRestart = MutableStateFlow(0)
+    /** The user asked to read everything; stays until that is done, also when a change interrupts it. */
+    @Volatile private var readAllRequested = false
 
     /** Follows every change of notes and chats; started once everything is loaded. */
     private fun startIndexing() {
@@ -301,15 +303,23 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 settingsRepo.settings.map { it.searchInChat }.distinctUntilChanged(), indexRestart) { _, _, _, on, _ -> on }
                 .collectLatest { on ->
                     if (!on) { searchIndex.free(); return@collectLatest }
-                    kotlinx.coroutines.delay(4000)   // a reply being written changes the chat all the time
+                    if (!readAllRequested) kotlinx.coroutines.delay(4000)   // a reply being written changes the chat all the time
                     try {
-                        // null: some chats can't be read, their entries must not be thrown away
-                        val chats = store.completeSnapshot() ?: return@collectLatest
-                        searchIndex.sync(indexEntries(wikiStore.notes.value, chats)) {
+                        val all = readAllRequested
+                        // null: some chats can't be read; index the others and throw nothing of the unreadable ones away
+                        val complete = store.completeSnapshot()
+                        val chats = complete ?: store.snapshot()
+                        val empty = searchIndex.read(indexEntries(wikiStore.notes.value, chats), retryEmpty = all,
+                            keep = { complete == null && !it.startsWith("note:") })
+                        if (all) { readAllRequested = false; reportReadAll(empty) }
+                        searchIndex.computeVectors {
                             _isStreaming.value || transcription.value != null || DictaphoneRecorder.state.value.file != null
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e
-                    } catch (e: Exception) { com.miniichat.util.AppLog.e("search index", e) }
+                    } catch (e: Exception) {
+                        com.miniichat.util.AppLog.e("search index", e)
+                        if (readAllRequested) { readAllRequested = false; showToast(getApplication<Application>().getString(R.string.search_read_all_failed)) }
+                    }
                 }
         }
     }
@@ -325,11 +335,9 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val chatEntries = chats.filter { it.messages.isNotEmpty() }.map { c ->
-            fun text() = c.messages.filter { it.content.isNotBlank() }.joinToString("\n\n") { m ->
-                if (m.role == "user") "User: ${m.content}" else com.miniichat.projects.ProjectActions.stripForDisplay(m.content)
+            com.miniichat.search.SearchIndex.Entry(com.miniichat.search.Source("chat:${c.id}", c.title, c.projectId, com.miniichat.search.ChatText.version(c))) {
+                com.miniichat.search.ChatText.of(c)
             }
-            val version = c.messages.fold(7) { h, m -> h * 31 + m.content.hashCode() }
-            com.miniichat.search.SearchIndex.Entry(com.miniichat.search.Source("chat:${c.id}", c.title, c.projectId, "$version")) { text() }
         }
         val fileEntries = chats.flatMap { c -> c.messages.flatMap { it.attachments }.filter { isDocument(it) }.map { fileEntry(it, c.projectId) } }
             .distinctBy { it.source.id }
@@ -373,6 +381,16 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (passages.isEmpty()) return text.take(max) + "\n[…]"
         return "(long document: its beginning and the passages that fit the question)\n$start\n[…]\n" +
             passages.sortedBy { it.position }.joinToString("\n[…]\n") { it.text } + "\n[…]"
+    }
+
+    /** Reads all notes, mails, documents and chats there are into the vector database, also from before it existed. */
+    fun readAllIntoSearchIndex() { readAllRequested = true; indexRestart.value++ }
+
+    private fun reportReadAll(empty: Int) {
+        val app = getApplication<Application>()
+        val s = searchIndex.state.value
+        showToast(app.getString(R.string.search_read_all_done, s.sources, s.passages) +
+            if (empty > 0) "\n" + app.getString(R.string.search_read_all_empty, empty) else "")
     }
 
     fun rebuildSearchIndex() { viewModelScope.launch { searchIndex.rebuild(); indexRestart.value++ } }

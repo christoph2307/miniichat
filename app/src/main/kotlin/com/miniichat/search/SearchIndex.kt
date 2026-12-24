@@ -12,7 +12,21 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** What the index knows, for the settings screen. */
-data class IndexState(val sources: Int = 0, val passages: Int = 0, val vectors: Int = 0, val working: Boolean = false)
+data class IndexState(val sources: Int = 0, val passages: Int = 0, val vectors: Int = 0, val working: Boolean = false,
+    /** Sources being read: [read] of [toRead] are done; 0 when nothing is being read. */
+    val read: Int = 0, val toRead: Int = 0)
+
+/** What has to be done to bring the index up to date. */
+class IndexPlan(val delete: Set<String>, val rename: List<Source>, val read: List<Source>) {
+    companion object {
+        /** @param again ids to read once more although their version is the same */
+        fun of(known: Map<String, Source>, wanted: List<Source>, again: Set<String>, keep: (String) -> Boolean): IndexPlan {
+            val (same, read) = wanted.partition { known[it.id]?.version == it.version && it.id !in again }
+            val ids = wanted.mapTo(HashSet()) { it.id }
+            return IndexPlan(known.keys.filterTo(HashSet()) { it !in ids && !keep(it) }, same.filter { known[it.id] != it }, read)
+        }
+    }
+}
 
 /**
  * Finds passages in the user's own notes, mails, documents and chats by meaning (vectors) and by
@@ -28,23 +42,33 @@ class SearchIndex(private val db: VectorDb, private val embedder: TextEmbedder) 
     private fun publish(working: Boolean) { val s = db.stats(); _state.value = IndexState(s.sources, s.passages, s.vectors, working) }
 
     /**
-     * Brings the index up to date with [entries]; what is not among them any more is removed.
-     * Then computes missing vectors, pausing while [busy]. Can be cancelled and continued at any time.
+     * Reads [entries] into the index: new and changed ones, with [retryEmpty] also those that had no text
+     * the last time. What is not among them any more is removed, unless [keep] says it may still exist.
+     * Vectors follow with [computeVectors]. Can be cancelled and continued at any time.
+     * @return files among [entries] without any text in the index
      */
-    suspend fun sync(entries: List<Entry>, busy: () -> Boolean) = withContext(Dispatchers.IO) {
+    suspend fun read(entries: List<Entry>, retryEmpty: Boolean = false, keep: (String) -> Boolean = { false }): Int = withContext(Dispatchers.IO) {
         writing.withLock {
-            db.useModel(Embedder.FILE)
-            val known = db.sources()
-            db.delete(known.keys - entries.map { it.source.id }.toSet())
-            for (e in entries) {
-                currentCoroutineContext().ensureActive()
-                val old = known[e.source.id]
-                if (old == e.source) continue
-                if (old?.version == e.source.version) db.rename(e.source)
-                else store(e)
-            }
-            publish(working = embedder.ready)
+            try {
+                db.useModel(Embedder.FILE)
+                val known = db.sources()
+                val byId = entries.associateBy { it.source.id }
+                val plan = IndexPlan.of(known, byId.values.map { it.source }, if (retryEmpty) db.emptySources() else emptySet(), keep)
+                db.delete(plan.delete)
+                plan.rename.forEach { db.rename(it) }
+                plan.read.forEachIndexed { i, s ->
+                    currentCoroutineContext().ensureActive()
+                    _state.value = _state.value.copy(working = true, read = i, toRead = plan.read.size)
+                    store(byId.getValue(s.id))
+                }
+                val empty = db.emptySources()
+                byId.keys.count { it.startsWith("file:") && it in empty }
+            } finally { publish(working = false) }
         }
+    }
+
+    /** Computes missing vectors, pausing while [busy]. Can be cancelled and continued at any time. */
+    suspend fun computeVectors(busy: () -> Boolean) = withContext(Dispatchers.IO) {
         try {
             while (embedder.ready) {
                 currentCoroutineContext().ensureActive()

@@ -54,6 +54,11 @@ class VectorDb(context: Context, name: String? = "search.db") : SQLiteOpenHelper
         buildMap { while (c.moveToNext()) put(c.getString(0), Source(c.getString(0), c.getString(1), c.getString(2), c.getString(3))) }
     }
 
+    /** Sources without any text, e.g. scanned documents or files that could not be read. */
+    fun emptySources(): Set<String> = readableDatabase.rawQuery("SELECT id FROM docs WHERE id NOT IN (SELECT doc FROM passages)", null).use { c ->
+        buildSet { while (c.moveToNext()) add(c.getString(0)) }
+    }
+
     /** Stores the passages of a source. A passage whose text was there before keeps its vector. */
     fun put(source: Source, passages: List<String>) = tx { db ->
         val known = HashMap<String, ByteArray>()

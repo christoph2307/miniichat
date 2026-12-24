@@ -31,6 +31,12 @@
 - **Export** — sortable/filterable checkbox list → ZIP (Obsidian vault layout), Markdown share, or API targets
   (generic webhook today; pluggable [Export API](docs/EXPORT_API.md) for further tools).
 
+### New in 1.34.0
+
+- **Read in all data** — Settings → AI → *Answers from your own data* reads all notes, saved mails, chats and their documents
+  into the vector database, also those from before 1.33.0, with progress. Documents that gave no text before are tried again.
+  Transcripts of recordings are searched as well, and a single unreadable chat no longer stops the indexing.
+
 ### New in 1.33.0
 
 - **Reader for Word, Excel, PowerPoint and PDF** — tap a document attached to a chat or a downloaded mail, or open one

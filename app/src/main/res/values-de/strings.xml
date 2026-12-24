@@ -708,6 +708,11 @@
     <string name="search_status">%1$d Quellen, %2$d Textstellen</string>
     <string name="search_progress">Bedeutung wird erfasst: %1$d %%</string>
     <string name="search_rebuild">Neu aufbauen</string>
+    <string name="search_read_all">Alle Daten einlesen</string>
+    <string name="search_reading">Wird eingelesen: %1$d von %2$d</string>
+    <string name="search_read_all_done">Alle Daten eingelesen: %1$d Quellen, %2$d Textstellen</string>
+    <string name="search_read_all_empty">Dokumente ohne lesbaren Text: %1$d</string>
+    <string name="search_read_all_failed">Die Daten konnten nicht eingelesen werden. Details stehen im Fehlerprotokoll.</string>
     <string name="search_sources">Quellen (%1$d)</string>
     <string name="search_source_gone">Diese Quelle gibt es nicht mehr.</string>
     <string name="phase_searching">Durchsucht deine Daten…</string>
