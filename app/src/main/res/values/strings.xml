@@ -794,7 +794,7 @@
     <string name="doc_unlock">Open</string>
     <!-- search index -->
     <string name="search_section">Answers from your own data</string>
-    <string name="search_in_chat">Search notes, mails, documents and chats</string>
+    <string name="search_in_chat">Search notes, mails, documents, chats and tasks</string>
     <string name="search_in_chat_hint">Matching passages go to the AI model of the chat together with your message. In a project only passages of that project. The search itself runs on the phone.</string>
     <string name="search_model">Search by meaning</string>
     <string name="search_model_hint">Finds passages even if they use other words. Download once (%1$d MB), then it works offline. Without it, only words are compared.</string>

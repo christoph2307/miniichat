@@ -700,7 +700,7 @@
     <string name="doc_unlock">Öffnen</string>
     <!-- search index -->
     <string name="search_section">Antworten aus eigenen Daten</string>
-    <string name="search_in_chat">Notizen, Mails, Dokumente und Chats durchsuchen</string>
+    <string name="search_in_chat">Notizen, Mails, Dokumente, Chats und Aufgaben durchsuchen</string>
     <string name="search_in_chat_hint">Passende Stellen gehen zusammen mit deiner Nachricht an das KI-Modell des Chats. In einem Projekt nur Stellen aus diesem Projekt. Die Suche selbst läuft auf dem Handy.</string>
     <string name="search_model">Suche nach Bedeutung</string>
     <string name="search_model_hint">Findet Stellen auch bei anderer Wortwahl. Einmal laden (%1$d MB), danach offline. Ohne wird nur nach Wörtern gesucht.</string>

@@ -3,6 +3,11 @@ package com.miniichat.search
 import com.miniichat.data.Attachment
 import com.miniichat.data.Conversation
 import com.miniichat.data.Message
+import com.miniichat.documents.TextFile
+import com.miniichat.projects.ItemKind
+import com.miniichat.projects.ItemStatus
+import com.miniichat.projects.Project
+import com.miniichat.projects.ProjectItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -76,6 +81,38 @@ class SearchTest {
         assertTrue(ChatText.version(chat(null)) != ChatText.version(chat("Probe drei")))
         // chats without recordings keep the version they were indexed with
         assertEquals("${(7 * 31 + "Hallo".hashCode()) * 31 + "Gut".hashCode()}", ChatText.version(chat(null)))
+    }
+
+    @Test fun tasksAndProjects() {
+        val p = Project("p", "Umbau", description = "Neue Küche")
+        val open = ProjectItem("A-aaaaaa", "p", ItemKind.APPOINTMENT, "Elektriker", date = "2026-12-30", time = "09:00", endTime = "10:00", location = "Keller")
+        val done = ProjectItem("T-bbbbbb", "p", ItemKind.TASK, "Fliesen", status = ItemStatus.DONE)
+        val t = ProjectText.of(open, p)
+        assertTrue(t, "Termin: Elektriker" in t && "2026-12-30 09:00–10:00" in t && "Ort: Keller" in t && "Projekt: Umbau" in t)
+        val e = ProjectText.entries(listOf(p, Project("q", "leer")), listOf(open, done)).map { it.source }
+        assertEquals(listOf("project:p", "item:p/A-aaaaaa", "item:p/T-bbbbbb"), e.map { it.id })
+        assertTrue(e.all { it.projectId == "p" })
+        val later = ProjectText.entries(listOf(p), listOf(open.copy(date = "2026-12-31"))).last().source
+        assertTrue(later.version != e[1].version)
+        assertEquals(setOf("project:p", "item:p/A-aaaaaa"), ProjectText.inPrompt(p, listOf(open, done)))
+    }
+
+    @Test fun filesOfNotes() {
+        assertEquals(listOf("a.pdf", "b.txt"), NoteFiles.of("![[a.pdf]] text ![[b.txt|B]] [[Note]] ![[a.pdf]]"))
+        val mail = "- ![[a.pdf]]\n- ![[b.pdf]]\n\n### a.pdf\n\n```\nall\n```\n\n### b.pdf\n\n```\npart\n[…]\n```\n"
+        assertEquals(listOf("b.pdf"), NoteFiles.of(mail))
+    }
+
+    @Test fun textFiles() {
+        assertTrue(TextFile.matches("a.csv", "") && TextFile.matches("x", "text/plain"))
+        assertTrue(!TextFile.matches("a.pdf", "") && !TextFile.matches("a.bin", "application/octet-stream"))
+        assertEquals("Küche", TextFile.decode("\uFEFFKüche".toByteArray()))
+        assertEquals("Küche", TextFile.decode("Küche".toByteArray(charset("windows-1252"))))
+        assertEquals("Küche", TextFile.decode("Küche".toByteArray(Charsets.UTF_16)))
+        assertEquals("K", TextFile.decode("Kü".toByteArray().copyOf(2), cut = true))
+        assertEquals("", TextFile.decode(byteArrayOf(1, 0, 2)))
+        val f = java.io.File.createTempFile("text", ".html")
+        try { f.writeText("<p>Hallo</p>"); assertEquals("Hallo", TextFile.read(f, f.name, "").trim()) } finally { f.delete() }
     }
 
     @Test fun promptNumbersSources() {

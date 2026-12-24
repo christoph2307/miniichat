@@ -461,6 +461,9 @@ fun AppRoot(vm: ChatViewModel) {
                             when (s.id.substringBefore(':')) {
                                 "note" -> if (wikiIndex.byId[id] != null) openNote(id, Screen.Chat) else vm.showToast(backCtx.getString(R.string.search_source_gone))
                                 "chat" -> if (conversations.any { it.id == id }) vm.openConversation(id) else vm.showToast(backCtx.getString(R.string.search_source_gone))
+                                "item", "project" -> id.substringBefore('/').let { pid ->
+                                    if (projects.any { it.id == pid }) openProject(pid) else vm.showToast(backCtx.getString(R.string.search_source_gone))
+                                }
                                 else -> vm.openSourceFile(s)
                             }
                         },
@@ -946,6 +949,22 @@ fun AppRoot(vm: ChatViewModel) {
 
     toolApproval?.let { a ->
         ToolApprovalDialog(a.server, a.tool, a.args, a.destructive) { vm.answerToolApproval(it) }
+    }
+
+    val openText by vm.openText.collectAsState()
+    openText?.let { (name, text) ->
+        AlertDialog(
+            onDismissRequest = { vm.closeText() },
+            confirmButton = { TextButton(onClick = { vm.closeText() }) { Text(stringResource(R.string.ok)) } },
+            title = { Text(name) },
+            text = {
+                // by lines: a long file as one text would take seconds to lay out
+                val lines = androidx.compose.runtime.remember(text) { text.lines() }
+                androidx.compose.foundation.lazy.LazyColumn {
+                    items(lines.size) { Text(lines[it], style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
+        )
     }
 
     pendingEmail?.let { email ->

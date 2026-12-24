@@ -31,6 +31,12 @@
 - **Export** — sortable/filterable checkbox list → ZIP (Obsidian vault layout), Markdown share, or API targets
   (generic webhook today; pluggable [Export API](docs/EXPORT_API.md) for further tools).
 
+### New in 1.35.0
+
+- **More data to answer from** — tasks, appointments, to-dos and project descriptions, plain text files (.txt, .md, .csv, .json,
+  .html …) and the files of notes and downloaded mails are in the vector database as well. Mails are only read once downloaded.
+- **Text files for the AI** — the content of an attached text file goes to the model, not only its name.
+
 ### New in 1.34.0
 
 - **Read in all data** — Settings → AI → *Answers from your own data* reads all notes, saved mails, chats and their documents

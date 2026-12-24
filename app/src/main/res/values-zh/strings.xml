@@ -324,7 +324,7 @@
     <string name="doc_unlock">打开</string>
     <!-- search index -->
     <string name="search_section">基于您的数据回答</string>
-    <string name="search_in_chat">搜索笔记、邮件、文档和聊天</string>
+    <string name="search_in_chat">搜索笔记、邮件、文档、聊天和任务</string>
     <string name="search_in_chat_hint">匹配的段落会与您的消息一起发送给聊天的 AI 模型。在项目中仅使用该项目的段落。搜索本身在手机上运行。</string>
     <string name="search_model">语义搜索</string>
     <string name="search_model_hint">即使用词不同也能找到段落。下载一次（%1$d MB）后可离线使用。否则仅按词语匹配。</string>

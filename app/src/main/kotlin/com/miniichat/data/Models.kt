@@ -38,7 +38,7 @@ data class Message(
     val sources: List<MessageSource> = emptyList()
 )
 
-/** [id] as in the search index: "note:…", "file:…" or "chat:…". */
+/** [id] as in the search index: "note:…", "file:…", "chat:…", "item:…" or "project:…". */
 @Serializable
 data class MessageSource(val id: String, val title: String)
 

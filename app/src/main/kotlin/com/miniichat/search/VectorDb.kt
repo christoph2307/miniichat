@@ -9,7 +9,7 @@ import java.nio.ByteOrder
 
 /** Something that can be found: a note, a mail, a document, a chat. */
 data class Source(
-    /** "note:<id>", "file:<uri>", "chat:<id>" */
+    /** "note:<id>", "file:<uri>", "chat:<id>", "item:<project>/<id>", "project:<id>" */
     val id: String,
     val title: String,
     val projectId: String?,
