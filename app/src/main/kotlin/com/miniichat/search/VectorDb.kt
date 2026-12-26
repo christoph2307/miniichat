@@ -9,7 +9,7 @@ import java.nio.ByteOrder
 
 /** Something that can be found: a note, a mail, a document, a chat. */
 data class Source(
-    /** "note:<id>", "file:<uri>", "chat:<id>" */
+    /** "note:<id>", "file:<uri>", "chat:<id>", "item:<project>/<id>", "project:<id>" */
     val id: String,
     val title: String,
     val projectId: String?,
@@ -52,6 +52,11 @@ class VectorDb(context: Context, name: String? = "search.db") : SQLiteOpenHelper
 
     fun sources(): Map<String, Source> = readableDatabase.rawQuery("SELECT id, title, project, version FROM docs", null).use { c ->
         buildMap { while (c.moveToNext()) put(c.getString(0), Source(c.getString(0), c.getString(1), c.getString(2), c.getString(3))) }
+    }
+
+    /** Sources without any text, e.g. scanned documents or files that could not be read. */
+    fun emptySources(): Set<String> = readableDatabase.rawQuery("SELECT id FROM docs WHERE id NOT IN (SELECT doc FROM passages)", null).use { c ->
+        buildSet { while (c.moveToNext()) add(c.getString(0)) }
     }
 
     /** Stores the passages of a source. A passage whose text was there before keeps its vector. */

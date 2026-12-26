@@ -324,7 +324,7 @@
     <string name="doc_unlock">打开</string>
     <!-- search index -->
     <string name="search_section">基于您的数据回答</string>
-    <string name="search_in_chat">搜索笔记、邮件、文档和聊天</string>
+    <string name="search_in_chat">搜索笔记、邮件、文档、聊天和任务</string>
     <string name="search_in_chat_hint">匹配的段落会与您的消息一起发送给聊天的 AI 模型。在项目中仅使用该项目的段落。搜索本身在手机上运行。</string>
     <string name="search_model">语义搜索</string>
     <string name="search_model_hint">即使用词不同也能找到段落。下载一次（%1$d MB）后可离线使用。否则仅按词语匹配。</string>
@@ -332,6 +332,11 @@
     <string name="search_status">%1$d 个来源，%2$d 个段落</string>
     <string name="search_progress">正在分析语义：%1$d%%</string>
     <string name="search_rebuild">重建</string>
+    <string name="search_read_all">读入全部数据</string>
+    <string name="search_reading">正在读入：%1$d / %2$d</string>
+    <string name="search_read_all_done">已读入全部数据：%1$d 个来源，%2$d 个段落</string>
+    <string name="search_read_all_empty">没有可读文本的文档：%1$d</string>
+    <string name="search_read_all_failed">无法读入数据。详情见错误日志。</string>
     <string name="search_sources">来源（%1$d）</string>
     <string name="search_source_gone">该来源已不存在。</string>
     <string name="phase_searching">正在搜索您的数据…</string>

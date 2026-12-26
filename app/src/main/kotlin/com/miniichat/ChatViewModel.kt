@@ -292,24 +292,35 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         com.miniichat.search.Embedder { embeddingModels.fileFor(com.miniichat.search.Embedder.FILE) })
     val searchState: StateFlow<com.miniichat.search.IndexState> = searchIndex.state
     private val indexRestart = MutableStateFlow(0)
+    /** The user asked to read everything; stays until that is done, also when a change interrupts it. */
+    @Volatile private var readAllRequested = false
 
     /** Follows every change of notes and chats; started once everything is loaded. */
     private fun startIndexing() {
         viewModelScope.launch(Dispatchers.IO) {
             projectStore.load()
-            kotlinx.coroutines.flow.combine(wikiStore.notes, store.conversationsFlow, embeddingModels.installed,
+            val data = combine(wikiStore.notes, projectStore.projects, projectStore.items) { _, _, _ -> }
+            kotlinx.coroutines.flow.combine(data, store.conversationsFlow, embeddingModels.installed,
                 settingsRepo.settings.map { it.searchInChat }.distinctUntilChanged(), indexRestart) { _, _, _, on, _ -> on }
                 .collectLatest { on ->
                     if (!on) { searchIndex.free(); return@collectLatest }
-                    kotlinx.coroutines.delay(4000)   // a reply being written changes the chat all the time
+                    if (!readAllRequested) kotlinx.coroutines.delay(4000)   // a reply being written changes the chat all the time
                     try {
-                        // null: some chats can't be read, their entries must not be thrown away
-                        val chats = store.completeSnapshot() ?: return@collectLatest
-                        searchIndex.sync(indexEntries(wikiStore.notes.value, chats)) {
+                        val all = readAllRequested
+                        // null: some chats can't be read; index the others and throw nothing of the unreadable ones away
+                        val complete = store.completeSnapshot()
+                        val chats = complete ?: store.snapshot()
+                        val empty = searchIndex.read(indexEntries(wikiStore.notes.value, chats), retryEmpty = all,
+                            keep = { complete == null && (it.startsWith("chat:") || it.startsWith("file:")) })
+                        if (all) { readAllRequested = false; reportReadAll(empty) }
+                        searchIndex.computeVectors {
                             _isStreaming.value || transcription.value != null || DictaphoneRecorder.state.value.file != null
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e
-                    } catch (e: Exception) { com.miniichat.util.AppLog.e("search index", e) }
+                    } catch (e: Exception) {
+                        com.miniichat.util.AppLog.e("search index", e)
+                        if (readAllRequested) { readAllRequested = false; showToast(getApplication<Application>().getString(R.string.search_read_all_failed)) }
+                    }
                 }
         }
     }
@@ -325,18 +336,26 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         val chatEntries = chats.filter { it.messages.isNotEmpty() }.map { c ->
-            fun text() = c.messages.filter { it.content.isNotBlank() }.joinToString("\n\n") { m ->
-                if (m.role == "user") "User: ${m.content}" else com.miniichat.projects.ProjectActions.stripForDisplay(m.content)
+            com.miniichat.search.SearchIndex.Entry(com.miniichat.search.Source("chat:${c.id}", c.title, c.projectId, com.miniichat.search.ChatText.version(c))) {
+                com.miniichat.search.ChatText.of(c)
             }
-            val version = c.messages.fold(7) { h, m -> h * 31 + m.content.hashCode() }
-            com.miniichat.search.SearchIndex.Entry(com.miniichat.search.Source("chat:${c.id}", c.title, c.projectId, "$version")) { text() }
         }
         val fileEntries = chats.flatMap { c -> c.messages.flatMap { it.attachments }.filter { isDocument(it) }.map { fileEntry(it, c.projectId) } }
-            .distinctBy { it.source.id }
-        return noteEntries + chatEntries + fileEntries
+        // files of notes and downloaded mails, unless their whole text is in the note
+        val noteFiles = notes.filter { !isHub(it) }.zip(noteEntries).flatMap { (n, entry) ->
+            com.miniichat.search.NoteFiles.of(n.body).mapNotNull { name ->
+                val file = wikiStore.assetFile(name).takeIf { it.isFile } ?: return@mapNotNull null
+                Attachment(type = "file", uri = android.net.Uri.fromFile(file).toString(), mimeType = "", name = name, sizeBytes = file.length())
+                    .takeIf { isDocument(it) }?.let { fileEntry(it, entry.source.projectId) }
+            }
+        }
+        return noteEntries + chatEntries + (fileEntries + noteFiles).distinctBy { it.source.id } +
+            com.miniichat.search.ProjectText.entries(projects, projectStore.items.value)
     }
 
-    private fun isDocument(att: Attachment) = att.type == "file" && com.miniichat.documents.DocKind.of(att.name, att.mimeType) != null
+    /** Attachments with text: Office, PDF and plain text files. */
+    private fun isDocument(att: Attachment) = att.type == "file" &&
+        (com.miniichat.documents.DocKind.of(att.name, att.mimeType) != null || com.miniichat.documents.TextFile.matches(att.name, att.mimeType))
 
     private fun fileEntry(att: Attachment, projectId: String?) = com.miniichat.search.SearchIndex.Entry(
         com.miniichat.search.Source("file:${att.uri}", att.name, projectId, "1-${att.sizeBytes}")) { documentFiles.fullText(att).orEmpty() }
@@ -350,7 +369,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val before = conv?.messages?.lastOrNull { it.role == "user" && it.id != message.id }?.content.orEmpty()
         val query = if (message.content.length < 60) (before.take(300) + "\n" + message.content).trim() else message.content.take(1500)
         val skip = setOf("chat:${conv?.id}", "note:${conv?.updatesNoteId}") +
-            (conv?.messages.orEmpty().flatMap { it.attachments } + message.attachments).map { "file:${it.uri}" }
+            (conv?.messages.orEmpty().flatMap { it.attachments } + message.attachments).map { "file:${it.uri}" } +
+            project?.let { com.miniichat.search.ProjectText.inPrompt(it, projectStore.items.value) }.orEmpty()
         val all = searchIndex.sources()
         val scope = project?.takeIf { it.id != com.miniichat.projects.INBOX_ID }?.id
         // a slow phone must not hold up the answer
@@ -375,13 +395,34 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             passages.sortedBy { it.position }.joinToString("\n[…]\n") { it.text } + "\n[…]"
     }
 
+    /** Reads all notes, downloaded mails, documents, chats, tasks and appointments there are into the vector database, also from before it existed. */
+    fun readAllIntoSearchIndex() { readAllRequested = true; indexRestart.value++ }
+
+    private fun reportReadAll(empty: Int) {
+        val app = getApplication<Application>()
+        val s = searchIndex.state.value
+        showToast(app.getString(R.string.search_read_all_done, s.sources, s.passages) +
+            if (empty > 0) "\n" + app.getString(R.string.search_read_all_empty, empty) else "")
+    }
+
     fun rebuildSearchIndex() { viewModelScope.launch { searchIndex.rebuild(); indexRestart.value++ } }
+
+    private val _openText = MutableStateFlow<Pair<String, String>?>(null)
+    /** Name and content of a text file being shown. */
+    val openText: StateFlow<Pair<String, String>?> = _openText.asStateFlow()
+    fun closeText() { _openText.value = null }
 
     /** A source below a reply was tapped. Notes and chats are opened by the screen. */
     fun openSourceFile(source: com.miniichat.data.MessageSource) {
         val uri = source.id.removePrefix("file:")
         val att = conversations.value.firstNotNullOfOrNull { c -> c.messages.firstNotNullOfOrNull { m -> m.attachments.firstOrNull { it.uri == uri } } }
-        if (att != null) openAttachment(att) else showToast(getApplication<Application>().getString(R.string.doc_gone))
+            // a file of a note or a downloaded mail
+            ?: android.net.Uri.parse(uri).path?.let { File(it) }?.takeIf { it.isFile && it.parentFile == wikiStore.assetsDir }
+                ?.let { Attachment(type = "file", uri = uri, mimeType = "", name = it.name) }
+        if (att != null && com.miniichat.documents.TextFile.matches(att.name, att.mimeType)) viewModelScope.launch {
+            _openText.value = att.name to withContext(Dispatchers.IO) { documentFiles.textOf(att, 100_000) }
+        }
+        else if (att != null) openAttachment(att) else showToast(getApplication<Application>().getString(R.string.doc_gone))
     }
 
     // ---------------- Dictaphone + local speech recognition ----------------

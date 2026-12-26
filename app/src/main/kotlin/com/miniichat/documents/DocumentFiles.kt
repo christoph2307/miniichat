@@ -68,11 +68,15 @@ class DocumentFiles(private val context: Context) {
         val text = synchronized(texts) { texts[att.uri] } ?: run {
             val file = fileOf(att) ?: return "(file no longer available)"
             try {
-                DocumentReader.read(file).let { d -> if (d.hasText) d.asText(MAX_TEXT) else "" }
+                (if (TextFile.matches(att.name, att.mimeType)) TextFile.read(file, att.name, att.mimeType).take(MAX_TEXT)
+                else DocumentReader.read(file).let { d -> if (d.hasText) d.asText(MAX_TEXT) else "" })
                     .also { synchronized(texts) { texts[att.uri] = it } }
             } catch (e: UnreadableDocument) {
                 AppLog.e("document not readable", e)
                 return if (e.password) "(password-protected, content not readable)" else "(content not readable)"
+            } catch (e: Exception) {   // one bad file must not stop the search index
+                AppLog.e("file not readable", e)
+                return "(content not readable)"
             }
         }
         return if (text.isBlank()) "(no text inside, probably scanned pages)" else if (text.length > max) text.take(max) + "\n[…]" else text

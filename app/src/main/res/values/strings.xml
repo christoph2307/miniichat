@@ -794,7 +794,7 @@
     <string name="doc_unlock">Open</string>
     <!-- search index -->
     <string name="search_section">Answers from your own data</string>
-    <string name="search_in_chat">Search notes, mails, documents and chats</string>
+    <string name="search_in_chat">Search notes, mails, documents, chats and tasks</string>
     <string name="search_in_chat_hint">Matching passages go to the AI model of the chat together with your message. In a project only passages of that project. The search itself runs on the phone.</string>
     <string name="search_model">Search by meaning</string>
     <string name="search_model_hint">Finds passages even if they use other words. Download once (%1$d MB), then it works offline. Without it, only words are compared.</string>
@@ -802,6 +802,11 @@
     <string name="search_status">%1$d sources, %2$d passages</string>
     <string name="search_progress">Understanding the meaning: %1$d%%</string>
     <string name="search_rebuild">Rebuild</string>
+    <string name="search_read_all">Read in all data</string>
+    <string name="search_reading">Reading: %1$d of %2$d</string>
+    <string name="search_read_all_done">All data read in: %1$d sources, %2$d passages</string>
+    <string name="search_read_all_empty">Documents without readable text: %1$d</string>
+    <string name="search_read_all_failed">The data could not be read in. Details are in the error log.</string>
     <string name="search_sources">Sources (%1$d)</string>
     <string name="search_source_gone">This source no longer exists.</string>
     <string name="phase_searching">Searching your data…</string>

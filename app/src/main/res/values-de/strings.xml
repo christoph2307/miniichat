@@ -700,7 +700,7 @@
     <string name="doc_unlock">Öffnen</string>
     <!-- search index -->
     <string name="search_section">Antworten aus eigenen Daten</string>
-    <string name="search_in_chat">Notizen, Mails, Dokumente und Chats durchsuchen</string>
+    <string name="search_in_chat">Notizen, Mails, Dokumente, Chats und Aufgaben durchsuchen</string>
     <string name="search_in_chat_hint">Passende Stellen gehen zusammen mit deiner Nachricht an das KI-Modell des Chats. In einem Projekt nur Stellen aus diesem Projekt. Die Suche selbst läuft auf dem Handy.</string>
     <string name="search_model">Suche nach Bedeutung</string>
     <string name="search_model_hint">Findet Stellen auch bei anderer Wortwahl. Einmal laden (%1$d MB), danach offline. Ohne wird nur nach Wörtern gesucht.</string>
@@ -708,6 +708,11 @@
     <string name="search_status">%1$d Quellen, %2$d Textstellen</string>
     <string name="search_progress">Bedeutung wird erfasst: %1$d %%</string>
     <string name="search_rebuild">Neu aufbauen</string>
+    <string name="search_read_all">Alle Daten einlesen</string>
+    <string name="search_reading">Wird eingelesen: %1$d von %2$d</string>
+    <string name="search_read_all_done">Alle Daten eingelesen: %1$d Quellen, %2$d Textstellen</string>
+    <string name="search_read_all_empty">Dokumente ohne lesbaren Text: %1$d</string>
+    <string name="search_read_all_failed">Die Daten konnten nicht eingelesen werden. Details stehen im Fehlerprotokoll.</string>
     <string name="search_sources">Quellen (%1$d)</string>
     <string name="search_source_gone">Diese Quelle gibt es nicht mehr.</string>
     <string name="phase_searching">Durchsucht deine Daten…</string>
