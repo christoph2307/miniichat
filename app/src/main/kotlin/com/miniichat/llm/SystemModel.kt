@@ -1,5 +1,6 @@
 package com.miniichat.llm
 
+import com.miniichat.util.tr
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.mlkit.common.MlKit
@@ -80,7 +81,7 @@ object SystemModel {
                             else -> _state.value = State.Ready
                         }
                     }
-                    if (_state.value != State.Ready) throw IllegalStateException("The download did not finish")
+                    if (_state.value != State.Ready) throw IllegalStateException(tr("The download did not finish", "Der Download wurde nicht fertig"))
                 }
                 else -> _state.value = State.Unavailable
             }
@@ -99,7 +100,7 @@ object SystemModel {
         try {
             val limit = (model.getTokenLimit() - REPLY_TOKENS).coerceAtLeast(256)
             val prompt = fit(messages, limit) { model.countTokens(generateContentRequest(TextPart(it)) {}).totalTokens }
-                ?: throw IllegalStateException("Input too long for $LABEL (limit $limit tokens). Shorten it or use another model.")
+                ?: throw IllegalStateException(tr("Input too long for $LABEL (limit $limit tokens). Shorten it or use another model.", "Eingabe zu lang für $LABEL (Grenze $limit Token). Kürze sie oder nimm ein anderes Modell."))
             var finish: Int? = null
             model.generateContentStream(generateContentRequest(TextPart(prompt)) { this.temperature = temperature.coerceIn(0f, 1f) })
                 .collect { chunk ->
@@ -107,7 +108,7 @@ object SystemModel {
                     c.finishReason?.let { finish = it }
                     if (c.text.isNotEmpty()) emit(c.text)
                 }
-            if (finish == Candidate.FinishReason.MAX_TOKENS) emit("\n\n[stopped: $LABEL's length limit]")
+            if (finish == Candidate.FinishReason.MAX_TOKENS) emit(tr("\n\n[stopped: $LABEL's length limit]", "\n\n[angehalten: Längengrenze von $LABEL]"))
         } catch (e: GenAiException) {
             throw IllegalStateException(explain(e), e)
         }
@@ -119,11 +120,11 @@ object SystemModel {
     )
 
     internal fun explain(e: Exception, name: String = LABEL): String = when ((e as? GenAiException)?.errorCode) {
-        GenAiException.ErrorCode.BUSY -> "$name is busy. Try again in a moment."
-        GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> "Android's daily limit for $name is reached. Use another model for now."
-        GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> "$name only works while the app is open."
-        GenAiException.ErrorCode.NOT_ENOUGH_DISK_SPACE -> "Not enough free storage for $name."
-        GenAiException.ErrorCode.NEEDS_SYSTEM_UPDATE -> "$name needs a system update."
+        GenAiException.ErrorCode.BUSY -> tr("$name is busy. Try again in a moment.", "$name ist beschäftigt. Versuche es gleich noch einmal.")
+        GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> tr("Android's daily limit for $name is reached. Use another model for now.", "Androids Tageslimit für $name ist erreicht. Nimm vorerst ein anderes Modell.")
+        GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED -> tr("$name only works while the app is open.", "$name funktioniert nur, solange die App geöffnet ist.")
+        GenAiException.ErrorCode.NOT_ENOUGH_DISK_SPACE -> tr("Not enough free storage for $name.", "Zu wenig freier Speicher für $name.")
+        GenAiException.ErrorCode.NEEDS_SYSTEM_UPDATE -> tr("$name needs a system update.", "$name braucht ein Systemupdate.")
         else -> "$name: ${e.message ?: e.javaClass.simpleName}"
     }
 
@@ -143,8 +144,8 @@ object SystemModel {
         val parts = system.map { it.second }.toMutableList()
         if (rest.size == 1) parts += rest[0].second
         else {
-            rest.forEach { (role, text) -> parts += (if (role == "assistant") "Assistant: " else "User: ") + text }
-            parts += "Assistant:"
+            rest.forEach { (role, text) -> parts += (if (role == "assistant") tr("Assistant: ", "Assistent: ") else tr("User: ", "Nutzer: ")) + text }
+            parts += tr("Assistant:", "Assistent:")
         }
         return parts.joinToString("\n\n")
     }

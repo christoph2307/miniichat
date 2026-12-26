@@ -1,5 +1,6 @@
 package com.miniichat.export
 
+import com.miniichat.util.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -49,14 +50,14 @@ object ZipWriter {
 class WebhookExportTarget : ExportTarget {
     override val id = "webhook"
     override val name = "Webhook (HTTP POST JSON)"
-    override val description = "Sends selected notes as JSON to a URL — works with n8n, Zapier, Make or your own service."
+    override val description: String get() = tr("Sends selected notes as JSON to a URL — works with n8n, Zapier, Make or your own service.", "Sendet ausgewählte Notizen als JSON an eine URL, z. B. für n8n, Zapier, Make oder einen eigenen Dienst.")
     override val capabilities = ExportCapabilities(assets = true, folders = true, preferredLinkStyle = LinkStyle.WIKILINK, maxBatch = 50)
-    override val fields = listOf(
-        ConfigField("url", "Endpoint URL", FieldType.URL, "https://example.org/hooks/wiki", required = true),
-        ConfigField("auth_header", "Auth header name", FieldType.TEXT, "Authorization", default = "Authorization"),
-        ConfigField("token", "Token / secret", FieldType.SECRET, "Sent as 'Bearer <token>' unless it contains a space"),
-        ConfigField("include_assets", "Embed assets (base64)", FieldType.BOOLEAN, default = "false"),
-        ConfigField("one_request_per_note", "One request per note", FieldType.BOOLEAN, default = "false")
+    override val fields get() = listOf(
+        ConfigField("url", tr("Endpoint URL", "Ziel-URL"), FieldType.URL, "https://example.org/hooks/wiki", required = true),
+        ConfigField("auth_header", tr("Auth header name", "Name des Auth-Headers"), FieldType.TEXT, "Authorization", default = "Authorization"),
+        ConfigField("token", tr("Token / secret", "Token / Geheimnis"), FieldType.SECRET, tr("Sent as 'Bearer <token>' unless it contains a space", "Wird als 'Bearer <token>' gesendet, außer es enthält ein Leerzeichen")),
+        ConfigField("include_assets", tr("Embed assets (base64)", "Anhänge einbetten (Base64)"), FieldType.BOOLEAN, default = "false"),
+        ConfigField("one_request_per_note", tr("One request per note", "Eine Anfrage pro Notiz"), FieldType.BOOLEAN, default = "false")
     )
 
     private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
@@ -76,7 +77,7 @@ class WebhookExportTarget : ExportTarget {
             http.newCall(request(config, """{"source":"miniichat-lab","test":true}""")).execute().use {
                 ExportResult(it.isSuccessful, "HTTP ${it.code}")
             }
-        }.getOrElse { ExportResult(false, it.message ?: "Request failed") }
+        }.getOrElse { ExportResult(false, it.message ?: tr("Request failed", "Anfrage fehlgeschlagen")) }
     }
 
     override suspend fun export(bundle: ExportBundle, config: Map<String, String>, state: ExportState, progress: ExportProgress): ExportResult =
@@ -108,13 +109,13 @@ class WebhookExportTarget : ExportTarget {
                     http.newCall(request(config, payload.toString())).execute().use { resp ->
                         resp.isSuccessful to "HTTP ${resp.code}"
                     }
-                }.getOrElse { false to (it.message ?: "failed") }
+                }.getOrElse { false to (it.message ?: tr("failed", "fehlgeschlagen")) }
                 batch.forEach { results.add(ItemResult(it.id, r.first, r.second)) }
                 done += batch.size
                 progress.update(done, bundle.documents.size, batch.last().title)
             }
             val failed = results.count { !it.ok }
-            ExportResult(failed == 0, if (failed == 0) "Exported ${results.size} notes" else "$failed of ${results.size} failed", results)
+            ExportResult(failed == 0, if (failed == 0) tr("Exported ${results.size} notes", "${results.size} Notizen exportiert") else tr("$failed of ${results.size} failed", "$failed von ${results.size} fehlgeschlagen"), results)
         }
 
     private fun docJson(d: ExportDocument) = buildJsonObject {
@@ -143,7 +144,7 @@ class PlannedExportTarget(
 ) : ExportTarget {
     override val available = false
     override suspend fun export(bundle: ExportBundle, config: Map<String, String>, state: ExportState, progress: ExportProgress) =
-        ExportResult(false, "$name export is not implemented yet")
+        ExportResult(false, tr("$name export is not implemented yet", "Der Export nach $name ist noch nicht eingebaut"))
 }
 
 object ExportRegistry {

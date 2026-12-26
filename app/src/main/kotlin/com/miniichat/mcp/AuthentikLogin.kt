@@ -1,5 +1,6 @@
 package com.miniichat.mcp
 
+import com.miniichat.util.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -43,7 +44,7 @@ object AuthentikLogin {
     open class Failed(message: String) : Exception(message)
 
     /** Authentik asks for a one-time code (2FA): ask the user and log in again with it. */
-    class NeedsCode : Failed("Authentik asks for a one-time code (2FA).")
+    class NeedsCode : Failed(tr("Authentik asks for a one-time code (2FA).", "Authentik fragt nach einem Einmalcode (2FA)."))
 
     private const val MAX_HOPS = 30
     private const val MAX_STAGES = 12
@@ -51,7 +52,7 @@ object AuthentikLogin {
     private val JSON = "application/json".toMediaType()
 
     /** The login flow was reached, but there is no username and password to answer it with. */
-    class NeedsLogin : Failed("The company login asks for username and password.")
+    class NeedsLogin : Failed(tr("The company login asks for username and password.", "Der Firmen-Login fragt nach Benutzername und Passwort."))
 
     /** [origin] lets requests through with [cookies]; it differs from the asked server when that one moved. */
     data class Result(val cookies: List<Cookie>, val origin: String)
@@ -81,9 +82,9 @@ object AuthentikLogin {
                     sawLogin = true
                     loginHosts += current.host
                     if (user.isBlank()) throw NeedsLogin()
-                    trail += "login at ${current.host}"
+                    trail += tr("login at ${current.host}", "Anmeldung bei ${current.host}")
                     val to = runFlow(http, jar, current, m.groupValues[1], m.groupValues[2], current.encodedQuery.orEmpty(), user, password, code)
-                    current = current.resolve(to) ?: throw Failed("Authentik sent an unusable address after the login: $to")
+                    current = current.resolve(to) ?: throw Failed(tr("Authentik sent an unusable address after the login: $to", "Authentik schickte nach der Anmeldung eine unbrauchbare Adresse: $to"))
                     return@repeat
                 }
                 val req = Request.Builder().url(current).header("Accept", "text/html,application/json").get().build()
@@ -91,20 +92,20 @@ object AuthentikLogin {
                     trail += "${r.code} ${current.host}${current.encodedPath}"
                     val loc = r.header("Location")
                     if (r.code in 300..399 && loc != null) return@use current.resolve(loc)
-                        ?: throw Failed("Bad redirect from ${current.host}${current.encodedPath}: $loc")
+                        ?: throw Failed(tr("Bad redirect from ${current.host}${current.encodedPath}: $loc", "Fehlerhafte Umleitung von ${current.host}${current.encodedPath}: $loc"))
                     // the end of the way, wherever that is: does the server let us through now?
                     val page = current.takeIf { it.host !in loginHosts }
                     val probe = if (sawLogin) probe(base, blocked, page) { jar.header(it) } else Probe(null, "")
                     probe.origin?.let { o -> return@withContext Result(jar.setFor(o.toHttpUrl()), o) }
                     starts.removeFirstOrNull()?.let { return@use it }
-                    throw Failed((if (sawLogin) "The login ended, but the server still turns the app away. ${probe.why}"
-                        else "No company login in front of ${blocked.host}: the server answered by itself.") +
-                        "\nWay: " + trail.joinToString(" → "))
+                    throw Failed((if (sawLogin) tr("The login ended, but the server still turns the app away. ${probe.why}", "Die Anmeldung ist fertig, aber der Server weist die App weiter ab. ${probe.why}")
+                        else tr("No company login in front of ${blocked.host}: the server answered by itself.", "Kein Firmen-Login vor ${blocked.host}: Der Server hat selbst geantwortet.")) +
+                        tr("\nWay: ", "\nWeg: ") + trail.joinToString(" → "))
                 }
                 if (GatewayLogin.isLoginPath(next.encodedPath) || !next.host.equals(blocked.host, true)) sawLogin = true
                 current = next
             }
-            throw Failed("Too many redirects while logging in to ${blocked.host}.\nWay: " + trail.takeLast(8).joinToString(" → "))
+            throw Failed(tr("Too many redirects while logging in to ${blocked.host}.\nWay: ", "Zu viele Umleitungen beim Anmelden an ${blocked.host}.\nWeg: ") + trail.takeLast(8).joinToString(" → "))
         }
 
     /**
@@ -120,18 +121,18 @@ object AuthentikLogin {
         if (blocked.isHttps && !page.isHttps) return Probe(null, refusal)
         val there = refusal(http, moved, cookies)
         if (there == null && isService(http, moved, cookies)) return Probe(address(moved), "")
-        return Probe(null, "$refusal; " + (there ?: "${page.host} is not Outline or Kaneo"))
+        return Probe(null, "$refusal; " + (there ?: tr("${page.host} is not Outline or Kaneo", "${page.host} ist weder Outline noch Kaneo")))
     }
 
     /** Null when the server itself answers (also "no API key"), otherwise what stopped the request. */
     private fun refusal(http: OkHttpClient, url: HttpUrl, cookies: (HttpUrl) -> String?): String? = send(http, url, cookies, null).use { r ->
         val to = r.header("Location")?.takeIf { r.code in 300..399 }?.let { url.resolve(it) }
-        val names = cookies(url)?.split(';')?.joinToString(", ") { it.substringBefore('=').trim() } ?: "none"
+        val names = cookies(url)?.split(';')?.joinToString(", ") { it.substringBefore('=').trim() } ?: tr("none", "keine")
         when {
             to != null && GatewayLogin.isLoginRedirect(url.host, to.host, to.encodedPath) ->
-                "${url.host}${url.encodedPath} → HTTP ${r.code} to ${to.host}${to.encodedPath} (cookies: $names)"
+                tr("${url.host}${url.encodedPath} → HTTP ${r.code} to ${to.host}${to.encodedPath} (cookies: $names)", "${url.host}${url.encodedPath} → HTTP ${r.code} nach ${to.host}${to.encodedPath} (Cookies: $names)")
             r.code == 401 && GatewayLogin.isRejection(r.body?.string().orEmpty()) ->
-                "${url.host}${url.encodedPath} → refused by the login (cookies: $names)"
+                tr("${url.host}${url.encodedPath} → refused by the login (cookies: $names)", "${url.host}${url.encodedPath} → vom Login abgelehnt (Cookies: $names)")
             else -> null
         }
     }
@@ -169,8 +170,8 @@ object AuthentikLogin {
             errors(challenge)?.let { throw Failed(it) }
             val body: JsonObject = when (component) {
                 "xak-flow-redirect" -> return challenge.s("to").ifEmpty { "/" }
-                "ak-stage-access-denied" -> throw Failed("Authentik refused the login: " +
-                    challenge.s("error_message").ifEmpty { "access denied" })
+                "ak-stage-access-denied" -> throw Failed(tr("Authentik refused the login: ", "Authentik hat die Anmeldung abgelehnt: ") +
+                    challenge.s("error_message").ifEmpty { tr("access denied", "Zugriff verweigert") })
                 "ak-stage-identification" -> buildJsonObject {
                     put("component", component); put("uid_field", user); put("password", password)
                 }
@@ -181,16 +182,16 @@ object AuthentikLogin {
                     if (code.isNullOrBlank()) throw NeedsCode()
                     val device = (challenge["device_challenges"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
                         .firstOrNull { it.s("device_class") in setOf("totp", "static", "email", "sms") }
-                        ?: throw Failed("Authentik only offers 2FA the app cannot answer (security key or push): use the login window.")
+                        ?: throw Failed(tr("Authentik only offers 2FA the app cannot answer (security key or push): use the login window.", "Authentik bietet nur 2FA an, die die App nicht beantworten kann (Sicherheitsschlüssel oder Push): Nimm das Anmeldefenster."))
                     buildJsonObject {
                         put("component", component); put("code", code.trim()); put("selected_challenge", device)
                     }
                 }
-                else -> throw Failed("Authentik asks for a step the app cannot answer ($component): use the login window.")
+                else -> throw Failed(tr("Authentik asks for a step the app cannot answer ($component): use the login window.", "Authentik verlangt einen Schritt, den die App nicht beantworten kann ($component): Nimm das Anmeldefenster."))
             }
             challenge = call(http, jar, api, origin, page, body)
         }
-        throw Failed("The Authentik login has more steps than expected.")
+        throw Failed(tr("The Authentik login has more steps than expected.", "Die Authentik-Anmeldung hat mehr Schritte als erwartet."))
     }
 
     /** GET or POST to the flow executor; follows its redirect back to itself. */
@@ -207,17 +208,17 @@ object AuthentikLogin {
                 val text = r.body?.string().orEmpty()
                 val loc = r.header("Location")
                 if (r.code in 300..399 && loc != null) {
-                    url = url.resolve(loc) ?: throw Failed("Bad redirect from the Authentik API: $loc")
+                    url = url.resolve(loc) ?: throw Failed(tr("Bad redirect from the Authentik API: $loc", "Fehlerhafte Umleitung der Authentik-API: $loc"))
                     payload = null
                     return@repeat
                 }
                 val parsed = runCatching { McpJson.parseToJsonElement(text) as? JsonObject }.getOrNull()
                 if (!r.isSuccessful && parsed?.containsKey("component") != true)
-                    throw Failed("The Authentik API answered HTTP ${r.code}: " + text.replace(Regex("\\s+"), " ").take(200))
-                return parsed ?: throw Failed("The Authentik API gave no readable answer (HTTP ${r.code}).")
+                    throw Failed(tr("The Authentik API answered HTTP ${r.code}: ", "Die Authentik-API antwortete mit HTTP ${r.code}: ") + text.replace(Regex("\\s+"), " ").take(200))
+                return parsed ?: throw Failed(tr("The Authentik API gave no readable answer (HTTP ${r.code}).", "Die Authentik-API gab keine lesbare Antwort (HTTP ${r.code})."))
             }
         }
-        throw Failed("The Authentik API kept redirecting.")
+        throw Failed(tr("The Authentik API kept redirecting.", "Die Authentik-API leitete immer weiter um."))
     }
 
     /** Wrong password and the like: the messages Authentik shows under the fields. */

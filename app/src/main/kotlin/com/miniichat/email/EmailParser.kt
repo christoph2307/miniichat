@@ -1,5 +1,6 @@
 package com.miniichat.email
 
+import com.miniichat.util.tr
 import java.nio.charset.Charset
 import java.util.Base64
 
@@ -17,11 +18,11 @@ data class Email(
 ) {
     /** The text sent to the model: headers, then the body (long mails are cut). */
     fun asText(maxBody: Int = 12_000): String = buildString {
-        append("Subject: ").append(subject.ifBlank { "(no subject)" }).append('\n')
-        if (from.isNotBlank()) append("From: ").append(from).append('\n')
-        if (to.isNotBlank()) append("To: ").append(to).append('\n')
-        if (date.isNotBlank()) append("Date: ").append(date).append('\n')
-        if (attachments.isNotEmpty()) append("Attachments: ").append(attachments.joinToString(", ")).append('\n')
+        append(tr("Subject: ", "Betreff: ")).append(subject.ifBlank { tr("(no subject)", "(kein Betreff)") }).append('\n')
+        if (from.isNotBlank()) append(tr("From: ", "Von: ")).append(from).append('\n')
+        if (to.isNotBlank()) append(tr("To: ", "An: ")).append(to).append('\n')
+        if (date.isNotBlank()) append(tr("Date: ", "Datum: ")).append(date).append('\n')
+        if (attachments.isNotEmpty()) append(tr("Attachments: ", "Anhänge: ")).append(attachments.joinToString(", ")).append('\n')
         append('\n')
         val b = body.trim()
         append(if (b.length > maxBody) b.take(maxBody) + "\n[…]" else b)

@@ -1,5 +1,6 @@
 package com.miniichat.projects
 
+import com.miniichat.util.tr
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import java.time.LocalTime
@@ -25,7 +26,7 @@ data class Project(
     val folder: String get() = folderFor(title)
 
     companion object {
-        const val ROOT_FOLDER = "Projects"
+        val ROOT_FOLDER: String get() = tr("Projects", "Projekte")
         fun folderFor(title: String) = "$ROOT_FOLDER/" + com.miniichat.wiki.WikiNote.sanitizeTitle(title)
     }
 }

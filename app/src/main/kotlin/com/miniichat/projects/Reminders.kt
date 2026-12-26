@@ -1,5 +1,6 @@
 package com.miniichat.projects
 
+import com.miniichat.util.tr
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -52,10 +53,9 @@ object Reminders {
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = context.getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.reminder_channel),
-                NotificationManager.IMPORTANCE_HIGH).apply { description = context.getString(R.string.reminder_channel_desc) })
-        }
+        // creating it again only updates its name and description (the app language may have changed)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.reminder_channel),
+            NotificationManager.IMPORTANCE_HIGH).apply { description = context.getString(R.string.reminder_channel_desc) })
     }
 
     /** Recompute the next alarm (after any change to items or settings). */
@@ -139,9 +139,9 @@ object Reminders {
         val item = st.item(itemId) ?: return
         val now = System.currentTimeMillis()
         when (action) {
-            ACTION_DONE -> st.saveItem(ProjectActions.complete(item, now), "✓ ${item.title} (notification)")
+            ACTION_DONE -> st.saveItem(ProjectActions.complete(item, now), tr("✓ ${item.title} (notification)", "✓ ${item.title} (Benachrichtigung)"))
             ACTION_SNOOZE -> st.saveItem(item.copy(snoozedUntil = now + minutes * 60_000L, updated = now),
-                "⏰ ${item.title} snoozed $minutes min")
+                tr("⏰ ${item.title} snoozed $minutes min", "⏰ ${item.title} um $minutes min verschoben"))
         }
         reschedule(app)
     }

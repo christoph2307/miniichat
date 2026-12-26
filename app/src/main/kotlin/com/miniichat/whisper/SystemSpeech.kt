@@ -1,5 +1,6 @@
 package com.miniichat.whisper
 
+import com.miniichat.util.tr
 import android.content.Context
 import android.content.SharedPreferences
 import com.google.mlkit.genai.common.DownloadStatus
@@ -108,7 +109,7 @@ object SystemSpeech {
                 else -> done = true
             }
         }
-        check(done) { "The download did not finish" }
+        check(done) { tr("The download did not finish", "Der Download wurde nicht fertig") }
         return true
     }
 
@@ -172,10 +173,10 @@ object SystemSpeech {
         } finally { clip.delete() }
     }
 
-    const val LABEL = "Android's speech recognition"
+    val LABEL: String get() = tr("Android's speech recognition", "Die Spracherkennung von Android")
 
     /** With a country: Android's list has entries like de-DE. "auto" is not possible, it means the phone's language. */
-    internal fun localeFor(language: String, phone: Locale = Locale.getDefault()): Locale {
+    internal fun localeFor(language: String, phone: Locale = com.miniichat.util.AppLocale.phone): Locale {
         val l = language.ifBlank { "auto" }
         return if (l == "auto") regular(phone.language) ?: phone else regular(l) ?: Locale(l)
     }

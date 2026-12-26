@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import java.io.File
@@ -17,7 +18,9 @@ class DocumentReaderTest {
     private fun read(name: String) = DocumentReader.read(file(name))
     private fun Document.paragraphs() = sections.flatMap { it.blocks }.filterIsInstance<Block.Paragraph>()
 
+    private val before = Locale.getDefault()
     @Before fun german() = Locale.setDefault(Locale.GERMANY)
+    @After fun restore() = Locale.setDefault(before)
 
     @Test fun word() {
         val d = read("sample.docx")

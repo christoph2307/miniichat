@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -290,7 +291,7 @@ private fun IconTile(icon: String) {
 
 @Composable
 private fun ProjectRow(p: Project, s: ProjectStats?, today: LocalDate, onClick: () -> Unit) {
-    val fmt = remember { DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()) }
+    val fmt = remember { DateTimeFormatter.ofPattern(tr("d MMM", "d. MMM"), Locale.getDefault()) }
     val parts = buildList {
         if (s != null) {
             add(stringResource(R.string.home_chat_count, s.chats))

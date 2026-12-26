@@ -1,5 +1,6 @@
 package com.miniichat.audio
 
+import com.miniichat.util.tr
 import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaCodec
@@ -33,7 +34,7 @@ object AudioDecoder {
             extractor.setDataSource(ctx, uri, null)
             val track = (0 until extractor.trackCount).firstOrNull {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: throw IllegalArgumentException("No audio track found")
+            } ?: throw IllegalArgumentException(tr("No audio track found", "Keine Tonspur gefunden"))
             extractor.selectTrack(track)
             val format = extractor.getTrackFormat(track)
             codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
@@ -134,7 +135,7 @@ object AudioDecoder {
                     if (floats.size < samples) floats = FloatArray(samples)
                     fb.get(floats, 0, samples)
                 }
-                else -> throw IllegalArgumentException("Unsupported audio format (PCM encoding $encoding)")
+                else -> throw IllegalArgumentException(tr("Unsupported audio format (PCM encoding $encoding)", "Nicht unterstütztes Audioformat (PCM-Kodierung $encoding)"))
             }
             val frames = samples / channels
             if (mono.size < frames) mono = FloatArray(frames)

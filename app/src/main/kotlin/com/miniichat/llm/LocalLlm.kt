@@ -1,5 +1,6 @@
 package com.miniichat.llm
 
+import com.miniichat.util.tr
 import android.content.Context
 import com.miniichat.api.ChatMessage
 import com.miniichat.data.AppSettings
@@ -58,7 +59,7 @@ object LocalLlm {
     fun isLocalProvider(p: ProviderConfig) = p.id == PROVIDER_ID
 
     fun virtualProvider(installed: Collection<String>) = ProviderConfig(
-        id = PROVIDER_ID, name = "On-device", baseUrl = "local://", apiKey = "",
+        id = PROVIDER_ID, name = tr("On-device", "Auf dem Gerät"), baseUrl = "local://", apiKey = "",
         models = installed.sorted(), createdAt = 0
     )
 
@@ -85,13 +86,13 @@ object LocalLlm {
     }
 
     private fun ensureLoaded(file: File, nCtx: Int, threads: Int, npuWanted: Boolean) {
-        LlamaLib.loadError?.let { throw IllegalStateException(it.message ?: "On-device engine unavailable") }
+        LlamaLib.loadError?.let { throw IllegalStateException(it.message ?: tr("On-device engine unavailable", "KI auf dem Gerät nicht verfügbar")) }
         val npu = npuWanted && Npu.usableFor(file.name)
         val key = "${file.absolutePath}|$nCtx|$threads|$npu"
         if (handle != 0L && loadedKey == key) return
         freeLocked()
-        if (!file.exists()) throw IllegalStateException("Model not found: ${file.name}. Download it in Settings → On-device models.")
-        _status.value = "Loading ${LocalModels.label(file.name)}…"
+        if (!file.exists()) throw IllegalStateException(tr("Model not found: ${file.name}. Download it in Settings → On-device models.", "Modell nicht gefunden: ${file.name}. Lade es unter Einstellungen → Modelle auf dem Gerät herunter."))
+        _status.value = tr("Loading ${LocalModels.label(file.name)}…", "${LocalModels.label(file.name)} wird geladen…")
         var h = Npu.guarded(file.name, npu) { LlamaLib.nativeLoad(file.absolutePath, nCtx, threads, npu) }
         onNpu = npu && h != 0L
         if (npu && h == 0L) { // too large for the NPU, or an unsupported model
@@ -100,11 +101,11 @@ object LocalLlm {
         }
         if (h == 0L) {
             _status.value = ""
-            throw IllegalStateException("Could not load ${file.name} (not enough memory or unsupported model)")
+            throw IllegalStateException(tr("Could not load ${file.name} (not enough memory or unsupported model)", "${file.name} lässt sich nicht laden (zu wenig Speicher oder nicht unterstütztes Modell)"))
         }
         handle = h
         loadedKey = key
-        _status.value = "Loaded: ${LocalModels.label(file.name)}${place()}"
+        _status.value = tr("Loaded: ${LocalModels.label(file.name)}${place()}", "Geladen: ${LocalModels.label(file.name)}${place()}")
     }
 
     private fun place() = if (onNpu) " · NPU" else ""
@@ -124,7 +125,7 @@ object LocalLlm {
         val text = if (m.isMultipart()) {
             val t = m.parts!!.filter { it.type == "text" }.joinToString("\n") { it.text.orEmpty() }.ifBlank { m.content }
             val images = m.parts.count { it.type == "image_url" }
-            if (images > 0) "$t\n\n[$images image(s) attached — the on-device model cannot see images]" else t
+            if (images > 0) tr("$t\n\n[$images image(s) attached — the on-device model cannot see images]", "$t\n\n[$images Bild(er) angehängt; das Modell auf dem Gerät kann keine Bilder sehen]") else t
         } else m.content
         m.role to text
     }
@@ -141,8 +142,10 @@ object LocalLlm {
             val n = LlamaLib.nativeCountTokens(h, prompt)
             if (n in 0..budget) return prompt
             if (rest.size <= 1) {
-                throw IllegalStateException("Input too long for the on-device model ($n tokens, limit $budget). " +
-                    "Increase the context size in Settings → On-device models, shorten the input, or use a cloud model.")
+                throw IllegalStateException(tr("Input too long for the on-device model ($n tokens, limit $budget). " +
+                    "Increase the context size in Settings → On-device models, shorten the input, or use a cloud model.",
+                    "Eingabe zu lang für das Modell auf dem Gerät ($n Token, Grenze $budget). " +
+                    "Vergrößere die Kontextgröße unter Einstellungen → Modelle auf dem Gerät, kürze die Eingabe oder nimm ein Cloud-Modell."))
             }
             rest = rest.drop(if (rest.size >= 3) 2 else 1)
         }
@@ -158,7 +161,7 @@ object LocalLlm {
             mutex.withLock {
                 val threads = settings.localThreads.takeIf { it > 0 } ?: com.miniichat.whisper.Transcriber.defaultThreads()
                 idleJob?.cancel()
-                LlamaLib.loadError?.let { throw IllegalStateException(it.message ?: "On-device engine unavailable") }
+                LlamaLib.loadError?.let { throw IllegalStateException(it.message ?: tr("On-device engine unavailable", "KI auf dem Gerät nicht verfügbar")) }
                 LlamaLib.nativeResetAbort()
                 ensureActive()
                 val nCtx = settings.localContextSize.coerceIn(1024, 32768)
@@ -172,7 +175,7 @@ object LocalLlm {
                 ensureActive()
                 val started = System.currentTimeMillis()
                 var count = 0
-                _status.value = "Generating with ${LocalModels.label(modelFile)}…"
+                _status.value = tr("Generating with ${LocalModels.label(modelFile)}…", "${LocalModels.label(modelFile)} schreibt…")
                 fun generate() = Npu.guarded(modelFile, onNpu) { LlamaLib.nativeGenerate(h, prompt, maxTokens, temperature ?: DEFAULT_TEMPERATURE, 0.9f,
                     (System.nanoTime() and 0x7fffffff).toInt(), object : TokenListener {
                         override fun onToken(bytes: ByteArray): Boolean {
@@ -194,10 +197,10 @@ object LocalLlm {
                 }
                 decoder.flush().takeIf { it.isNotEmpty() }?.let { trySend(it) }
                 val secs = (System.currentTimeMillis() - started) / 1000.0
-                _status.value = "Loaded: ${LocalModels.label(modelFile)}${place()} · last reply %.1f tok/s".format(if (secs > 0) count / secs else 0.0)
+                _status.value = tr("Loaded: ${LocalModels.label(modelFile)}${place()} · last reply %.1f tok/s", "Geladen: ${LocalModels.label(modelFile)}${place()} · letzte Antwort %.1f Token/s").format(if (secs > 0) count / secs else 0.0)
                 when {
-                    rc == 1 -> trySend("\n\n[stopped: context full — increase the context size]")
-                    rc < 0 -> throw IllegalStateException("On-device generation failed (code $rc)")
+                    rc == 1 -> trySend(tr("\n\n[stopped: context full — increase the context size]", "\n\n[angehalten: Kontext voll, vergrößere die Kontextgröße]"))
+                    rc < 0 -> throw IllegalStateException(tr("On-device generation failed (code $rc)", "Erzeugen auf dem Gerät fehlgeschlagen (Code $rc)"))
                 }
             }
         }

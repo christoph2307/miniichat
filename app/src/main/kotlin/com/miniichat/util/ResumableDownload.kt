@@ -33,11 +33,11 @@ internal fun downloadResumable(
         }
         if (finished) return
     }
-    throw IOException("Download failed: the server refuses to send the file")
+    throw IOException(tr("Download failed: the server refuses to send the file", "Download fehlgeschlagen: Der Server gibt die Datei nicht heraus"))
 }
 
 private fun save(resp: Response, part: File, start: Long, isActive: () -> Boolean, onProgress: (Long, Long) -> Unit) {
-    val body = resp.body ?: throw IOException("Empty body")
+    val body = resp.body ?: throw IOException(tr("Empty body", "Leere Antwort"))
     val total = body.contentLength().let { if (it >= 0) it + start else -1L }
     var done = start
     onProgress(done, total)
@@ -46,7 +46,7 @@ private fun save(resp: Response, part: File, start: Long, isActive: () -> Boolea
             val buf = ByteArray(256 * 1024)
             var lastEmit = 0L
             while (true) {
-                if (!isActive()) throw IOException("Cancelled")
+                if (!isActive()) throw IOException(tr("Cancelled", "Abgebrochen"))
                 val n = input.read(buf)
                 if (n < 0) break
                 out.write(buf, 0, n)
@@ -56,5 +56,5 @@ private fun save(resp: Response, part: File, start: Long, isActive: () -> Boolea
             }
         }
     }
-    if (total >= 0 && done < total) throw IOException("Download incomplete")
+    if (total >= 0 && done < total) throw IOException(tr("Download incomplete", "Download unvollständig"))
 }

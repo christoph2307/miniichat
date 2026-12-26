@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -226,7 +227,7 @@ fun GlassDrawer(
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            if (query.isBlank()) "No chats yet" else "No matches",
+                            if (query.isBlank()) tr("No chats yet", "Noch keine Chats") else tr("No matches", "Keine Treffer"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyMedium
                         )
@@ -347,7 +348,7 @@ fun GlassDrawer(
             onDismissRequest = { renameTarget = null },
             confirmButton = {
                 TextButton(onClick = {
-                    onRename(conv.id, newTitle.ifBlank { "Untitled" })
+                    onRename(conv.id, newTitle.ifBlank { tr("Untitled", "Ohne Titel") })
                     renameTarget = null
                 }) { Text(stringResource(R.string.ok)) }
             },
@@ -372,7 +373,7 @@ fun GlassDrawer(
                 TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.cancel)) }
             },
             title = { Text(stringResource(R.string.delete)) },
-            text = { Text("Delete \"${conv.title}\"?") }
+            text = { Text(tr("Delete \"${conv.title}\"?", "„${conv.title}“ löschen?")) }
         )
     }
 }
@@ -392,7 +393,7 @@ private fun ChatRow(
     // long-press opens rename / archive / delete; no extra icon on every row
     Box {
         Text(
-            conv.title.ifBlank { "Untitled" },
+            conv.title.ifBlank { tr("Untitled", "Ohne Titel") },
             modifier = Modifier
                 .padding(horizontal = 8.dp, vertical = 1.dp)
                 .fillMaxWidth()

@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -96,10 +97,10 @@ fun SpeechSettingsScreen(
             runCatching { manager.import(uri, name) }
                 .onSuccess { f ->
                     onChange { it.copy(whisperModel = f) }
-                    android.widget.Toast.makeText(ctx, "Imported $f", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(ctx, tr("Imported $f", "$f importiert"), android.widget.Toast.LENGTH_SHORT).show()
                 }
                 .onFailure {
-                    android.widget.Toast.makeText(ctx, "Import failed: ${it.message}", android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(ctx, tr("Import failed: ${it.message}", "Import fehlgeschlagen: ${it.message}"), android.widget.Toast.LENGTH_LONG).show()
                 }
         }
     }
@@ -127,7 +128,7 @@ fun SpeechSettingsScreen(
             )
             if (!WhisperLib.isAvailable) {
                 Text(
-                    "Native library not loaded: ${WhisperLib.loadError?.message}",
+                    tr("Native library not loaded: ${WhisperLib.loadError?.message}", "Native Bibliothek nicht geladen: ${WhisperLib.loadError?.message}"),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -186,11 +187,11 @@ fun SpeechSettingsScreen(
                                     Text(label, style = MaterialTheme.typography.bodyLarge)
                                     val sub = buildList {
                                         if (model != null) add("${model.sizeMb} MB")
-                                        if (model?.englishOnly == true) add("English only")
+                                        if (model?.englishOnly == true) add(tr("English only", "nur Englisch"))
                                         if (!model?.note.isNullOrBlank()) add(model!!.note)
                                         if (model == null) {
                                             add(AttachmentLoader.formatBytes(manager.fileFor(file).length()))
-                                            add("imported")
+                                            add(tr("imported", "importiert"))
                                         }
                                     }.joinToString(" · ")
                                     Text(sub, style = MaterialTheme.typography.bodySmall,
@@ -198,23 +199,23 @@ fun SpeechSettingsScreen(
                                 }
                                 when {
                                     dl != null && dl.error == null -> IconButton(onClick = { manager.cancel(file) }) {
-                                        Icon(Icons.Default.Close, contentDescription = "cancel")
+                                        Icon(Icons.Default.Close, contentDescription = tr("cancel", "Abbrechen"))
                                     }
                                     isInstalled -> IconButton(onClick = {
                                         manager.delete(file)
                                         if (selected) onChange { it.copy(whisperModel = "") }
-                                    }) { Icon(Icons.Default.Delete, contentDescription = "delete") }
+                                    }) { Icon(Icons.Default.Delete, contentDescription = tr("delete", "Löschen")) }
                                     model != null -> IconButton(onClick = {
                                         manager.clearError(file)
                                         manager.download(file, model.url)
                                         if (settings.whisperModel.isBlank()) onChange { it.copy(whisperModel = file) }
-                                    }) { Icon(Icons.Default.Download, contentDescription = "download") }
+                                    }) { Icon(Icons.Default.Download, contentDescription = tr("download", "Herunterladen")) }
                                 }
                             }
                             if (dl != null) {
                                 Spacer(Modifier.height(6.dp))
                                 if (dl.error != null) {
-                                    Text("Download failed: ${dl.error}", color = MaterialTheme.colorScheme.error,
+                                    Text(tr("Download failed: ${dl.error}", "Download fehlgeschlagen: ${dl.error}"), color = MaterialTheme.colorScheme.error,
                                         style = MaterialTheme.typography.bodySmall)
                                 } else {
                                     if (dl.total > 0) LinearProgressIndicator(progress = { dl.fraction }, modifier = Modifier.fillMaxWidth())

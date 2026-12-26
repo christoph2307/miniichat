@@ -30,6 +30,8 @@ class TranscriptionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var wakeLock: PowerManager.WakeLock? = null
 
+    override fun attachBaseContext(base: android.content.Context) = super.attachBaseContext(com.miniichat.util.AppLocale.wrap(base))
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {

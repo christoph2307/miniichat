@@ -1,5 +1,6 @@
 package com.miniichat.mcp
 
+import com.miniichat.util.tr
 import com.miniichat.mcp.sync.ToolCaller
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -34,14 +35,14 @@ class RestToolCaller(
     override suspend fun call(name: String, args: JsonObject): McpToolResult = when (kind) {
         McpKind.KANEO -> kaneo(name, args)
         McpKind.OUTLINE -> outline(name, args)
-        McpKind.OTHER -> throw McpProtocolError("No REST API for other servers")
+        McpKind.OTHER -> throw McpProtocolError(tr("No REST API for other servers", "Keine REST-API für andere Server"))
     }
 
     /** A cheap authenticated request: proves address and key work. */
     suspend fun check(): String = when (kind) {
         McpKind.KANEO -> {
             val ws = KaneoSyncHelpers.objects(request("GET", "/api/auth/organization/list"))
-            "${ws.size} workspaces"
+            tr("${ws.size} workspaces", "${ws.size} Arbeitsbereiche")
         }
         McpKind.OUTLINE -> {
             val info = request("POST", "/api/auth.info", JsonObject(emptyMap()))
@@ -77,7 +78,7 @@ class RestToolCaller(
             "update_task" -> {
                 val id = a.str("taskId")
                 val existing = request("GET", "/api/task/" + enc(id)) as? JsonObject
-                    ?: throw McpProtocolError("update_task: task $id not found")
+                    ?: throw McpProtocolError(tr("update_task: task $id not found", "update_task: Aufgabe $id nicht gefunden"))
                 request("PUT", "/api/task/" + enc(id), fullTaskUpdate(existing, a))
             }
             "delete_task" -> request("DELETE", "/api/task/" + enc(a.str("taskId")))
@@ -85,7 +86,7 @@ class RestToolCaller(
                 put("sourceTaskId", a.str("sourceTaskId")); put("targetTaskId", a.str("targetTaskId"))
                 put("relationType", a.str("relationType"))
             })
-            else -> throw McpProtocolError("$name is not available over the Kaneo API")
+            else -> throw McpProtocolError(tr("$name is not available over the Kaneo API", "$name gibt es in der Kaneo-API nicht"))
         }
         return McpToolResult(data.toString(), false)
     }
@@ -101,7 +102,7 @@ class RestToolCaller(
             "delete_document" -> "documents.delete"
             "move_document" -> "documents.move"
             "list_collection_documents" -> "collections.documents"
-            else -> throw McpProtocolError("$name is not available over the Outline API")
+            else -> throw McpProtocolError(tr("$name is not available over the Outline API", "$name gibt es in der Outline-API nicht"))
         }
         val body = when (name) {
             "list_collections" -> buildJsonObject { put("limit", 100); a["offset"]?.let { put("offset", it) } }
@@ -143,10 +144,10 @@ class RestToolCaller(
             else runCatching { McpJson.parseToJsonElement(text) }.getOrNull()?.takeIf { it is JsonObject || it is JsonArray }
         val message = ((parsed as? JsonObject)?.let { it.str("message").ifBlank { it.str("error") } }).orEmpty()
         when {
-            resp.code == 401 -> throw McpAuthRequired(null, "API key rejected (401)" + if (message.isNotBlank()) ": $message" else "")
-            resp.code == 403 -> throw McpAuthRequired(null, "Access denied (403)" + if (message.isNotBlank()) ": $message" else "")
+            resp.code == 401 -> throw McpAuthRequired(null, tr("API key rejected (401)", "API-Schlüssel abgelehnt (401)") + if (message.isNotBlank()) ": $message" else "")
+            resp.code == 403 -> throw McpAuthRequired(null, tr("Access denied (403)", "Zugriff verweigert (403)") + if (message.isNotBlank()) ": $message" else "")
             !resp.ok -> throw McpProtocolError(McpClient.httpError(resp, base + path))
-            parsed == null -> throw McpProtocolError(McpClient.noAnswer(path, resp, base + path).replace("MCP endpoint", "API"))
+            parsed == null -> throw McpProtocolError(McpClient.noAnswer(path, resp, base + path).replace("MCP endpoint", "API").replace("der MCP-Endpunkt", "die API"))
         }
         return parsed!!
     }
@@ -180,9 +181,9 @@ class RestToolCaller(
         fun fullTaskUpdate(existing: JsonObject, patch: JsonObject): JsonObject {
             fun pick(k: String): String? = (patch[k] as? JsonPrimitive)?.contentOrNull ?: (existing[k] as? JsonPrimitive)?.contentOrNull
             val position = (patch["position"] as? JsonPrimitive)?.doubleOrNull ?: (existing["position"] as? JsonPrimitive)?.doubleOrNull
-                ?: throw McpProtocolError("Cannot update task: missing position")
-            val title = pick("title") ?: throw McpProtocolError("Cannot update task: missing title")
-            val status = pick("status") ?: throw McpProtocolError("Cannot update task: missing status")
+                ?: throw McpProtocolError(tr("Cannot update task: missing position", "Aufgabe lässt sich nicht ändern: position fehlt"))
+            val title = pick("title") ?: throw McpProtocolError(tr("Cannot update task: missing title", "Aufgabe lässt sich nicht ändern: title fehlt"))
+            val status = pick("status") ?: throw McpProtocolError(tr("Cannot update task: missing status", "Aufgabe lässt sich nicht ändern: status fehlt"))
             val description = when (val d = patch["description"]) {
                 null -> (existing["description"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                 is JsonNull -> ""
@@ -191,7 +192,7 @@ class RestToolCaller(
             return buildJsonObject {
                 put("title", title); put("description", description); put("status", status)
                 put("priority", pick("priority") ?: "no-priority")
-                put("projectId", pick("projectId") ?: throw McpProtocolError("Cannot update task: missing projectId"))
+                put("projectId", pick("projectId") ?: throw McpProtocolError(tr("Cannot update task: missing projectId", "Aufgabe lässt sich nicht ändern: projectId fehlt")))
                 if (position == Math.floor(position)) put("position", position.toLong()) else put("position", position)
                 for (k in listOf("startDate", "dueDate")) {
                     val v = if (patch.containsKey(k)) patch[k] else existing[k]

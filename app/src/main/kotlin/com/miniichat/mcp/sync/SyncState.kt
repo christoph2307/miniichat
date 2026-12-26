@@ -1,5 +1,6 @@
 package com.miniichat.mcp.sync
 
+import com.miniichat.util.tr
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -57,17 +58,17 @@ data class SyncReport(
     val changed get() = created + updated + deletedRemote + pulledDone + pulledNew + deletedLocal + pulledChanged + createdProjects + discarded
 
     fun summary(): String = buildList {
-        if (created > 0) add("$created new")
-        if (updated > 0) add("$updated updated")
-        if (deletedRemote > 0) add("$deletedRemote removed")
-        if (pulledDone > 0) add("$pulledDone ticked off there")
-        if (pulledNew > 0) add("$pulledNew new from there")
-        if (deletedLocal > 0) add("$deletedLocal deleted there")
-        if (pulledChanged > 0) add("$pulledChanged changed there")
-        if (createdProjects > 0) add("$createdProjects projects created")
-        if (discarded > 0) add("$discarded phone changes discarded")
-        if (errors.isNotEmpty()) add("${errors.size} errors")
-    }.joinToString(", ").ifBlank { "up to date" }
+        if (created > 0) add(tr("$created new", "$created neu"))
+        if (updated > 0) add(tr("$updated updated", "$updated aktualisiert"))
+        if (deletedRemote > 0) add(tr("$deletedRemote removed", "$deletedRemote entfernt"))
+        if (pulledDone > 0) add(tr("$pulledDone ticked off there", "$pulledDone dort abgehakt"))
+        if (pulledNew > 0) add(tr("$pulledNew new from there", "$pulledNew neu von dort"))
+        if (deletedLocal > 0) add(tr("$deletedLocal deleted there", "$deletedLocal dort gelöscht"))
+        if (pulledChanged > 0) add(tr("$pulledChanged changed there", "$pulledChanged dort geändert"))
+        if (createdProjects > 0) add(tr("$createdProjects projects created", "$createdProjects Projekte angelegt"))
+        if (discarded > 0) add(tr("$discarded phone changes discarded", "$discarded Änderungen vom Handy verworfen"))
+        if (errors.isNotEmpty()) add(tr("${errors.size} errors", "${errors.size} Fehler"))
+    }.joinToString(", ").ifBlank { tr("up to date", "aktuell") }
 }
 
 /** Short stable hash (FNV-1a, hex) to detect local changes since the last sync. */

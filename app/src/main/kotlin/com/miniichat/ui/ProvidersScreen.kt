@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -186,7 +187,7 @@ private fun ProviderCard(
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(onClick = { deleteOpen = true }) {
-                    Icon(Icons.Default.Delete, contentDescription = "delete",
+                    Icon(Icons.Default.Delete, contentDescription = tr("delete", "Löschen"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -226,7 +227,7 @@ private fun ProviderCard(
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "${provider.models.size} models",
+                    tr("${provider.models.size} models", "${provider.models.size} Modelle"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -275,7 +276,7 @@ private fun ProviderCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            Icons.Default.Add, contentDescription = "add",
+                            Icons.Default.Add, contentDescription = tr("add", "Hinzufügen"),
                             modifier = Modifier.size(16.dp),
                             tint = if (canAdd) MaterialTheme.colorScheme.onPrimary
                             else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
@@ -352,8 +353,8 @@ private fun ProviderCard(
             dismissButton = {
                 TextButton(onClick = { deleteOpen = false }) { Text(stringResource(R.string.cancel)) }
             },
-            title = { Text("Delete provider?") },
-            text = { Text("Remove ${provider.name}? Its model list will be lost.") }
+            title = { Text(tr("Delete provider?", "Anbieter löschen?")) },
+            text = { Text(tr("Remove ${provider.name}? Its model list will be lost.", "${provider.name} entfernen? Die Modell-Liste geht verloren.")) }
         )
     }
 }
@@ -392,7 +393,7 @@ private fun ModelChip(
         )
         IconButton(onClick = onRemove, modifier = Modifier.size(22.dp)) {
             Icon(
-                Icons.Default.Close, contentDescription = "remove",
+                Icons.Default.Close, contentDescription = tr("remove", "Entfernen"),
                 modifier = Modifier.size(12.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )

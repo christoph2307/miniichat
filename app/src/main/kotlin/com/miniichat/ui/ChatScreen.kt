@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -444,7 +445,7 @@ private fun ChatTopBar(
             var open by remember { mutableStateOf(false) }
             Box {
                 IconButton(onClick = { open = true }, enabled = menu.isNotEmpty()) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "more", tint = MaterialTheme.colorScheme.onSurface)
+                    Icon(Icons.Default.MoreVert, contentDescription = tr("more", "Mehr"), tint = MaterialTheme.colorScheme.onSurface)
                 }
                 androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     menu.forEach { (label, action) ->
@@ -855,13 +856,13 @@ private fun CopyButton(content: String) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
-                contentDescription = "copy",
+                contentDescription = tr("copy", "Kopieren"),
                 modifier = Modifier.size(14.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                if (copied) "Copied" else stringResource(R.string.copy),
+                if (copied) tr("Copied", "Kopiert") else stringResource(R.string.copy),
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

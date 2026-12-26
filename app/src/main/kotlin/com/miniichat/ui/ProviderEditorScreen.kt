@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -98,7 +99,7 @@ fun ProviderEditorScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onCancel) {
-                Icon(Icons.Default.Close, contentDescription = "cancel")
+                Icon(Icons.Default.Close, contentDescription = tr("cancel", "Abbrechen"))
             }
             Text(
                 if (initial == null) stringResource(R.string.add_provider)
@@ -386,7 +387,7 @@ private fun KeyValueEditor(
                     modifier = Modifier.size(28.dp)
                 ) {
                     Icon(
-                        Icons.Default.Close, contentDescription = "remove",
+                        Icons.Default.Close, contentDescription = tr("remove", "Entfernen"),
                         modifier = Modifier.size(14.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )

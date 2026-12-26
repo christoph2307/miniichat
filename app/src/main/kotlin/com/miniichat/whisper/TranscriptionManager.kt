@@ -1,5 +1,6 @@
 package com.miniichat.whisper
 
+import com.miniichat.util.tr
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
@@ -185,7 +186,7 @@ object TranscriptionManager {
                     throw e
                 } catch (e: Throwable) {
                     WhisperLib.log("[app] transcription failed: ${e.javaClass.simpleName}: ${e.message}")
-                    _events.tryEmit(Event.Error("Transcription failed: ${e.message ?: e.javaClass.simpleName}"))
+                    _events.tryEmit(Event.Error(tr("Transcription failed: ${e.message ?: e.javaClass.simpleName}", "Umwandlung in Text fehlgeschlagen: ${e.message ?: e.javaClass.simpleName}")))
                 }
                 synchronized(lock) {
                     if (worker !== self) return
@@ -224,8 +225,9 @@ object TranscriptionManager {
 
     private suspend fun processJob(self: kotlinx.coroutines.Job, job: TxJob) {
         if (job.attempts >= MAX_ATTEMPTS) {
-            throw IllegalStateException("${job.attachment?.name ?: "Import"}: the app was stopped $MAX_ATTEMPTS times during " +
-                "this step. The recording is kept; try again with a smaller speech model.")
+            throw IllegalStateException((job.attachment?.name ?: "Import") + tr(": the app was stopped $MAX_ATTEMPTS times during " +
+                "this step. The recording is kept; try again with a smaller speech model.",
+                ": Die App wurde bei diesem Schritt $MAX_ATTEMPTS-mal beendet. Die Aufnahme bleibt erhalten; versuche es mit einem kleineren Sprachmodell."))
         }
         updateJob(job.id) { it.copy(attempts = it.attempts + 1) }
         var att = job.attachment
@@ -258,8 +260,8 @@ object TranscriptionManager {
         val a = att ?: return
         val s = settings.settings.first()
         val model = modelFile(s.whisperModel)   // may be missing: Android's own speech recognition needs none
-        val wav = File(Uri.parse(a.uri).path ?: throw IllegalArgumentException("Bad recording path"))
-        if (!wav.exists()) throw IllegalStateException("Recording file not found: ${wav.name}")
+        val wav = File(Uri.parse(a.uri).path ?: throw IllegalArgumentException(tr("Bad recording path", "Ungültiger Pfad der Aufnahme")))
+        if (!wav.exists()) throw IllegalStateException(tr("Recording file not found: ${wav.name}", "Aufnahme nicht gefunden: ${wav.name}"))
 
         setState(self) { TranscriptionUi(a.uri, a.name, phase = "loading") }
         WhisperLib.isAvailable // load the native library first so the log shows the real engine
@@ -289,20 +291,20 @@ object TranscriptionManager {
         val elapsed = SystemClock.elapsedRealtime() - started
         val audioMs = a.durationMs.takeIf { it > 0 } ?: WavIO.readInfo(wav)?.durationMs ?: 0L
         val engine = transcriber.engine
-        val speed = if (elapsed > 0 && audioMs > 0) "%.1f× realtime".format(audioMs.toDouble() / elapsed) else ""
-        val summary = "${formatDuration(audioMs)} audio in ${formatDuration(elapsed)}" +
+        val speed = if (elapsed > 0 && audioMs > 0) tr("%.1f× realtime", "%.1f× Echtzeit").format(audioMs.toDouble() / elapsed) else ""
+        val summary = tr("${formatDuration(audioMs)} audio in ${formatDuration(elapsed)}", "${formatDuration(audioMs)} Audio in ${formatDuration(elapsed)}") +
             (if (speed.isNotEmpty()) " · $speed" else "") + " · $engine" + (if (engine == "Android" || model == null) "" else " · " + model.name.removePrefix("ggml-").removeSuffix(".bin"))
         WhisperLib.lastRunSummary = summary
         WhisperLib.log("[app] done: $summary, ${text.length} chars")
         if (text.isBlank()) {
-            _events.tryEmit(Event.Toast("No speech recognised ($summary)"))
+            _events.tryEmit(Event.Toast(tr("No speech recognised ($summary)", "Keine Sprache erkannt ($summary)")))
             return
         }
-        _events.tryEmit(Event.Toast("Transcribed: $summary"))
+        _events.tryEmit(Event.Toast(tr("Transcribed: $summary", "In Text umgewandelt: $summary")))
         DraftRepository.update(job.draftKey) { d ->
             val audios = d.attachments.filter { it.type == "audio" }
             val n = audios.indexOfFirst { it.uri == a.uri }.let { if (it < 0) audios.size + 1 else it + 1 }
-            val label = "🎙 Recording $n (${formatDuration(audioMs)}):\n"
+            val label = tr("🎙 Recording $n (${formatDuration(audioMs)}):\n", "🎙 Aufnahme $n (${formatDuration(audioMs)}):\n")
             d.copy(
                 text = if (d.text.isBlank()) label + text else d.text.trimEnd() + "\n\n" + label + text,
                 attachments = d.attachments.map { if (it.uri == a.uri) it.copy(transcript = text) else it }
@@ -360,11 +362,11 @@ object TranscriptionManager {
     /** Measure encoder speed for several thread counts; [onBest] receives the fastest. */
     fun runBenchmark(modelName: String, onBest: (Int) -> Unit) {
         if (_busy.value || benchJob?.isActive == true) {
-            _bench.value = BenchState(false, emptyList(), error = "Busy — wait until the transcription has finished")
+            _bench.value = BenchState(false, emptyList(), error = tr("Busy — wait until the transcription has finished", "Beschäftigt; warte, bis die Umwandlung fertig ist"))
             return
         }
         val model = modelFile(modelName) ?: run {
-            _bench.value = BenchState(false, emptyList(), error = "No speech model selected"); return
+            _bench.value = BenchState(false, emptyList(), error = tr("No speech model selected", "Kein Sprachmodell ausgewählt")); return
         }
         val cores = Runtime.getRuntime().availableProcessors()
         val counts = (listOf(2, 3, 4, 5, 6, 8) + Transcriber.defaultThreads()).filter { it in 1..cores }.distinct().sorted()
@@ -381,7 +383,7 @@ object TranscriptionManager {
                 _bench.value = null
                 throw e
             } catch (e: Throwable) {
-                _bench.value = BenchState(false, _bench.value?.results.orEmpty(), error = e.message ?: "Benchmark failed")
+                _bench.value = BenchState(false, _bench.value?.results.orEmpty(), error = e.message ?: tr("Benchmark failed", "Geschwindigkeitstest fehlgeschlagen"))
             } finally {
                 unloadWhenIdle()
             }

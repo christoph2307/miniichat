@@ -1,5 +1,6 @@
 package com.miniichat.audio
 
+import com.miniichat.util.tr
 import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -21,16 +22,16 @@ internal class PcmCapture private constructor(private val recorder: AudioRecord)
     fun start() {
         recorder.startRecording()
         if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-            throw IOException("The microphone is in use by another app")
+            throw IOException(tr("The microphone is in use by another app", "Das Mikrofon wird von einer anderen App benutzt"))
         }
     }
 
     /** Wait for the next block (up to 100 ms); returns the samples read. Throws when the microphone is gone. */
     fun read(): Int {
         val n = recorder.read(buf, 0, buf.size)
-        if (n < 0) throw IOException("The microphone stopped working (code $n)")
+        if (n < 0) throw IOException(tr("The microphone stopped working (code $n)", "Das Mikrofon funktioniert nicht mehr (Code $n)"))
         if (n == 0) {
-            if (++emptyReads > 100) throw IOException("The microphone delivers no sound")
+            if (++emptyReads > 100) throw IOException(tr("The microphone delivers no sound", "Das Mikrofon liefert keinen Ton"))
             Thread.sleep(20)
         } else emptyReads = 0
         return n
@@ -61,7 +62,7 @@ internal class PcmCapture private constructor(private val recorder: AudioRecord)
             val minBuf = AudioRecord.getMinBufferSize(
                 WavIO.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
             )
-            if (minBuf <= 0) throw IOException("Audio recording not supported on this device")
+            if (minBuf <= 0) throw IOException(tr("Audio recording not supported on this device", "Dieses Gerät unterstützt keine Audioaufnahme"))
             // 2 s, so nothing is lost when a busy phone lets the reading thread wait
             val bufSize = maxOf(minBuf * 2, WavIO.SAMPLE_RATE * 2 * 2)
             val rec = runCatching {
@@ -70,7 +71,7 @@ internal class PcmCapture private constructor(private val recorder: AudioRecord)
             }.getOrNull()
             if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
                 rec?.release()
-                throw IOException("Microphone unavailable")
+                throw IOException(tr("Microphone unavailable", "Mikrofon nicht verfügbar"))
             }
             return PcmCapture(rec)
         }

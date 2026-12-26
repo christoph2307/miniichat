@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -185,7 +186,7 @@ fun AppRoot(vm: ChatViewModel) {
         browserRequest?.let { url ->
             vm.consumeBrowserRequest()
             runCatching { appCtx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
-                .onFailure { vm.showToast(it.message ?: "No browser") }
+                .onFailure { vm.showToast(it.message ?: tr("No browser", "Kein Browser")) }
         }
     }
     val gatewayLogin by vm.gatewayLogin.collectAsState()
@@ -281,7 +282,7 @@ fun AppRoot(vm: ChatViewModel) {
                 if (screen != Screen.Chat) chatReturn = screen
                 vm.openConversation(chatId); screen = Screen.Chat
             }
-            else vm.showToast("The source chat was deleted")
+            else vm.showToast(tr("The source chat was deleted", "Der Ursprungs-Chat wurde gelöscht"))
         }
     }
     val savedMessageIds = remember(wikiIndex, activeId) {
@@ -600,7 +601,7 @@ fun AppRoot(vm: ChatViewModel) {
                     onChange = { vm.updateSettings(it) },
                     onUseModel = { file ->
                         vm.selectModel(com.miniichat.llm.LocalLlm.PROVIDER_ID, file)
-                        vm.showToast("On-device model selected for chat")
+                        vm.showToast(tr("On-device model selected for chat", "Modell auf dem Gerät für den Chat ausgewählt"))
                     },
                     onUnload = { vm.unloadLocalModel() }
                 )
@@ -1008,8 +1009,8 @@ fun AppRoot(vm: ChatViewModel) {
     }
 
     error?.let { msg ->
-        val needsProviderFix = msg.contains("provider", ignoreCase = true)
-            || msg.contains("api key", ignoreCase = true)
+        val needsProviderFix = msg.contains("provider", ignoreCase = true) || msg.contains("Anbieter")
+            || msg.contains("api key", ignoreCase = true) || msg.contains("API-Schlüssel")
             || msg.contains("model", ignoreCase = true)
             || msg.contains("401")
             || msg.contains("403")

@@ -1,5 +1,6 @@
 package com.miniichat.projects
 
+import com.miniichat.util.tr
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -48,7 +49,7 @@ object ProjectActions {
                 else -> JsonArray(emptyList())
             }
             Parsed(arr.filterIsInstance<JsonObject>(), visible, true)
-        }.getOrElse { Parsed(emptyList(), visible, true, "Could not read the actions block: ${it.message}") }
+        }.getOrElse { Parsed(emptyList(), visible, true, tr("Could not read the actions block: ${it.message}", "Der Aktionsblock ist nicht lesbar: ${it.message}")) }
     }
 
     /** Hide a (possibly still streaming) actions block from the displayed text. */
@@ -87,6 +88,7 @@ object ProjectActions {
         locale: Locale = Locale.getDefault(),
         newId: (ItemKind) -> String = { ProjectItem.newId(it) }
     ): Result {
+        fun t(en: String, de: String) = if (locale.language == "de") de else en
         var proj = project
         val map = LinkedHashMap<String, ProjectItem>().apply { items.forEach { put(it.id, it) } }
         val changes = mutableListOf<ItemChange>()
@@ -108,23 +110,23 @@ object ProjectActions {
                     if (title.isBlank()) continue
                     val rawDate = a.s("date")
                     var date = rawDate?.let { Dates.normDate(it) }
-                    if (rawDate != null && date == null) warn = "Could not read the date \"$rawDate\""
+                    if (rawDate != null && date == null) warn = t("Could not read the date \"$rawDate\"", "Datum „$rawDate“ nicht lesbar")
                     val rawTime = a.s("time")
                     val time = rawTime?.let { Dates.normTime(it) }
-                    if (rawTime != null && time == null) warn = "Could not read the time \"$rawTime\""
+                    if (rawTime != null && time == null) warn = t("Could not read the time \"$rawTime\"", "Uhrzeit „$rawTime“ nicht lesbar")
                     if (kind == ItemKind.APPOINTMENT && date == null) {
                         kind = ItemKind.TASK
-                        warn = (warn?.let { "$it. " } ?: "") + "No date given, saved as a task"
+                        warn = (warn?.let { "$it. " } ?: "") + t("No date given, saved as a task", "Kein Datum angegeben, als Aufgabe gespeichert")
                     }
                     if (date != null && LocalDate.parse(date).isBefore(today.minusDays(1)) && kind == ItemKind.APPOINTMENT) {
-                        warn = "Date lies in the past"
+                        warn = t("Date lies in the past", "Das Datum liegt in der Vergangenheit")
                     }
                     val dup = map.values.firstOrNull {
                         it.isOpen && it.kind == kind && it.title.equals(title, true) && it.date == date &&
                             (kind != ItemKind.TODO || it.list.equals(a.s("list").orEmpty(), true))
                     }
                     if (dup != null) {
-                        changes += ItemChange("skip", dup.id, "Already there: " + describe(dup, locale), warning = "duplicate")
+                        changes += ItemChange("skip", dup.id, t("Already there: ", "Schon vorhanden: ") + describe(dup, locale), warning = "duplicate")
                         continue
                     }
                     val item = ProjectItem(
@@ -147,7 +149,7 @@ object ProjectActions {
                 }
                 "update", "edit", "change", "move" -> {
                     val old = findId(a) ?: run {
-                        changes += ItemChange("skip", a.s("id").orEmpty(), "Not found: ${a.s("id") ?: "?"}", warning = "unknown id")
+                        changes += ItemChange("skip", a.s("id").orEmpty(), t("Not found: ", "Nicht gefunden: ") + (a.s("id") ?: "?"), warning = "unknown id")
                         null
                     } ?: continue
                     var warn: String? = null
@@ -156,11 +158,11 @@ object ProjectActions {
                     ItemKind.parse(a.s("kind"))?.let { n = n.copy(kind = it) }
                     if (a.has("date")) {
                         if (a.isNull("date")) n = n.copy(date = null)
-                        else Dates.normDate(a.s("date")!!)?.let { n = n.copy(date = it) } ?: run { warn = "Could not read the date \"${a.s("date")}\"" }
+                        else Dates.normDate(a.s("date")!!)?.let { n = n.copy(date = it) } ?: run { warn = t("Could not read the date \"${a.s("date")}\"", "Datum „${a.s("date")}“ nicht lesbar") }
                     }
                     if (a.has("time")) {
                         if (a.isNull("time")) n = n.copy(time = null)
-                        else Dates.normTime(a.s("time")!!)?.let { n = n.copy(time = it) } ?: run { warn = "Could not read the time \"${a.s("time")}\"" }
+                        else Dates.normTime(a.s("time")!!)?.let { n = n.copy(time = it) } ?: run { warn = t("Could not read the time \"${a.s("time")}\"", "Uhrzeit „${a.s("time")}“ nicht lesbar") }
                     }
                     if (a.has("end")) n = n.copy(endTime = if (a.isNull("end")) null else a.s("end")?.let { Dates.normTime(it) })
                     a.s("location")?.let { n = n.copy(location = it) }
@@ -178,7 +180,7 @@ object ProjectActions {
                     if (!old.isOpen) continue
                     val n = complete(old, now)
                     map[n.id] = n
-                    val summary = if (n.isOpen) "✓ ${old.title} · next: ${formatDate(n.localDate, n.time, locale)}"
+                    val summary = if (n.isOpen) "✓ ${old.title} · ${t("next", "nächstes Mal")}: ${formatDate(n.localDate, n.time, locale)}"
                                   else "✓ ${old.title}"
                     changes += ItemChange("complete", n.id, summary, before = old, after = n)
                 }
@@ -246,7 +248,7 @@ object ProjectActions {
     fun formatDate(d: LocalDate?, time: String?, locale: Locale = Locale.getDefault(), today: LocalDate = LocalDate.now()): String {
         val datePart = d?.let {
             val wd = it.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
-            val pattern = if (it.year == today.year) "d MMM" else "d MMM yyyy"
+            val pattern = (if (locale.language == "de") "d. MMM" else "d MMM") + (if (it.year == today.year) "" else " yyyy")
             "$wd ${it.format(DateTimeFormatter.ofPattern(pattern, locale))}"
         }
         return listOfNotNull(datePart, time).joinToString(" ")

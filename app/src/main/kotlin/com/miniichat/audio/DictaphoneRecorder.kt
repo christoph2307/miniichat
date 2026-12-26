@@ -1,5 +1,6 @@
 package com.miniichat.audio
 
+import com.miniichat.util.tr
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -120,7 +121,7 @@ object DictaphoneRecorder {
                 }
             }
         } catch (e: Exception) {
-            error = e.message ?: "Recording failed"
+            error = e.message ?: tr("Recording failed", "Aufnahme fehlgeschlagen")
         }
         mic.release()
         val callback: ((FinishedRecording?) -> Unit)?

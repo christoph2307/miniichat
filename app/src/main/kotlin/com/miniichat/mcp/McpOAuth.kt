@@ -1,5 +1,6 @@
 package com.miniichat.mcp
 
+import com.miniichat.util.tr
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -83,13 +84,13 @@ object McpOAuth {
             val s = scopes.ifEmpty { m.arr("scopes_supported")?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty() }
             return ServerInfo(m.str("issuer") ?: iss, auth, token, m.str("registration_endpoint"), s, resource)
         }
-        throw McpProtocolError("The server does not offer OAuth sign-in. Use an API key / token instead.")
+        throw McpProtocolError(tr("The server does not offer OAuth sign-in. Use an API key / token instead.", "Der Server bietet keine OAuth-Anmeldung an. Nimm stattdessen einen API-Schlüssel / Token."))
     }
 
     /** Dynamic client registration (RFC 7591). Returns client id and (rarely) a secret. */
     suspend fun register(http: McpHttp, info: ServerInfo, clientName: String = "MiniiChat"): Pair<String, String?> {
         val endpoint = info.registrationEndpoint
-            ?: throw McpProtocolError("The server has no client registration; enter a token instead.")
+            ?: throw McpProtocolError(tr("The server has no client registration; enter a token instead.", "Der Server erlaubt keine Registrierung der App; gib stattdessen ein Token ein."))
         val body = buildJsonObject {
             put("client_name", clientName)
             putJsonArray("redirect_uris") { add(REDIRECT_URI) }
@@ -100,10 +101,10 @@ object McpOAuth {
         }.toString()
         val r = try { http.request("POST", endpoint, mapOf("Accept" to "application/json"), body, "application/json") }
             catch (e: McpAuthRequired) { throw e }
-            catch (e: Exception) { throw McpUnreachable(e.message ?: "unreachable", e) }
-        if (!r.ok) throw McpProtocolError("Registration failed: HTTP ${r.code} ${r.body.take(200)}")
+            catch (e: Exception) { throw McpUnreachable(e.message ?: tr("unreachable", "nicht erreichbar"), e) }
+        if (!r.ok) throw McpProtocolError(tr("Registration failed: HTTP ${r.code} ${r.body.take(200)}", "Registrierung fehlgeschlagen: HTTP ${r.code} ${r.body.take(200)}"))
         val o = McpJson.parseToJsonElement(r.body) as JsonObject
-        val id = o.str("client_id") ?: throw McpProtocolError("Registration: no client_id")
+        val id = o.str("client_id") ?: throw McpProtocolError(tr("Registration: no client_id", "Registrierung: keine client_id"))
         return id to o.str("client_secret")
     }
 
@@ -157,10 +158,10 @@ object McpOAuth {
         val body = form.joinToString("&") { (k, v) -> "$k=${enc(v)}" }
         val r = try { http.request("POST", endpoint, mapOf("Accept" to "application/json"), body, "application/x-www-form-urlencoded") }
             catch (e: McpAuthRequired) { throw e }
-            catch (e: Exception) { throw McpUnreachable(e.message ?: "unreachable", e) }
-        if (!r.ok) throw McpAuthRequired(null, "Sign-in failed: HTTP ${r.code} ${r.body.take(200)}")
+            catch (e: Exception) { throw McpUnreachable(e.message ?: tr("unreachable", "nicht erreichbar"), e) }
+        if (!r.ok) throw McpAuthRequired(null, tr("Sign-in failed: HTTP ${r.code} ${r.body.take(200)}", "Anmeldung fehlgeschlagen: HTTP ${r.code} ${r.body.take(200)}"))
         val o = McpJson.parseToJsonElement(r.body) as JsonObject
-        val access = o.str("access_token") ?: throw McpProtocolError("No access_token in answer")
+        val access = o.str("access_token") ?: throw McpProtocolError(tr("No access_token in answer", "Kein access_token in der Antwort"))
         val expiresIn = (o["expires_in"]?.jsonPrimitive?.longOrNull) ?: 0L
         return Tokens(access, o.str("refresh_token"), if (expiresIn > 0) now + expiresIn * 1000 else 0L)
     }

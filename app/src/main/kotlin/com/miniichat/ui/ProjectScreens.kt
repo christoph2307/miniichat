@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -282,7 +283,7 @@ fun ItemEditDialog(
                 }
                 OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.item_title)) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(date, { date = it }, label = { Text(stringResource(R.string.item_date)) }, singleLine = true,
-                    isError = !dateOk, placeholder = { Text("YYYY-MM-DD") }, modifier = Modifier.fillMaxWidth())
+                    isError = !dateOk, placeholder = { Text(tr("YYYY-MM-DD", "JJJJ-MM-TT")) }, modifier = Modifier.fillMaxWidth())
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Chip(stringResource(R.string.item_today), selected = date == today.toString()) { date = today.toString() }
                     Chip(stringResource(R.string.item_tomorrow), selected = date == today.plusDays(1).toString()) { date = today.plusDays(1).toString() }

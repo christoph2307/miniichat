@@ -1,5 +1,6 @@
 package com.miniichat.whisper
 
+import com.miniichat.util.tr
 import com.miniichat.audio.WavIO
 import com.miniichat.util.abortOnCancel
 import kotlinx.coroutines.Dispatchers
@@ -43,9 +44,9 @@ class Transcriber {
         if (ctxPtr != 0L && loadedPath == modelFile.absolutePath) return
         freeAll()
         if (!WhisperLib.isAvailable) {
-            throw IllegalStateException("Native whisper library failed to load: ${WhisperLib.loadError?.message}")
+            throw IllegalStateException(tr("Native whisper library failed to load: ${WhisperLib.loadError?.message}", "Die Whisper-Bibliothek konnte nicht geladen werden: ${WhisperLib.loadError?.message}"))
         }
-        if (!modelFile.exists()) throw IllegalStateException("Model not found: ${modelFile.name}")
+        if (!modelFile.exists()) throw IllegalStateException(tr("Model not found: ${modelFile.name}", "Modell nicht gefunden: ${modelFile.name}"))
         val gpu = WhisperLib.gpuBuildLoaded
         // not cancellable: a model that has just been loaded would leak otherwise
         val ptr = withContext(NonCancellable + Dispatchers.IO) {
@@ -53,7 +54,7 @@ class Transcriber {
             val fa = if (gpu) WhisperLib.gpuFlashAttention else true
             WhisperLib.guardGpu(gpu) { WhisperLib.initContext(modelFile.absolutePath, gpu, fa) }
         }
-        if (ptr == 0L) throw IllegalStateException("Failed to load model ${modelFile.name} (corrupt file?)")
+        if (ptr == 0L) throw IllegalStateException(tr("Failed to load model ${modelFile.name} (corrupt file?)", "Modell ${modelFile.name} lässt sich nicht laden (Datei beschädigt?)"))
         ctxPtr = ptr
         loadedPath = modelFile.absolutePath
     }
@@ -111,13 +112,13 @@ class Transcriber {
             if (WhisperLib.isAvailable) WhisperLib.resetAbort()
             ensureActive()
             var system = SystemSpeech.ready && !opts.translate
-            check(system || modelFile != null) { "No speech model installed (Settings → Speech recognition)" }
+            check(system || modelFile != null) { tr("No speech model installed (Settings → Speech recognition)", "Kein Sprachmodell installiert (Einstellungen → Spracherkennung)") }
             var npu = modelFile != null && NpuWhisper.usableFor(modelFile)
             if (system) freeLocked() else if (npu) freeLocked() else ensureLoaded(modelFile!!)
             engine = if (system) "Android" else if (npu) "NPU" else if (WhisperLib.hasGpuDevice()) "GPU" else "CPU"
-            val info = WavIO.readInfo(wav) ?: throw IllegalArgumentException("Unsupported audio file")
+            val info = WavIO.readInfo(wav) ?: throw IllegalArgumentException(tr("Unsupported audio file", "Nicht unterstützte Audiodatei"))
             if (info.sampleRate != WavIO.SAMPLE_RATE || info.bits != 16) {
-                throw IllegalArgumentException("Expected 16 kHz PCM16 WAV, got ${info.sampleRate} Hz / ${info.bits} bit")
+                throw IllegalArgumentException(tr("Expected 16 kHz PCM16 WAV, got ${info.sampleRate} Hz / ${info.bits} bit", "Erwartet: WAV mit 16 kHz PCM16, erhalten: ${info.sampleRate} Hz / ${info.bits} Bit"))
             }
             val totalSamples = info.dataBytes / (2 * info.channels)
             val wantedThreads = if (opts.threads > 0) opts.threads else defaultThreads()
@@ -285,8 +286,8 @@ class Transcriber {
             val freqs = (0 until cores).mapNotNull { i ->
                 runCatching { java.io.File("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq").readText().trim().toLong() / 1000 }.getOrNull()
             }
-            if (freqs.isEmpty()) return@runCatching "$cores cores"
-            "$cores cores: " + freqs.groupingBy { it }.eachCount().toSortedMap(compareByDescending { it })
+            if (freqs.isEmpty()) return@runCatching tr("$cores cores", "$cores Kerne")
+            tr("$cores cores: ", "$cores Kerne: ") + freqs.groupingBy { it }.eachCount().toSortedMap(compareByDescending { it })
                 .entries.joinToString(" ") { "${it.value}×${it.key}" } + " MHz"
         }.getOrDefault("?")
     }

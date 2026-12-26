@@ -1,5 +1,6 @@
 package com.miniichat.export
 
+import com.miniichat.util.tr
 import com.miniichat.wiki.Frontmatter
 import com.miniichat.wiki.WikiIndex
 import com.miniichat.wiki.WikiNote
@@ -23,13 +24,15 @@ import java.io.File
  */
 
 /** How `[[wikilinks]]` are written in the exported Markdown. */
-enum class LinkStyle(val label: String) {
+enum class LinkStyle(private val en: String, private val de: String = en) {
     /** Keep `[[Title]]` / `![[image.png]]` — Obsidian, Logseq, Foam, SiYuan. */
     WIKILINK("[[Wikilinks]] (Obsidian)"),
     /** `[Title](Folder/Title.md)` relative paths — GitHub, GitLab, MkDocs, most static sites. */
-    MARKDOWN_RELATIVE("[Text](relative/path.md)"),
+    MARKDOWN_RELATIVE("[Text](relative/path.md)", "[Text](relativer/Pfad.md)"),
     /** Plain text, links removed — for tools without cross-references. */
-    PLAIN("Plain text")
+    PLAIN("Plain text", "Nur Text");
+
+    val label: String get() = tr(en, de)
 }
 
 data class ExportOptions(
@@ -178,7 +181,7 @@ interface ExportTarget {
     val login: InteractiveLogin? get() = null
 
     /** Optional connectivity/auth check used by the "Test" button. */
-    suspend fun test(config: Map<String, String>): ExportResult = ExportResult(true, "No test available")
+    suspend fun test(config: Map<String, String>): ExportResult = ExportResult(true, tr("No test available", "Kein Test verfügbar"))
 
     suspend fun export(bundle: ExportBundle, config: Map<String, String>, state: ExportState, progress: ExportProgress): ExportResult
 
@@ -190,7 +193,7 @@ interface ExportTarget {
 object ExportPreparer {
 
     fun fileName(title: String): String =
-        title.replace(Regex("[\\\\/:*?\"<>|#^\\[\\]]"), " ").replace(Regex("\\s+"), " ").trim().ifBlank { "Untitled" } + ".md"
+        title.replace(Regex("[\\\\/:*?\"<>|#^\\[\\]]"), " ").replace(Regex("\\s+"), " ").trim().ifBlank { tr("Untitled", "Ohne Titel") } + ".md"
 
     fun prepare(
         selected: List<WikiNote>,
@@ -231,7 +234,7 @@ object ExportPreparer {
             }.let { b ->
                 if (!options.includeBacklinks) b else {
                     val back = index.backlinks[n.id].orEmpty().mapNotNull { index.byId[it]?.title }
-                    if (back.isEmpty()) b else b.trimEnd() + "\n\n## Backlinks\n" + back.joinToString("\n") { "- " + linkText(it, myDir, paths, index, options) } + "\n"
+                    if (back.isEmpty()) b else b.trimEnd() + tr("\n\n## Backlinks\n", "\n\n## Verweise hierher\n") + back.joinToString("\n") { "- " + linkText(it, myDir, paths, index, options) } + "\n"
                 }
             }
             val md = (if (options.includeFrontmatter) Frontmatter.write(n) else "") + body.trimEnd() + "\n"

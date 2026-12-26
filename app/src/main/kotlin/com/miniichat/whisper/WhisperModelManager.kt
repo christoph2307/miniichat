@@ -1,5 +1,6 @@
 package com.miniichat.whisper
 
+import com.miniichat.util.tr
 import android.content.Context
 import android.net.Uri
 import com.miniichat.util.downloadResumable
@@ -73,12 +74,12 @@ class WhisperModelManager(
                 }
                 ensureActive()
                 if (target.exists()) target.delete()
-                if (!part.renameTo(target)) throw RuntimeException("Could not move model file")
+                if (!part.renameTo(target)) throw RuntimeException(tr("Could not move model file", "Modelldatei lässt sich nicht verschieben"))
                 _downloads.update { it - fileName }
                 refresh()
             } catch (e: Exception) {
                 if (isActive) {
-                    _downloads.update { it + (fileName to DownloadProgress(0, 0, e.message ?: "Download failed")) }
+                    _downloads.update { it + (fileName to DownloadProgress(0, 0, e.message ?: tr("Download failed", "Download fehlgeschlagen"))) }
                 }
             } finally {
                 jobs.remove(fileName, coroutineContext.job)
@@ -113,10 +114,10 @@ class WhisperModelManager(
         val tmp = File(dir, "$name.import")
         try {
             app.contentResolver.openInputStream(uri).use { input ->
-                requireNotNull(input) { "Cannot open file" }
+                requireNotNull(input) { tr("Cannot open file", "Datei lässt sich nicht öffnen") }
                 FileOutputStream(tmp).use { input.copyTo(it, 256 * 1024) }
             }
-            if (!tmp.renameTo(target)) throw java.io.IOException("Could not store the model file")
+            if (!tmp.renameTo(target)) throw java.io.IOException(tr("Could not store the model file", "Die Modelldatei konnte nicht gespeichert werden"))
         } finally {
             tmp.delete()
         }

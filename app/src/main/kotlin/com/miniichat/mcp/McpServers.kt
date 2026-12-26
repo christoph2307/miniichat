@@ -1,5 +1,6 @@
 package com.miniichat.mcp
 
+import com.miniichat.util.tr
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -126,7 +127,7 @@ class McpConnection(
             McpAuthType.BEARER -> if (c.token.isBlank()) emptyMap() else mapOf("Authorization" to "Bearer ${c.token.trim()}")
             McpAuthType.HEADER -> if (c.headerName.isBlank()) emptyMap() else mapOf(c.headerName.trim() to c.token.trim())
             McpAuthType.OAUTH -> {
-                if (c.oauthAccessToken.isBlank()) throw McpAuthRequired(null, "Not signed in")
+                if (c.oauthAccessToken.isBlank()) throw McpAuthRequired(null, tr("Not signed in", "Nicht angemeldet"))
                 if (expired(c)) refreshLock.withLock { refreshLocked() }
                 mapOf("Authorization" to "Bearer ${config.oauthAccessToken}")
             }
@@ -139,7 +140,7 @@ class McpConnection(
         stored()?.let { config = config.withTokensOf(it) }
         val c = config
         if (!expired(c)) return
-        if (c.oauthRefreshToken.isBlank() || c.oauthTokenEndpoint.isBlank()) throw McpAuthRequired(null, "Sign-in expired")
+        if (c.oauthRefreshToken.isBlank() || c.oauthTokenEndpoint.isBlank()) throw McpAuthRequired(null, tr("Sign-in expired", "Anmeldung abgelaufen"))
         // not cancellable: once the server has answered, the old refresh token is worthless
         withContext(NonCancellable) {
             val t = McpOAuth.refresh(http, c.oauthTokenEndpoint, c.oauthClientId, c.oauthRefreshToken,

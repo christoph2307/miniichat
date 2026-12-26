@@ -1,5 +1,6 @@
 package com.miniichat.documents
 
+import com.miniichat.util.tr
 import android.content.Context
 import android.net.Uri
 import com.miniichat.data.Attachment
@@ -66,20 +67,20 @@ class DocumentFiles(private val context: Context) {
     /** Text for the AI; says so when there is none. */
     fun textOf(att: Attachment, max: Int): String {
         val text = synchronized(texts) { texts[att.uri] } ?: run {
-            val file = fileOf(att) ?: return "(file no longer available)"
+            val file = fileOf(att) ?: return tr("(file no longer available)", "(Datei nicht mehr vorhanden)")
             try {
                 (if (TextFile.matches(att.name, att.mimeType)) TextFile.read(file, att.name, att.mimeType).take(MAX_TEXT)
                 else DocumentReader.read(file).let { d -> if (d.hasText) d.asText(MAX_TEXT) else "" })
                     .also { synchronized(texts) { texts[att.uri] = it } }
             } catch (e: UnreadableDocument) {
                 AppLog.e("document not readable", e)
-                return if (e.password) "(password-protected, content not readable)" else "(content not readable)"
+                return if (e.password) tr("(password-protected, content not readable)", "(passwortgeschützt, Inhalt nicht lesbar)") else tr("(content not readable)", "(Inhalt nicht lesbar)")
             } catch (e: Exception) {   // one bad file must not stop the search index
                 AppLog.e("file not readable", e)
-                return "(content not readable)"
+                return tr("(content not readable)", "(Inhalt nicht lesbar)")
             }
         }
-        return if (text.isBlank()) "(no text inside, probably scanned pages)" else if (text.length > max) text.take(max) + "\n[…]" else text
+        return if (text.isBlank()) tr("(no text inside, probably scanned pages)", "(kein Text enthalten, vermutlich eingescannte Seiten)") else if (text.length > max) text.take(max) + "\n[…]" else text
     }
 
     /** Only the text, null when there is none. */

@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -197,14 +198,14 @@ private fun AssistantRow(
         IconButton(onClick = onEdit) {
             Icon(
                 Icons.Default.Edit,
-                contentDescription = "edit",
+                contentDescription = tr("edit", "Bearbeiten"),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         IconButton(onClick = onDelete, enabled = canDelete) {
             Icon(
                 Icons.Default.Delete,
-                contentDescription = "delete",
+                contentDescription = tr("delete", "Löschen"),
                 tint = if (canDelete) MaterialTheme.colorScheme.onSurfaceVariant
                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
             )

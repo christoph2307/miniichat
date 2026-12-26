@@ -1,5 +1,6 @@
 package com.miniichat.mail
 
+import com.miniichat.util.tr
 import kotlinx.serialization.Serializable
 
 enum class MailKind { IMAP, EWS }
@@ -74,7 +75,7 @@ interface MailSource {
     suspend fun download(remoteId: String): ByteArray
 }
 
-class MailAuthFailed(message: String = "Login failed") : Exception(message)
+class MailAuthFailed(message: String = tr("Login failed", "Anmeldung fehlgeschlagen")) : Exception(message)
 class MailUnreachable(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /** Merge a fresh listing into the stored headers: keeps assignments and downloads, adds new mails. */

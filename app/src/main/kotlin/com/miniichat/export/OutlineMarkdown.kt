@@ -1,5 +1,7 @@
 package com.miniichat.export
 
+import com.miniichat.util.tr
+
 /**
  * Turns the wiki's Obsidian-flavoured Markdown into Markdown that Outline renders properly.
  * Wikilinks and embeds are left alone (the Outline target resolves them to documents / uploads).
@@ -20,11 +22,12 @@ object OutlineMarkdown {
     private val TASK_DATE = Regex("\\s*(📅|⏳|🛫|✅)\\s*(\\d{4}-\\d{2}-\\d{2})")
     private val TASK_TIME = Regex("\\s*⏰\\s*(\\d{1,2}:\\d{2})(?:–(\\d{1,2}:\\d{2}))?")
     private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+    private val MONTHS_DE = listOf("Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sep.", "Okt.", "Nov.", "Dez.")
 
     fun convert(markdown: String): String {
         var t = markdown.replace("\r\n", "\n")
         t = COMMENT.replace(t, "")
-        t = QUERY.replace(t, "_(Obsidian query: not available in Outline)_")
+        t = QUERY.replace(t, tr("_(Obsidian query: not available in Outline)_", "_(Obsidian-Abfrage: in Outline nicht verfügbar)_"))
         t = BLOCK_REF.replace(t) { m -> "[[" + m.groupValues[1] + m.groupValues[2] + "]]" }
         t = BLOCK_ID.replace(t, "")
         t = callouts(t)
@@ -63,7 +66,7 @@ object OutlineMarkdown {
         val p = iso.split("-")
         val m = p.getOrNull(1)?.toIntOrNull() ?: return iso
         val d = p.getOrNull(2)?.toIntOrNull() ?: return iso
-        return "$d ${MONTHS.getOrElse(m - 1) { "" }} ${p[0]}"
+        return if (tr("en", "de") == "de") "$d. ${MONTHS_DE.getOrElse(m - 1) { "" }} ${p[0]}" else "$d ${MONTHS.getOrElse(m - 1) { "" }} ${p[0]}"
     }
 
     /** `- [ ] Van 📅 2026-01-10 ⏰ 09:00` → `- [ ] Van · 10 Jan 2026, 09:00` (done date in brackets). */
@@ -82,6 +85,6 @@ object OutlineMarkdown {
         val whenText = listOfNotNull(due, time).joinToString(", ")
         return rest.trimEnd() +
             (if (whenText.isNotEmpty()) " · $whenText" else "") +
-            (done?.let { " (done $it)" } ?: "")
+            (done?.let { tr(" (done $it)", " (erledigt $it)") } ?: "")
     }
 }

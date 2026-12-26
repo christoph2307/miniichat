@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -378,7 +379,7 @@ private fun PlanTaskDialog(initial: PlanTask, all: List<PlanTask>, onDismiss: ()
                         label = { Text(stringResource(R.string.plan_hours)) }, singleLine = true, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                     OutlinedTextField(due, { due = it.take(10) }, label = { Text(stringResource(R.string.plan_due)) },
-                        placeholder = { Text("yyyy-mm-dd") }, singleLine = true, isError = !dueOk, modifier = Modifier.weight(1f))
+                        placeholder = { Text(tr("yyyy-mm-dd", "JJJJ-MM-TT")) }, singleLine = true, isError = !dueOk, modifier = Modifier.weight(1f))
                 }
                 Text(stringResource(R.string.plan_priority), style = MaterialTheme.typography.labelMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

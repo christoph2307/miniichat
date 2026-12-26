@@ -1,5 +1,7 @@
 package com.miniichat.llm
 
+import com.miniichat.util.tr
+
 /** Called from native code for every generated piece (UTF-8 bytes); return false to stop. */
 interface TokenListener {
     fun onToken(bytes: ByteArray): Boolean
@@ -16,7 +18,7 @@ object LlamaLib {
     @Volatile var useNpu = false
 
     val loadError: Throwable? by lazy {
-        if (!cpuSupported) UnsupportedOperationException("This CPU is not supported for on-device models (needs 64-bit ARMv8.2 with dot product)")
+        if (!cpuSupported) UnsupportedOperationException(tr("This CPU is not supported for on-device models (needs 64-bit ARMv8.2 with dot product)", "Dieser Prozessor unterstützt keine Modelle auf dem Gerät (nötig: 64-Bit-ARMv8.2 mit Dot Product)"))
         else if (useNpu && runCatching { System.loadLibrary("llama_jni_npu") }.isSuccess) { npuBuildLoaded = true; null }
         else runCatching { System.loadLibrary("llama_jni") }.exceptionOrNull()
     }

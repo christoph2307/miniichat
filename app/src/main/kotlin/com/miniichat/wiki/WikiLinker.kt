@@ -1,5 +1,6 @@
 package com.miniichat.wiki
 
+import com.miniichat.util.tr
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -34,7 +35,9 @@ object WikiLinker {
         val summary: String? = null
     )
 
-    const val SYSTEM_PROMPT = """You are the librarian of a scientist's personal research wiki (Obsidian-style Markdown).
+    val SYSTEM_PROMPT: String get() = tr(ENGLISH, GERMAN)
+
+    private const val ENGLISH = """You are the librarian of a scientist's personal research wiki (Obsidian-style Markdown).
 You receive an INDEX of the existing notes (title, folder, tags, one-line summary) and one NOTE.
 Your job: decide how the NOTE should be connected to the rest of the wiki.
 
@@ -56,15 +59,37 @@ Reply with JSON only — no Markdown fences, no prose — exactly this shape:
 {"links":[{"target":"Exact Title","anchor":"phrase from note or null","reason":"...","new":false}],
  "tags":["..."],"folder":"...","aliases":["..."],"summary":"..."}"""
 
+    private const val GERMAN = """Du bist der Bibliothekar eines persönlichen Forschungs-Wikis (Markdown im Obsidian-Stil).
+Du bekommst einen INDEX der vorhandenen Notizen (Titel, Ordner, Schlagwörter, Zusammenfassung in einer Zeile) und eine NOTIZ.
+Deine Aufgabe: Entscheide, wie die NOTIZ mit dem Rest des Wikis verbunden werden soll.
+
+Regeln
+- Verlinke nur Titel, die im INDEX stehen, genau so geschrieben wie im INDEX.
+- Ausnahme: Du darfst höchstens 3 NEUE Notizen für zentrale Begriffe vorschlagen (Probe, Gerät, Methode, Projekt,
+  Person), die klar eine eigene Seite verdienen; markiere sie mit "new": true.
+- Gib zu jedem Link einen "anchor" an: eine WÖRTLICH aus dem Text der NOTIZ kopierte Stelle (Groß-/Kleinschreibung beachten, 1–6 Wörter),
+  an die der Link gehört. Nimm null, wenn keine Stelle passt; solche Links kommen in einen Abschnitt „Verwandt“.
+- Verlinke die Notiz nie mit sich selbst. Bevorzuge genaue Notizen (gleiche Probe, gleicher Aufbau, voriger Durchlauf
+  desselben Versuchs, zugehöriges Projekt) vor allgemeinen. Höchstens 15 Links.
+- "tags": bis zu 6 deutsche Schlagwörter in Kleinschreibung mit Bindestrich, ohne '#'; nutze wenn möglich Schlagwörter aus dem INDEX.
+- "folder": der beste virtuelle Ordnerpfad für die NOTIZ ("Projekte/Name/Versuche"); nutze vorhandene Ordner.
+- "aliases": andere Namen/Abkürzungen, unter denen die NOTIZ vermutlich erwähnt wird (höchstens 3).
+- "summary": ein deutscher Satz, der die NOTIZ beschreibt.
+- "reason": auf Deutsch, höchstens 12 Wörter, warum der Link passt.
+
+Antworte nur mit JSON (keine Markdown-Zäune, kein Text davor oder danach), genau in dieser Form:
+{"links":[{"target":"Genauer Titel","anchor":"Stelle aus der Notiz oder null","reason":"...","new":false}],
+ "tags":["..."],"folder":"...","aliases":["..."],"summary":"..."}"""
+
     fun userPrompt(note: WikiNote, index: WikiIndex, extraFolders: Collection<String>, maxBodyChars: Int = 12_000): String = buildString {
-        append("## FOLDERS\n")
+        append(tr("## FOLDERS\n", "## ORDNER\n"))
         index.folders(extraFolders).forEach { append("- ").append(it).append('\n') }
         append("\n## INDEX\n")
         append(index.digest(maxNotes = 400, excludeId = note.id))
-        append("\n## NOTE\n")
-        append("Title: ").append(note.title).append('\n')
-        append("Folder: ").append(note.folder.ifBlank { "(none)" }).append('\n')
-        append("Tags: ").append(note.tags.joinToString(", ").ifBlank { "(none)" }).append("\n\n")
+        append(tr("\n## NOTE\n", "\n## NOTIZ\n"))
+        append(tr("Title: ", "Titel: ")).append(note.title).append('\n')
+        append(tr("Folder: ", "Ordner: ")).append(note.folder.ifBlank { tr("(none)", "(keine)") }).append('\n')
+        append(tr("Tags: ", "Schlagwörter: ")).append(note.tags.joinToString(", ").ifBlank { tr("(none)", "(keine)") }).append("\n\n")
         append(note.body.take(maxBodyChars))
     }
 
@@ -73,13 +98,16 @@ Reply with JSON only — no Markdown fences, no prose — exactly this shape:
      * come with frontmatter and links to existing pages.
      */
     fun chatContext(index: WikiIndex, extraFolders: Collection<String>, maxNotes: Int = 150): String = buildString {
-        append("\n\n---\nThe user keeps an Obsidian-style wiki. When you produce documentation, return ONE Markdown document that ")
-        append("starts with YAML frontmatter:\n---\ntitle: <concise title>\nfolder: <virtual folder, reuse one below>\ntags: [tag-a, tag-b]\n---\n")
-        append("Reference existing notes with [[Exact Title]] (or [[Exact Title|text]]) where relevant; do not invent links to notes that are not listed.\n")
+        append(tr("\n\n---\nThe user keeps an Obsidian-style wiki. When you produce documentation, return ONE Markdown document that " +
+            "starts with YAML frontmatter:\n---\ntitle: <concise title>\nfolder: <virtual folder, reuse one below>\ntags: [tag-a, tag-b]\n---\n" +
+            "Reference existing notes with [[Exact Title]] (or [[Exact Title|text]]) where relevant; do not invent links to notes that are not listed.\n",
+            "\n\n---\nDer Nutzer führt ein Wiki im Obsidian-Stil. Wenn du Dokumentation schreibst, gib EIN Markdown-Dokument auf Deutsch zurück, das " +
+            "mit YAML-Frontmatter beginnt (die Feldnamen bleiben englisch):\n---\ntitle: <kurzer deutscher Titel>\nfolder: <virtueller Ordner, nutze einen von unten>\ntags: [schlagwort-a, schlagwort-b]\n---\n" +
+            "Verweise wo passend mit [[Genauer Titel]] (oder [[Genauer Titel|Text]]) auf vorhandene Notizen; erfinde keine Links zu Notizen, die nicht aufgeführt sind.\n"))
         val folders = index.folders(extraFolders)
-        if (folders.isNotEmpty()) append("Folders: ").append(folders.joinToString(", ")).append('\n')
+        if (folders.isNotEmpty()) append(tr("Folders: ", "Ordner: ")).append(folders.joinToString(", ")).append('\n')
         if (index.notes.isNotEmpty()) {
-            append("Existing notes:\n")
+            append(tr("Existing notes:\n", "Vorhandene Notizen:\n"))
             append(index.digest(maxNotes = maxNotes, withSummary = false))
         }
     }
@@ -90,9 +118,9 @@ Reply with JSON only — no Markdown fences, no prose — exactly this shape:
     fun parse(reply: String): Result {
         val start = reply.indexOf('{')
         val end = reply.lastIndexOf('}')
-        if (start < 0 || end <= start) throw IllegalArgumentException("The model did not return JSON")
+        if (start < 0 || end <= start) throw IllegalArgumentException(tr("The model did not return JSON", "Das Modell hat kein JSON geliefert"))
         val obj = json.parseToJsonElement(reply.substring(start, end + 1)) as? JsonObject
-            ?: throw IllegalArgumentException("Unexpected JSON")
+            ?: throw IllegalArgumentException(tr("Unexpected JSON", "Unerwartetes JSON"))
         fun str(o: JsonObject, k: String) = (o[k] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() && it != "null" }
         fun strList(k: String) = (obj[k] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
             ?.filter { it.isNotEmpty() }.orEmpty()
@@ -182,7 +210,7 @@ Reply with JSON only — no Markdown fences, no prose — exactly this shape:
             val nextHeading = Regex("^#{1,6} ", RegexOption.MULTILINE).find(after)?.range?.first ?: after.length
             val section = after.substring(0, nextHeading).trimEnd()
             body.substring(0, m.range.last + 1) + section + "\n" + lines + "\n" + after.substring(nextHeading).let { if (it.isNotEmpty()) "\n$it" else "" }
-        } else body.trimEnd() + "\n\n## Related\n" + lines + "\n"
+        } else body.trimEnd() + tr("\n\n## Related\n", "\n\n## Verwandt\n") + lines + "\n"
     }
 }
 

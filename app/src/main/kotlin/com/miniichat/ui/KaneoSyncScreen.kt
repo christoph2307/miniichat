@@ -1,5 +1,6 @@
 package com.miniichat.ui
 
+import com.miniichat.util.tr
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -343,7 +344,7 @@ private fun fieldLabel(f: Field): String = stringResource(when (f) {
 
 /** "2027-01-10 09:00" → "Sun, 10 Jan 2027 09:00". */
 private fun readableDue(s: String): String = runCatching {
-    LocalDate.parse(s.take(10)).format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy")) + s.drop(10)
+    LocalDate.parse(s.take(10)).format(DateTimeFormatter.ofPattern(tr("EEE, d MMM yyyy", "EEE, d. MMM yyyy"))) + s.drop(10)
 }.getOrDefault(s)
 
 /** Changed tasks: one line per field, old value struck through → new value. New tasks: their values on one line, then the notes. */
