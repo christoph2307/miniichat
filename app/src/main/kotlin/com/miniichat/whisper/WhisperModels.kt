@@ -4,7 +4,7 @@ import com.miniichat.util.tr
 
 /** A downloadable ggml whisper model. */
 data class WhisperModel(
-    val id: String,              // file stem, e.g. "base-q5_1" → ggml-base-q5_1.bin
+    val id: String,              // file stem, e.g. "base-q8_0" → ggml-base-q8_0.bin
     val label: String,
     val sizeMb: Int,
     val englishOnly: Boolean = false,
@@ -24,37 +24,51 @@ object WhisperModels {
     /** Built by .github/workflows/german-model.yml in this repository (release "whisper-models"). */
     const val GERMAN_RELEASE = "https://github.com/christoph2307/miniichat/releases/download/whisper-models"
 
+    /**
+     * q8_0 first: whisper.cpp has fast ARM code (dot product / i8mm) for q8_0, but not for q5_0 and q5_1.
+     * Those are smaller, yet take about three times as long.
+     */
     val catalog: List<WhisperModel> get() = listOf(
-        WhisperModel("large-v3-turbo-german-q5_0", tr("Large v3 Turbo · Deutsch (quantized)", "Large v3 Turbo · Deutsch (quantisiert)"), 547,
-            note = tr("Recommended for German: digits, units, punctuation; use with fast mode for short clips", "Empfohlen für Deutsch: Ziffern, Einheiten, Satzzeichen; für kurze Clips mit Schnellmodus"),
-            customUrl = "$GERMAN_RELEASE/ggml-large-v3-turbo-german-q5_0.bin"),
-        WhisperModel("medium-german-q5_0", tr("Medium · Deutsch (quantized)", "Medium · Deutsch (quantisiert)"), 539,
-            note = tr("≈1.5× faster than Large v3 Turbo, but less accurate: spells out numbers (\"vier Komma zwei\"), misheard words in tests", "≈1,5× schneller als Large v3 Turbo, aber ungenauer: schreibt Zahlen aus (\"vier Komma zwei\"), in Tests verhörte Wörter"),
-            customUrl = "$GERMAN_RELEASE/ggml-medium-german-q5_0.bin"),
-        WhisperModel("medium-german-q8_0", "Medium · Deutsch (q8_0)", 823,
-            note = tr("German Medium fine-tune, higher precision (same caveats as q5_0)", "Für Deutsch nachtrainiertes Medium, höhere Präzision (gleiche Einschränkungen wie q5_0)"),
-            customUrl = "$GERMAN_RELEASE/ggml-medium-german-q8_0.bin"),
         WhisperModel("large-v3-turbo-german-q8_0", "Large v3 Turbo · Deutsch (q8_0)", 834,
-            note = tr("German fine-tune, higher precision — slower than q5_0 on the CPU", "Für Deutsch nachtrainiert, höhere Präzision, auf der CPU langsamer als q5_0"),
+            note = tr("Recommended for German: digits, units, punctuation; about 3× faster than q5_0", "Empfohlen für Deutsch: Ziffern, Einheiten, Satzzeichen; etwa 3× schneller als q5_0"),
             customUrl = "$GERMAN_RELEASE/ggml-large-v3-turbo-german-q8_0.bin"),
+        WhisperModel("large-v3-turbo-q8_0", "Large v3 Turbo (q8_0)", 834, note = tr("best quality/speed trade-off on flagship phones", "bestes Verhältnis von Qualität und Tempo auf Spitzengeräten")),
+        WhisperModel("medium-german-q8_0", "Medium · Deutsch (q8_0)", 785,
+            note = tr("≈1.5× faster than Large v3 Turbo, but less accurate: spells out numbers (\"vier Komma zwei\"), misheard words in tests", "≈1,5× schneller als Large v3 Turbo, aber ungenauer: schreibt Zahlen aus (\"vier Komma zwei\"), in Tests verhörte Wörter"),
+            customUrl = "$GERMAN_RELEASE/ggml-medium-german-q8_0.bin"),
+        WhisperModel("small-q8_0", "Small (q8_0)", 252, note = tr("for phones with little memory", "für Handys mit wenig Speicher")),
+        WhisperModel("base-q8_0", "Base (q8_0)", 78, note = tr("fast, rough", "schnell, grob")),
+        WhisperModel("tiny-q8_0", "Tiny (q8_0)", 42, note = tr("fastest, lowest accuracy", "am schnellsten, geringste Genauigkeit")),
+        WhisperModel("large-v3-turbo-german-q5_0", "Large v3 Turbo · Deutsch (q5_0)", 547,
+            note = tr("smaller file, but slow", "kleinere Datei, aber langsam"),
+            customUrl = "$GERMAN_RELEASE/ggml-large-v3-turbo-german-q5_0.bin"),
+        WhisperModel("large-v3-turbo-q5_0", "Large v3 Turbo (q5_0)", 547, note = tr("smaller file, but slow", "kleinere Datei, aber langsam")),
+        WhisperModel("medium-german-q5_0", "Medium · Deutsch (q5_0)", 514, note = tr("smaller file, but slow", "kleinere Datei, aber langsam"),
+            customUrl = "$GERMAN_RELEASE/ggml-medium-german-q5_0.bin"),
+        WhisperModel("medium-q5_0", "Medium (q5_0)", 514, note = tr("smaller file, but slow", "kleinere Datei, aber langsam")),
+        WhisperModel("medium-q8_0", "Medium (q8_0)", 785),
+        WhisperModel("small-q5_1", "Small (q5_1)", 181, note = tr("smaller file, but slow", "kleinere Datei, aber langsam")),
+        WhisperModel("base-q5_1", "Base (q5_1)", 57),
+        WhisperModel("tiny-q5_1", "Tiny (q5_1)", 31),
         WhisperModel("large-v3-turbo-german", "Large v3 Turbo · Deutsch", 1620,
-            note = tr("German fine-tune, unquantized — most accurate, slow", "Für Deutsch nachtrainiert, unquantisiert: am genauesten, langsam"),
+            note = tr("German fine-tune, unquantized", "Für Deutsch nachtrainiert, unquantisiert"),
             customUrl = "https://huggingface.co/cstr/whisper-large-v3-turbo-german-ggml/resolve/main/ggml-model.bin"),
-        WhisperModel("tiny-q5_1", tr("Tiny (quantized)", "Tiny (quantisiert)"), 31, note = tr("fastest, lowest accuracy", "am schnellsten, geringste Genauigkeit")),
-        WhisperModel("tiny", "Tiny", 75),
-        WhisperModel("tiny.en", "Tiny · English", 75, englishOnly = true),
-        WhisperModel("base-q5_1", tr("Base (quantized)", "Base (quantisiert)"), 57, note = tr("good default for phones", "gute Standardwahl für Handys")),
-        WhisperModel("base", "Base", 142),
-        WhisperModel("base.en", "Base · English", 142, englishOnly = true),
-        WhisperModel("small-q5_1", tr("Small (quantized)", "Small (quantisiert)"), 181, note = tr("recommended for German/technical speech", "empfohlen für Deutsch und Fachsprache")),
+        WhisperModel("large-v3-turbo", "Large v3 Turbo", 1620),
+        WhisperModel("medium", "Medium", 1500),
         WhisperModel("small", "Small", 466),
         WhisperModel("small.en", "Small · English", 466, englishOnly = true),
-        WhisperModel("medium-q5_0", tr("Medium (quantized)", "Medium (quantisiert)"), 514, note = tr("slow on phones, high accuracy", "langsam auf Handys, hohe Genauigkeit")),
-        WhisperModel("large-v3-turbo-q5_0", tr("Large v3 Turbo (quantized)", "Large v3 Turbo (quantisiert)"), 547, note = tr("best quality/speed trade-off on flagship phones", "bestes Verhältnis von Qualität und Tempo auf Spitzengeräten")),
-        WhisperModel("large-v3-turbo-q8_0", "Large v3 Turbo (q8_0)", 834, note = tr("higher precision, slower than q5_0", "höhere Präzision, langsamer als q5_0")),
-        WhisperModel("medium", "Medium", 1500),
-        WhisperModel("large-v3-turbo", "Large v3 Turbo", 1620),
+        WhisperModel("base", "Base", 142),
+        WhisperModel("base.en", "Base · English", 142, englishOnly = true),
+        WhisperModel("tiny", "Tiny", 75),
+        WhisperModel("tiny.en", "Tiny · English", 75, englishOnly = true),
     )
+
+    /** The q8_0 version of a q5 model from the catalog: same model, much faster on ARMv8.2 and newer. */
+    fun fasterVersion(fileName: String): WhisperModel? {
+        val id = catalog.firstOrNull { it.fileName == fileName }?.id ?: return null
+        val base = id.removeSuffix("-q5_0").removeSuffix("-q5_1")
+        return if (base == id) null else byId("$base-q8_0")
+    }
 
     fun byId(id: String): WhisperModel? = catalog.firstOrNull { it.id == id }
 

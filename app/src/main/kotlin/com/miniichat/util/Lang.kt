@@ -25,6 +25,9 @@ object AppLocale {
 
     /** The phone's own language, from before [apply] changed the default. */
     @Volatile private var system: Locale = Locale.getDefault()
+    /** What the phone is set to, whatever language the app is shown in. */
+    val phone: Locale get() = system
+
     private val _language = MutableStateFlow("system")
     val language: StateFlow<String> = _language.asStateFlow()
 

@@ -5,6 +5,7 @@ import com.miniichat.data.ProviderConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.timeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.client.request.headers
@@ -24,7 +25,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -104,23 +104,14 @@ class LlmClient {
     private val client = HttpClient(OkHttp) {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         install(HttpTimeout) {
-            requestTimeoutMillis = 120_000
+            requestTimeoutMillis = 60_000   // model list; chat requests have no overall limit (see CHAT_SILENCE_MS)
             connectTimeoutMillis = 30_000
-            socketTimeoutMillis = 120_000
+            socketTimeoutMillis = 60_000
         }
     }
 
     private fun chatEndpoint(baseUrl: String) = "${baseUrl.trimEnd('/')}/chat/completions"
     private fun modelsEndpoint(baseUrl: String) = "${baseUrl.trimEnd('/')}/models"
-
-    /** Best-effort parse of a value that may be a number, bool, or string. */
-    private fun coerceToJson(v: String): JsonElement {
-        if (v.equals("true", true)) return JsonPrimitive(true)
-        if (v.equals("false", true)) return JsonPrimitive(false)
-        v.toDoubleOrNull()?.let { return JsonPrimitive(it) }
-        v.toLongOrNull()?.let { return JsonPrimitive(it) }
-        return JsonPrimitive(v)
-    }
 
     private fun buildRequestBody(
         provider: ProviderConfig,
@@ -265,6 +256,11 @@ class LlmClient {
             )
             var retry = false
             client.preparePost(chatEndpoint(provider.baseUrl)) {
+                // a long answer may take as long as it takes; only silence ends the request
+                timeout {
+                    requestTimeoutMillis = HttpTimeout.INFINITE_TIMEOUT_MS
+                    socketTimeoutMillis = CHAT_SILENCE_MS
+                }
                 contentType(ContentType.Application.Json)
                 headers {
                     if (provider.apiKey.isNotBlank()) {
@@ -301,6 +297,7 @@ class LlmClient {
                         if (payload == "[DONE]") break
                         if (payload.isEmpty()) continue
                         val obj = runCatching { json.parseToJsonElement(payload) as JsonObject }.getOrNull() ?: continue
+                        errorIn(obj)?.let { throw RuntimeException(it) }
                         val choice = (obj["choices"] as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? JsonObject ?: continue
                         val delta = choice["delta"] as? JsonObject ?: choice["message"] as? JsonObject ?: continue
                         val text = (delta["content"] as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -309,6 +306,7 @@ class LlmClient {
                     }
                 } else {
                     val obj = runCatching { json.parseToJsonElement(response.bodyAsText()) as JsonObject }.getOrNull()
+                    obj?.let { errorIn(it) }?.let { throw RuntimeException(it) }
                     val msg = ((obj?.get("choices") as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? JsonObject)
                         ?.get("message") as? JsonObject
                     val text = (msg?.get("content") as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -322,6 +320,27 @@ class LlmClient {
         }
     }
 }
+
+/** Longest wait for the next piece of an answer; reasoning models can be silent for minutes. */
+private const val CHAT_SILENCE_MS = 5 * 60_000L
+
+private val JSON_NUMBER = Regex("-?(0|[1-9]\\d*)(\\.\\d+)?([eE][+-]?\\d+)?")
+
+/** Value of an extra request field: number, true/false, or else text. Whole numbers stay whole ("5", not "5.0"). */
+internal fun coerceToJson(v: String): JsonPrimitive = when {
+    v.equals("true", true) -> JsonPrimitive(true)
+    v.equals("false", true) -> JsonPrimitive(false)
+    JSON_NUMBER.matches(v) -> v.toLongOrNull()?.let { JsonPrimitive(it) } ?: JsonPrimitive(v.toDouble())
+    else -> JsonPrimitive(v)
+}
+
+/** Message of an error that arrives with HTTP 200, in the stream or instead of the answer; null if there is none. */
+internal fun errorIn(obj: JsonObject): String? = when (val e = obj["error"]) {
+    null, kotlinx.serialization.json.JsonNull -> null
+    is JsonObject -> (e["message"] as? JsonPrimitive)?.content ?: e.toString().take(500)
+    is JsonPrimitive -> e.content
+    else -> e.toString().take(500)
+}?.takeIf { it.isNotBlank() }
 
 /** Joins streamed tool-call fragments (by index) into complete calls. */
 internal class ToolCallCollector {

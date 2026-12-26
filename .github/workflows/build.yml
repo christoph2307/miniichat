@@ -36,6 +36,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      # NPU engines (Qualcomm Hexagon): built with Qualcomm's toolchain image, kept while nothing changes
+      - name: Cached NPU engines
+        id: npu
+        uses: actions/cache@v4
+        with:
+          path: npu/build/jniLibs
+          key: npu-${{ hashFiles('npu/build.sh', 'app/src/main/cpp/**', 'llm-local/src/main/cpp/**') }}
+
+      - name: Build NPU engines
+        if: steps.npu.outputs.cache-hit != 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost   # room for the image
+          npu/build.sh
+
       # nobody installs the debug APK: only when started by hand (that run also compiles everything)
       - name: Build debug APK
         if: github.event_name == 'workflow_dispatch'
@@ -54,6 +68,10 @@ jobs:
           has arm64-v8a libwhisper_jni.so
           has arm64-v8a libwhisper_jni_v82.so
           has arm64-v8a libllama_jni.so
+          has arm64-v8a libllama_embed.so
+          has arm64-v8a libwhisper_jni_npu.so
+          has arm64-v8a libllama_jni_npu.so
+          has arm64-v8a libggml-htp-v73.so
           has armeabi-v7a libwhisper_jni.so
 
       - name: Upload debug APK (CI artifact only)

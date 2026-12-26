@@ -157,7 +157,10 @@ class ReminderReceiver : BroadcastReceiver() {
                     Reminders.ACTION_DONE, Reminders.ACTION_SNOOZE -> Reminders.handleAction(
                         context, intent.action!!, intent.getStringExtra(Reminders.EXTRA_ITEM).orEmpty(),
                         intent.getIntExtra(Reminders.EXTRA_MINUTES, 15), intent.getIntExtra(Reminders.EXTRA_NOTIFICATION, 0))
-                    else -> Reminders.reschedule(context)   // boot, time or time zone changed, app updated
+                    else -> {   // boot, time or time zone changed, app updated
+                        Reminders.reschedule(context)
+                        com.miniichat.whisper.TranscriptionManager.resumePending(context)
+                    }
                 }
             } catch (_: Throwable) {
             } finally {

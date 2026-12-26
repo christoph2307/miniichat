@@ -14,8 +14,8 @@ android {
         applicationId = "com.miniichat.lab"
         minSdk = 26
         targetSdk = 34
-        versionCode = 50
-        versionName = "1.29.0-lab"
+        versionCode = 61
+        versionName = "1.36.0"
         vectorDrawables { useSupportLibrary = true }
         // commit of this build (CI) — written to the engine log to match crash backtraces with symbols
         resValue("string", "build_sha", (System.getenv("GITHUB_SHA") ?: "local").take(7))
@@ -92,10 +92,13 @@ android {
 
     buildFeatures {
         compose = true
+        aidl = true
     }
 
     sourceSets["main"].java.srcDirs("src/main/kotlin")
     (project.findProperty("prebuiltNative") as String?)?.let { sourceSets["main"].jniLibs.srcDir(it) }  // CI: .github/scripts/reuse-native.sh
+
+    sourceSets["main"].jniLibs.srcDir("$rootDir/npu/build/jniLibs")  // NPU engines, built by npu/build.sh
 
     // Output: miniichat-1.0.1-arm64-v8a-release.apk / miniichat-1.0.1-armeabi-v7a-release.apk
     applicationVariants.all {
@@ -112,11 +115,21 @@ android {
         }
     }
 
+    // PDFBox reads its font tables from the assets, in unit tests from the classpath
+    testOptions.unitTests.isReturnDefaultValues = true
+    testOptions.unitTests.all { t ->
+        val variant = if (t.name.contains("Release")) "Release" else "Debug"
+        t.dependsOn("merge${variant}Assets")
+        t.classpath += files(layout.buildDirectory.dir("intermediates/assets/${variant.lowercase()}/merge${variant}Assets"))
+    }
+
     packaging {
         jniLibs {
             // libOpenCL.so from the Khronos ICD loader is only a link stub for :whisper-gpu;
             // at runtime the phone's own driver (/vendor/lib64/libOpenCL.so) must be used.
             excludes += setOf("**/libOpenCL.so")
+            // the NPU loads its libraries from the file system, not from inside the APK
+            useLegacyPackaging = true
         }
         resources {
             excludes += setOf(
@@ -168,6 +181,12 @@ dependencies {
     implementation(project(":whisper-opt"))
     // on-device language models (llama.cpp, arm64 only)
     implementation(project(":llm-local"))
+    // the phone's own language model (Gemini Nano), on the AI chips of all makers
+    implementation("com.google.mlkit:genai-prompt:1.0.0")
+    // the phone's own speech recognition (Gemini Nano on newer phones)
+    implementation("com.google.mlkit:genai-speech-recognition:1.0.0-beta1")
+    // text of PDF files (the pages themselves are drawn by Android)
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     // GPU (OpenCL) engine disabled — hangs the Adreno 740 during transcription (see WhisperLib.GPU_FEATURE_ENABLED)
     // implementation(project(":whisper-gpu"))
 

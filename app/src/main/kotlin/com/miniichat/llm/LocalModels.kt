@@ -43,5 +43,5 @@ object LocalModels {
     fun byFile(name: String): LocalModel? = catalog.firstOrNull { it.fileName == name }
 
     /** Short name for chips / pickers. */
-    fun label(fileName: String): String = byFile(fileName)?.label ?: fileName.removeSuffix(".gguf")
+    fun label(fileName: String): String = if (fileName == SystemModel.ID) SystemModel.LABEL else byFile(fileName)?.label ?: fileName.removeSuffix(".gguf")
 }

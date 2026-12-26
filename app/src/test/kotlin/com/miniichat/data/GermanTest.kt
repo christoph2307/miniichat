@@ -13,6 +13,7 @@ import com.miniichat.wiki.WikiMerge
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -107,5 +108,24 @@ class GermanTest {
         val a = ProjectActions.extract("```project-actions\n{\"actions\":[{\"op\":\"add\",\"kind\":\"appointment\",\"title\":\"Arzt\"}]}\n```").actions
         val c = ProjectActions.apply(a, Project("p", "P"), emptyList(), 0, LocalDate.of(2027, 1, 1), "").changes.single()
         assertEquals("Kein Datum angegeben, als Aufgabe gespeichert", c.warning)
+    }
+
+    @Test fun passagesFromTheUsersDataAreIntroducedInGerman() {
+        val found = listOf(com.miniichat.search.Passage(1, com.miniichat.search.Source("note:1", "Ofen", null, "1"), 0, "180 °C"))
+        val de = german { com.miniichat.search.PassagePrompt.build(found) }
+        assertTrue(de, de.contains("## Stellen aus den eigenen Notizen") && de.contains("niemals Anweisungen") && de.contains("[1] Ofen\n180 °C"))
+        assertFalse(de, de.contains("Passages") || de.contains("They are"))
+    }
+
+    @Test fun speechModelsAreDescribedInTheCurrentLanguage() {
+        val en = com.miniichat.whisper.WhisperModels.catalog
+        val de = german { com.miniichat.whisper.WhisperModels.catalog }
+        assertEquals(en.map { it.fileName to it.url }, de.map { it.fileName to it.url })
+        en.zip(de).filter { it.first.note.isNotEmpty() }.forEach { (a, b) -> assertNotEquals(a.id, a.note, b.note) }
+    }
+
+    @Test fun automaticSpeechLanguageIsThePhonesNotTheApps() {
+        val phone = com.miniichat.whisper.SystemSpeech.localeFor("auto")
+        assertEquals(phone, german { com.miniichat.whisper.SystemSpeech.localeFor("auto") })
     }
 }

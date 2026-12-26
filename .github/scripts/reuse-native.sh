@@ -26,10 +26,12 @@ gh release download "$tag" -R "$repo" -p '*-release.apk' -D "$tmp" || full "no A
 for abi in arm64-v8a armeabi-v7a; do
   unzip -q -o "$tmp"/*-"$abi"-release.apk "lib/$abi/libwhisper_jni*.so" -d "$tmp/x" || full "no $abi libraries"
 done
-unzip -q -o "$tmp"/*-arm64-v8a-release.apk 'lib/arm64-v8a/libllama_jni.so' -d "$tmp/x" || full "no llama library"
-for l in arm64-v8a/libwhisper_jni.so arm64-v8a/libwhisper_jni_v82.so arm64-v8a/libllama_jni.so armeabi-v7a/libwhisper_jni.so; do
+unzip -q -o "$tmp"/*-arm64-v8a-release.apk 'lib/arm64-v8a/libllama_jni.so' 'lib/arm64-v8a/libllama_embed.so' -d "$tmp/x" || full "no llama library"
+for l in arm64-v8a/libwhisper_jni.so arm64-v8a/libwhisper_jni_v82.so arm64-v8a/libllama_jni.so arm64-v8a/libllama_embed.so armeabi-v7a/libwhisper_jni.so; do
   [ -s "$tmp/x/lib/$l" ] || full "$l missing"
 done
+# the NPU engine comes from npu/build.sh (npu/build/jniLibs): twice in the build is an error
+rm -f "$tmp"/x/lib/*/libwhisper_jni_npu.so
 mkdir -p "$(dirname "$out")" && mv "$tmp/x/lib" "$out" || full "could not store libraries"
 
 # crash backtraces are matched to symbols by app commit: same library, so same symbols

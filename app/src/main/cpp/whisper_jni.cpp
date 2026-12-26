@@ -10,7 +10,7 @@
 #include <dlfcn.h>
 #include <unwind.h>
 #include <vector>
-#include "whisper.h"
+#include "whisper_engine.h"
 #include "ggml-backend.h"
 
 #ifdef __ANDROID__
@@ -74,12 +74,12 @@ void progressCb(struct whisper_context *, struct whisper_state *, int progress, 
     }
 }
 
-void segmentCb(struct whisper_context *ctx, struct whisper_state *, int n_new, void *user) {
+void segmentCb(struct whisper_context *, struct whisper_state *state, int n_new, void *user) {
     auto *cb = static_cast<CallbackCtx *>(user);
     if (!cb || !cb->listener || !cb->onSegment) return;
-    const int n = whisper_full_n_segments(ctx);
+    const int n = whisper_full_n_segments_from_state(state);
     for (int i = n - n_new; i < n; ++i) {
-        jstring s = toJString(cb->env, whisper_full_get_segment_text(ctx, i));
+        jstring s = toJString(cb->env, whisper_full_get_segment_text_from_state(state, i));
         cb->env->CallVoidMethod(cb->listener, cb->onSegment, s);
         if (cb->env->ExceptionCheck()) cb->env->ExceptionClear();
         cb->env->DeleteLocalRef(s);
@@ -195,10 +195,10 @@ Java_com_miniichat_whisper_WhisperLib_initContext(JNIEnv *env, jobject, jstring 
         std::lock_guard<std::mutex> lock(g_log_mutex);
         if (g_log_file) { fprintf(g_log_file, "[jni] init model=%s use_gpu=%d flash_attn=%d\n", path, (int) cparams.use_gpu, (int) cparams.flash_attn); fflush(g_log_file); }
     }
-    whisper_context *ctx = whisper_init_from_file_with_params(path, cparams);
-    if (!ctx) LOGW("failed to load model %s", path);
+    WhisperEngine *engine = WhisperEngine::load(path, cparams);
+    if (!engine) LOGW("failed to load model %s", path);
     env->ReleaseStringUTFChars(modelPath, path);
-    return reinterpret_cast<jlong>(ctx);
+    return reinterpret_cast<jlong>(engine);
 }
 
 JNIEXPORT void JNICALL
@@ -216,6 +216,10 @@ Java_com_miniichat_whisper_WhisperLib_setLogFile(JNIEnv *env, jobject, jstring p
         }
     }
     whisper_log_set(engineLog, nullptr);
+#ifdef WHISPER_JNI_NPU
+    // otherwise the reason of an engine crash would be lost
+    ggml_set_abort_callback([](const char * text) { engineLog(GGML_LOG_LEVEL_ERROR, text, nullptr); engineLog(GGML_LOG_LEVEL_ERROR, "\n", nullptr); });
+#endif
     ggml_log_set(engineLog, nullptr);
 }
 
@@ -231,8 +235,7 @@ Java_com_miniichat_whisper_WhisperLib_logLine(JNIEnv *env, jobject, jstring line
 
 JNIEXPORT void JNICALL
 Java_com_miniichat_whisper_WhisperLib_freeContext(JNIEnv *, jobject, jlong ptr) {
-    auto *ctx = reinterpret_cast<whisper_context *>(ptr);
-    if (ctx) whisper_free(ctx);
+    delete reinterpret_cast<WhisperEngine *>(ptr);
 }
 
 JNIEXPORT void JNICALL
@@ -240,16 +243,20 @@ Java_com_miniichat_whisper_WhisperLib_requestAbort(JNIEnv *, jobject) {
     g_abort.store(true);
 }
 
+/** Called once at the start of a job. Not done in transcribe(): an abort just before it must count. */
+JNIEXPORT void JNICALL
+Java_com_miniichat_whisper_WhisperLib_resetAbort(JNIEnv *, jobject) {
+    g_abort.store(false);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_miniichat_whisper_WhisperLib_transcribe(
         JNIEnv *env, jobject,
         jlong ptr, jfloatArray samples, jstring language, jint threads,
-        jboolean translate, jstring initialPrompt, jobject listener, jint audioCtx,
+        jboolean translate, jstring initialPrompt, jobject listener, jboolean fastShort,
         jint beamSize, jstring vadModel) {
-    auto *ctx = reinterpret_cast<whisper_context *>(ptr);
-    if (!ctx) return toJString(env, "");
-
-    g_abort.store(false);
+    auto *engine = reinterpret_cast<WhisperEngine *>(ptr);
+    if (!engine || g_abort.load()) return toJString(env, "");
 
     const char *lang = env->GetStringUTFChars(language, nullptr);
     const char *prompt = initialPrompt ? env->GetStringUTFChars(initialPrompt, nullptr) : nullptr;
@@ -260,13 +267,6 @@ Java_com_miniichat_whisper_WhisperLib_transcribe(
     whisper_full_params params = whisper_full_default_params(
             beamSize > 1 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
     if (beamSize > 1) params.beam_search.beam_size = beamSize;
-    // voice activity detection (Silero): only speech goes to whisper, so silence and noise
-    // can't turn into invented text
-    if (vad && strlen(vad) > 0) {
-        params.vad = true;
-        params.vad_model_path = vad;
-        params.vad_params = whisper_vad_default_params();
-    }
     params.print_realtime   = false;
     params.print_progress   = false;
     params.print_timestamps = false;
@@ -278,8 +278,6 @@ Java_com_miniichat_whisper_WhisperLib_transcribe(
     params.no_context       = true;
     params.single_segment   = false;
     params.suppress_blank   = true;
-    // >0: shorter encoder window for short audio (encoder cost scales ~linearly with it)
-    params.audio_ctx        = audioCtx > 0 ? audioCtx : 0;
     if (prompt && strlen(prompt) > 0) params.initial_prompt = prompt;
 
     CallbackCtx cb{};
@@ -305,37 +303,35 @@ Java_com_miniichat_whisper_WhisperLib_transcribe(
     jsize n = env->GetArrayLength(samples);
     jfloat *data = env->GetFloatArrayElements(samples, nullptr);
 
-    whisper_reset_timings(ctx);
+    // voice activity detection (Silero): only speech goes to whisper, so silence and noise
+    // can't turn into invented text
+    std::string out;
+    const int64_t t0 = ggml_time_us();
+    const int rc = engine->run(params, data, n, vad, fastShort == JNI_TRUE, out);
     {
         std::lock_guard<std::mutex> lock(g_log_mutex);
-        if (g_log_file) { fprintf(g_log_file, "[jni] whisper_full: %d samples (%.1f s), threads=%d, lang=%s, audio_ctx=%d, beam=%d, vad=%d\n", (int) n, n / 16000.0, params.n_threads, params.language, params.audio_ctx, (int) beamSize, params.vad ? 1 : 0); }
+        if (g_log_file) {
+            fprintf(g_log_file, "[jni] %.1f s audio in %.1f s: threads=%d, lang=%s, window=%d, beam=%d, vad=%d, rc=%d\n",
+                    n / 16000.0, (ggml_time_us() - t0) / 1e6, params.n_threads, params.language,
+                    engine->stateAudioCtx, (int) beamSize, vad ? 1 : 0, rc);
+        }
     }
-    int rc = whisper_full(ctx, params, data, n);
-    if (rc != 0 && params.vad && !g_abort.load()) {
-        // broken / missing VAD model must not cost the transcript: run again on the full audio
-        LOGW("whisper_full with VAD failed (%d), retrying without VAD", rc);
-        params.vad = false;
-        rc = whisper_full(ctx, params, data, n);
-    }
-    whisper_print_timings(ctx);  // encode / decode / fallbacks → engine log
 
     env->ReleaseFloatArrayElements(samples, data, JNI_ABORT);
 
-    std::string out;
-    if (rc == 0) {
-        const int segs = whisper_full_n_segments(ctx);
-        for (int i = 0; i < segs; ++i) {
-            const char *t = whisper_full_get_segment_text(ctx, i);
-            if (t) out += t;
-        }
-    } else {
-        LOGW("whisper_full failed: %d", rc);
-    }
+    const bool aborted = g_abort.load();
+    if (rc != 0) LOGW("transcription failed: %d", rc);
 
     env->ReleaseStringUTFChars(language, lang);
     if (prompt) env->ReleaseStringUTFChars(initialPrompt, prompt);
     if (vad) env->ReleaseStringUTFChars(vadModel, vad);
 
+    if (rc != 0 && !aborted) {
+        // never report a failed chunk as "no speech": the caller would drop that part of the recording
+        jclass ex = env->FindClass("java/lang/IllegalStateException");
+        if (ex) env->ThrowNew(ex, ("Speech recognition failed (code " + std::to_string(rc) + ")").c_str());
+        return nullptr;
+    }
     return toJString(env, out.c_str());
 }
 
@@ -346,14 +342,10 @@ Java_com_miniichat_whisper_WhisperLib_transcribe(
  */
 JNIEXPORT jdouble JNICALL
 Java_com_miniichat_whisper_WhisperLib_benchEncode(JNIEnv *, jobject, jlong ptr, jint threads) {
-    auto *ctx = reinterpret_cast<whisper_context *>(ptr);
-    if (!ctx) return -1;
-    if (whisper_set_mel(ctx, nullptr, 0, whisper_model_n_mels(ctx)) != 0) return -1;
-    static whisper_context *warmed = nullptr;
-    if (warmed != ctx) { if (whisper_encode(ctx, 0, threads) != 0) return -1; warmed = ctx; }
-    const int64_t t0 = ggml_time_us();
-    if (whisper_encode(ctx, 0, threads) != 0) return -1;
-    const double ms = (ggml_time_us() - t0) / 1000.0;
+    auto *engine = reinterpret_cast<WhisperEngine *>(ptr);
+    if (!engine) return -1;
+    const double ms = engine->bench(threads);
+    if (ms < 0) return -1;
     {
         std::lock_guard<std::mutex> lock(g_log_mutex);
         if (g_log_file) { fprintf(g_log_file, "[bench] encoder 30 s window, %d threads: %.0f ms\n", (int) threads, ms); }
@@ -399,9 +391,9 @@ Java_com_miniichat_whisper_WhisperLib_hasGpuBackend(JNIEnv *, jobject) {
 
 JNIEXPORT jstring JNICALL
 Java_com_miniichat_whisper_WhisperLib_detectedLanguage(JNIEnv *env, jobject, jlong ptr) {
-    auto *ctx = reinterpret_cast<whisper_context *>(ptr);
-    if (!ctx) return toJString(env, "");
-    int id = whisper_full_lang_id(ctx);
+    auto *engine = reinterpret_cast<WhisperEngine *>(ptr);
+    if (!engine) return toJString(env, "");
+    const int id = engine->langId;
     return toJString(env, id >= 0 ? whisper_lang_str(id) : "");
 }
 

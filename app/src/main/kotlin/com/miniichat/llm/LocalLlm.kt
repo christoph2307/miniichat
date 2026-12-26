@@ -5,8 +5,13 @@ import android.content.Context
 import com.miniichat.api.ChatMessage
 import com.miniichat.data.AppSettings
 import com.miniichat.data.ProviderConfig
+import com.miniichat.util.abortOnCancel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,12 +37,22 @@ object LocalLlm {
     private val mutex = Mutex()
     private var handle = 0L
     private var loadedKey: String? = null
+    private var onNpu = false
+    private const val IDLE_MS = 5 * 60_000L
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var idleJob: Job? = null
 
     /** Human readable state for the settings screen ("Loaded: …", "Generating 12 tok/s", …). */
     private val _status = MutableStateFlow("")
     val status: StateFlow<String> = _status.asStateFlow()
 
-    fun init(context: Context) { if (!::app.isInitialized) app = context.applicationContext }
+    fun init(context: Context) {
+        if (::app.isInitialized) return
+        app = context.applicationContext
+        Npu.init(app)
+        LlamaLib.useNpu = Npu.mayExist
+        SystemModel.init(app)
+    }
 
     val dir: File get() = File(app.filesDir, "llm").apply { mkdirs() }
 
@@ -51,6 +66,18 @@ object LocalLlm {
     /** Free the model's memory (settings screen, low memory). */
     suspend fun unload() = mutex.withLock { freeLocked() }
 
+    /** Low memory: free the model unless it is in use right now. */
+    fun unloadIfIdle() {
+        if (mutex.tryLock()) try { freeLocked() } finally { mutex.unlock() }
+    }
+
+    /** The model takes 1–3 GB: give them back a few minutes after the last reply. */
+    @Synchronized
+    private fun unloadWhenIdle() {
+        idleJob?.cancel()
+        idleJob = scope.launch { delay(IDLE_MS); unloadIfIdle() }
+    }
+
     private fun freeLocked() {
         if (handle != 0L) LlamaLib.nativeFree(handle)
         handle = 0L
@@ -58,22 +85,30 @@ object LocalLlm {
         _status.value = ""
     }
 
-    private fun ensureLoaded(file: File, nCtx: Int, threads: Int) {
-        val key = "${file.absolutePath}|$nCtx|$threads"
+    private fun ensureLoaded(file: File, nCtx: Int, threads: Int, npuWanted: Boolean) {
+        LlamaLib.loadError?.let { throw IllegalStateException(it.message ?: tr("On-device engine unavailable", "KI auf dem Gerät nicht verfügbar")) }
+        val npu = npuWanted && Npu.usableFor(file.name)
+        val key = "${file.absolutePath}|$nCtx|$threads|$npu"
         if (handle != 0L && loadedKey == key) return
         freeLocked()
-        LlamaLib.loadError?.let { throw IllegalStateException(it.message ?: tr("On-device engine unavailable", "Modelle auf dem Gerät sind nicht verfügbar")) }
         if (!file.exists()) throw IllegalStateException(tr("Model not found: ${file.name}. Download it in Settings → On-device models.", "Modell nicht gefunden: ${file.name}. Lade es unter Einstellungen → Modelle auf dem Gerät herunter."))
         _status.value = tr("Loading ${LocalModels.label(file.name)}…", "${LocalModels.label(file.name)} wird geladen…")
-        val h = LlamaLib.nativeLoad(file.absolutePath, nCtx, threads)
+        var h = Npu.guarded(file.name, npu) { LlamaLib.nativeLoad(file.absolutePath, nCtx, threads, npu) }
+        onNpu = npu && h != 0L
+        if (npu && h == 0L) { // too large for the NPU, or an unsupported model
+            com.miniichat.util.AppLog.e("${file.name} could not be loaded on the NPU: using the CPU")
+            h = LlamaLib.nativeLoad(file.absolutePath, nCtx, threads, false)
+        }
         if (h == 0L) {
             _status.value = ""
             throw IllegalStateException(tr("Could not load ${file.name} (not enough memory or unsupported model)", "${file.name} lässt sich nicht laden (zu wenig Speicher oder nicht unterstütztes Modell)"))
         }
         handle = h
         loadedKey = key
-        _status.value = tr("Loaded: ${LocalModels.label(file.name)}", "Geladen: ${LocalModels.label(file.name)}")
+        _status.value = tr("Loaded: ${LocalModels.label(file.name)}${place()}", "Geladen: ${LocalModels.label(file.name)}${place()}")
     }
+
+    private fun place() = if (onNpu) " · NPU" else ""
 
     /** Format with the model's chat template, ChatML as fallback. */
     private fun format(h: Long, msgs: List<Pair<String, String>>): ByteArray {
@@ -117,21 +152,31 @@ object LocalLlm {
     }
 
     /** Streams the reply; cancelling the collector stops generation. */
-    fun chat(modelFile: String, messages: List<ChatMessage>, temperature: Float?, settings: AppSettings): Flow<String> = callbackFlow {
+    fun chat(modelFile: String, messages: List<ChatMessage>, temperature: Float?, settings: AppSettings): Flow<String> =
+        if (modelFile == SystemModel.ID) SystemModel.chat(toPairs(messages), temperature ?: DEFAULT_TEMPERATURE)
+        else chatGguf(modelFile, messages, temperature, settings)
+
+    private fun chatGguf(modelFile: String, messages: List<ChatMessage>, temperature: Float?, settings: AppSettings): Flow<String> = callbackFlow {
         val worker = launch(Dispatchers.IO) {
             mutex.withLock {
                 val threads = settings.localThreads.takeIf { it > 0 } ?: com.miniichat.whisper.Transcriber.defaultThreads()
-                ensureLoaded(File(dir, modelFile), settings.localContextSize.coerceIn(1024, 32768), threads)
-                val h = handle
+                idleJob?.cancel()
+                LlamaLib.loadError?.let { throw IllegalStateException(it.message ?: tr("On-device engine unavailable", "KI auf dem Gerät nicht verfügbar")) }
+                LlamaLib.nativeResetAbort()
+                ensureActive()
+                val nCtx = settings.localContextSize.coerceIn(1024, 32768)
+                ensureLoaded(File(dir, modelFile), nCtx, threads, settings.localNpu)
+                var h = handle
                 val maxTokens = settings.localMaxTokens.coerceIn(128, 8192)
                 val ctx = LlamaLib.nativeContextSize(h)
                 val prompt = fitPrompt(h, toPairs(messages), (ctx - maxTokens).coerceAtLeast(256))
                 val decoder = Utf8Stream()
                 val job = coroutineContext[Job]
+                ensureActive()
                 val started = System.currentTimeMillis()
                 var count = 0
                 _status.value = tr("Generating with ${LocalModels.label(modelFile)}…", "${LocalModels.label(modelFile)} schreibt…")
-                val rc = LlamaLib.nativeGenerate(h, prompt, maxTokens, temperature ?: DEFAULT_TEMPERATURE, 0.9f,
+                fun generate() = Npu.guarded(modelFile, onNpu) { LlamaLib.nativeGenerate(h, prompt, maxTokens, temperature ?: DEFAULT_TEMPERATURE, 0.9f,
                     (System.nanoTime() and 0x7fffffff).toInt(), object : TokenListener {
                         override fun onToken(bytes: ByteArray): Boolean {
                             count++
@@ -139,22 +184,31 @@ object LocalLlm {
                             if (s.isNotEmpty()) trySend(s)
                             return job?.isActive != false
                         }
-                    })
+                    }) }
+                val rc = abortOnCancel(LlamaLib::nativeAbort) {
+                    val first = generate()
+                    if (first < 0 && count == 0 && onNpu) {
+                        com.miniichat.util.AppLog.e("$modelFile failed on the NPU (code $first): using the CPU")
+                        Npu.switchOff(modelFile)
+                        ensureLoaded(File(dir, modelFile), nCtx, threads, false)
+                        h = handle
+                        generate()
+                    } else first
+                }
                 decoder.flush().takeIf { it.isNotEmpty() }?.let { trySend(it) }
                 val secs = (System.currentTimeMillis() - started) / 1000.0
-                _status.value = tr("Loaded: ${LocalModels.label(modelFile)} · last reply %.1f tok/s", "Geladen: ${LocalModels.label(modelFile)} · letzte Antwort %.1f Token/s").format(if (secs > 0) count / secs else 0.0)
+                _status.value = tr("Loaded: ${LocalModels.label(modelFile)}${place()} · last reply %.1f tok/s", "Geladen: ${LocalModels.label(modelFile)}${place()} · letzte Antwort %.1f Token/s").format(if (secs > 0) count / secs else 0.0)
                 when {
                     rc == 1 -> trySend(tr("\n\n[stopped: context full — increase the context size]", "\n\n[angehalten: Kontext voll, vergrößere die Kontextgröße]"))
                     rc < 0 -> throw IllegalStateException(tr("On-device generation failed (code $rc)", "Erzeugen auf dem Gerät fehlgeschlagen (Code $rc)"))
                 }
             }
         }
-        worker.invokeOnCompletion { e -> if (e == null) close() else close(e.takeIf { it !is kotlinx.coroutines.CancellationException }) }
+        worker.invokeOnCompletion { e ->
+            unloadWhenIdle()
+            if (e == null) close() else close(e.takeIf { it !is kotlinx.coroutines.CancellationException }) }
         awaitClose {
-            if (worker.isActive) {
-                LlamaLib.nativeAbort()
-                worker.cancel()
-            }
+            worker.cancel() // aborts the native call, but only if it is this request that is running
         }
     }
 

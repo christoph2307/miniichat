@@ -50,5 +50,9 @@ object DraftRepository {
         flush()
     }
 
+    /** Remove the draft that has been sent, unless it was changed meanwhile. */
+    @Synchronized
+    fun removeSent(key: String, sent: Draft) { if (_drafts.value[key] == sent) remove(key) }
+
     fun flush() { saveJob?.cancel(); store?.saveAll(_drafts.value) }
 }

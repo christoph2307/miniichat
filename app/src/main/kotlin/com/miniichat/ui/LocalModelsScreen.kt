@@ -26,11 +26,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -43,9 +45,13 @@ import com.miniichat.data.AppSettings
 import com.miniichat.llm.LlamaLib
 import com.miniichat.llm.LocalLlm
 import com.miniichat.llm.LocalModels
+import com.miniichat.llm.Npu
+import com.miniichat.llm.SystemModel
 import com.miniichat.util.AttachmentLoader
 import com.miniichat.whisper.WhisperModelManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Settings → On-device models: GGUF language models that run on the phone (llama.cpp). */
 @Composable
@@ -95,6 +101,8 @@ fun LocalModelsScreen(
                     TextButton(onClick = onUnload) { Text(stringResource(R.string.local_models_unload)) }
                 }
             }
+
+            SystemModelCard(settings, onChange, onUseModel)
 
             SectionHeader(stringResource(R.string.local_models_catalog))
             val customFiles = installed.filter { f -> LocalModels.catalog.none { it.fileName == f } }
@@ -156,6 +164,32 @@ fun LocalModelsScreen(
             SectionHeader(stringResource(R.string.local_models_settings))
             SectionCard {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    val generation by produceState<Int?>(null) { value = withContext(Dispatchers.IO) { Npu.generation } }
+                    generation?.let { g ->
+                        Text(stringResource(if (g >= 73) R.string.local_models_chip else R.string.local_models_chip_old, g),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    if ((generation ?: 0) >= 73) {
+                        // switching it on again also retries models that had crashed
+                        val off = remember(settings.localNpu) { Npu.switchedOff }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.local_models_npu), style = MaterialTheme.typography.labelLarge)
+                                Text(stringResource(R.string.local_models_npu_hint), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (settings.localNpu && off.isNotEmpty()) {
+                                    Text(stringResource(R.string.local_models_npu_off, off.joinToString { LocalModels.label(it) }),
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                            Switch(checked = settings.localNpu, onCheckedChange = { on ->
+                                if (on) Npu.reset()
+                                onChange { it.copy(localNpu = on) }
+                            })
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
                     Text(stringResource(R.string.local_models_context), style = MaterialTheme.typography.labelLarge)
                     ChoiceRow(listOf(2048, 4096, 8192, 16384), settings.localContextSize) { v -> onChange { it.copy(localContextSize = v) } }
                     Text(stringResource(R.string.local_models_context_hint), style = MaterialTheme.typography.bodySmall,
@@ -171,6 +205,44 @@ fun LocalModelsScreen(
                 }
             }
             Spacer(Modifier.height(40.dp))
+        }
+    }
+}
+
+/** The model that comes with Android on many newer phones; Android runs it on the phone's AI chip. */
+@Composable
+private fun SystemModelCard(settings: AppSettings, onChange: ((AppSettings) -> AppSettings) -> Unit, onUseModel: (String) -> Unit) {
+    val state by SystemModel.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    SectionHeader(stringResource(R.string.system_model))
+    SectionCard {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(SystemModel.LABEL, style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.system_model_hint), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            when (val s = state) {
+                SystemModel.State.Ready -> Row {
+                    TextButton(onClick = { onUseModel(SystemModel.ID) }) { Text(stringResource(R.string.local_models_use_chat)) }
+                    TextButton(onClick = { onChange { it.copy(organizeEngine = "local", organizeLocalModel = SystemModel.ID) } }) {
+                        Text((if (settings.organizeEngine == "local" && settings.organizeLocalModel == SystemModel.ID) "✓ " else "") +
+                            stringResource(R.string.local_models_use_organize))
+                    }
+                    TextButton(onClick = { SystemModel.turnOff() }) { Text(stringResource(R.string.system_model_off)) }
+                }
+                SystemModel.State.Checking -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                is SystemModel.State.Downloading -> {
+                    LinearProgressIndicator(progress = { if (s.total > 0) s.bytes.toFloat() / s.total else 0f },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    Text("${s.bytes / 1_000_000} / ${if (s.total > 0) s.total / 1_000_000 else "?"} MB", style = MaterialTheme.typography.labelSmall)
+                }
+                SystemModel.State.Unavailable -> Text(stringResource(R.string.system_model_unavailable), style = MaterialTheme.typography.bodySmall)
+                else -> {
+                    if (s is SystemModel.State.Failed) {
+                        Text(s.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { scope.launch { SystemModel.setUp() } }) { Text(stringResource(R.string.system_model_set_up)) }
+                }
+            }
         }
     }
 }

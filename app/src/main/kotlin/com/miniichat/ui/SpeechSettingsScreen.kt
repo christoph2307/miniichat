@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -78,7 +79,8 @@ fun SpeechSettingsScreen(
     onBack: () -> Unit,
     onChange: ((AppSettings) -> AppSettings) -> Unit,
     recordingsUsage: () -> Pair<Int, Long>,
-    onDeleteUnusedRecordings: () -> Unit
+    onDeleteUnusedRecordings: () -> Unit,
+    onNpuTest: () -> Unit
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -134,6 +136,27 @@ fun SpeechSettingsScreen(
 
             // ---------- Models ----------
             SectionHeader(stringResource(R.string.speech_models))
+            val faster = remember(settings.whisperModel) {
+                WhisperModels.fasterVersion(settings.whisperModel)?.takeIf { WhisperLib.cpuSupportsV82() }
+            }
+            if (faster != null) SectionCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.speech_faster_model, faster.label), style = MaterialTheme.typography.bodyMedium)
+                    val dl = downloads[faster.fileName]
+                    if (faster.fileName in installed) {
+                        Button(onClick = { onChange { it.copy(whisperModel = faster.fileName) } }) {
+                            Text(stringResource(R.string.speech_faster_use))
+                        }
+                    } else if (dl != null && dl.error == null) {
+                        LinearProgressIndicator(progress = { dl.fraction }, modifier = Modifier.fillMaxWidth())
+                    } else {
+                        Button(onClick = {
+                            manager.clearError(faster.fileName)
+                            manager.download(faster.fileName, faster.url)
+                        }) { Text(stringResource(R.string.speech_faster_download, faster.sizeMb)) }
+                    }
+                }
+            }
             SectionCard {
                 Column {
                     val known = WhisperModels.catalog.map { it.fileName }.toSet()
@@ -222,6 +245,11 @@ fun SpeechSettingsScreen(
                     }
                 }
             }
+
+            if (android.os.Build.VERSION.SDK_INT >= 31) SystemSpeechCard(settings.whisperLanguage)
+
+            // ---------- Background / standby ----------
+            BatteryExemptionCard()
 
             // ---------- Recognition options ----------
             SectionHeader(stringResource(R.string.speech_options))
@@ -374,6 +402,25 @@ fun SpeechSettingsScreen(
                         Text(stringResource(R.string.speech_gpu_none), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error)
                     }
+                    val hasNpu by androidx.compose.runtime.produceState(false) {
+                        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.miniichat.llm.Npu.run { usable(generation) } }
+                    }
+                    if (hasNpu) {
+                        val npu = com.miniichat.whisper.NpuWhisper
+                        var on by remember { mutableStateOf(npu.enabled) }
+                        val fits = remember(settings.whisperModel) {
+                            settings.whisperModel.isBlank() || npu.supports(manager.fileFor(settings.whisperModel))
+                        }
+                        ToggleRow(
+                            title = stringResource(R.string.speech_npu),
+                            subtitle = stringResource(when {
+                                on && !fits -> R.string.speech_npu_model
+                                on && npu.gaveUp -> R.string.speech_npu_failed
+                                else -> R.string.speech_npu_hint
+                            }),
+                            checked = on
+                        ) { v -> npu.enabled = v; on = v }
+                    }
                     if (WhisperLib.GPU_FEATURE_ENABLED) {
                         ToggleRow(
                             title = stringResource(R.string.speech_gpu),
@@ -442,6 +489,8 @@ fun SpeechSettingsScreen(
                     }
                 }
             }
+
+            TextButton(onClick = onNpuTest) { Text(stringResource(R.string.npu_test)) }
 
             // ---------- Storage ----------
             SectionHeader(stringResource(R.string.speech_storage))
@@ -513,6 +562,68 @@ private fun LanguagePicker(selected: String, onSelect: (String) -> Unit) {
                     text = { Text(if (code == "auto") name else "$name ($code)") },
                     onClick = { onSelect(code); open = false }
                 )
+            }
+        }
+    }
+}
+
+/** Offers to exclude the app from battery optimisation, so long jobs also survive standby; gone once granted. */
+@android.annotation.SuppressLint("BatteryLife") // user-started jobs that run for many minutes with the screen off
+@Composable
+private fun BatteryExemptionCard() {
+    val ctx = LocalContext.current
+    fun exempt() = ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+    var done by remember { mutableStateOf(exempt()) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { done = exempt() }
+    if (done) return
+    SectionHeader(stringResource(R.string.speech_background))
+    SectionCard {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(stringResource(R.string.speech_background_hint), style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = {
+                runCatching {
+                    ask.launch(android.content.Intent(
+                        android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
+                }.onFailure {
+                    runCatching { ask.launch(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                }
+            }) { Text(stringResource(R.string.speech_background_allow)) }
+        }
+    }
+}
+
+/** Android's own speech recognition: on the AI chip of phones whose NPU whisper.cpp doesn't support. */
+@Composable
+private fun SystemSpeechCard(language: String) {
+    val speech = com.miniichat.whisper.SystemSpeech
+    val state by speech.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    SectionHeader(stringResource(R.string.system_speech))
+    SectionCard {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(stringResource(R.string.system_speech_hint), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            when (val s = state) {
+                com.miniichat.whisper.SystemSpeech.State.Checking -> LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                is com.miniichat.whisper.SystemSpeech.State.Downloading -> {
+                    LinearProgressIndicator(progress = { if (s.total > 0) s.bytes.toFloat() / s.total else 0f },
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    Text("${s.bytes / 1_000_000} / ${if (s.total > 0) s.total / 1_000_000 else "?"} MB", style = MaterialTheme.typography.labelSmall)
+                }
+                is com.miniichat.whisper.SystemSpeech.State.Ready -> {
+                    Text(stringResource(if (s.advanced) R.string.system_speech_advanced else R.string.system_speech_basic),
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+                    TextButton(onClick = { speech.turnOff() }) { Text(stringResource(R.string.system_model_off)) }
+                }
+                else -> {
+                    if (s is com.miniichat.whisper.SystemSpeech.State.Failed) {
+                        Text(s.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (s is com.miniichat.whisper.SystemSpeech.State.Unavailable) {
+                        Text(stringResource(R.string.system_model_unavailable), style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { scope.launch { speech.setUp(language) } }) { Text(stringResource(R.string.system_model_set_up)) }
+                }
             }
         }
     }

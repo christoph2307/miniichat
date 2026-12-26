@@ -18,7 +18,9 @@ android {
                 arguments += listOf(
                     "-DCMAKE_BUILD_TYPE=Release",
                     "-DWHISPER_JNI_LIB_NAME=whisper_jni_v82",
-                    "-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16"
+                    "-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16",
+                    // Arm's kernels for q8_0/q4_0; they check at runtime whether the CPU has i8mm
+                    "-DGGML_CPU_KLEIDIAI=ON"
                 )
                 // -g: symbols for crash analysis (AGP strips them from the APK; the unstripped
                 // libs are uploaded by CI as artifact "native-symbols")

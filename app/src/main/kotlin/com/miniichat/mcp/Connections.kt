@@ -7,7 +7,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,6 +34,7 @@ import kotlinx.serialization.json.put
  */
 class Connections(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val ser = ListSerializer(McpServerConfig.serializer())
     private val transport = OkHttpTransport(
         gatewayCookies = { url ->
@@ -162,7 +166,12 @@ class Connections(private val context: Context) {
         _servers.value = list
     }
 
-    fun connection(s: McpServerConfig) = McpConnection(s, http, onConfigChanged = { c -> update(c.id) { c } })
+    fun connection(s: McpServerConfig) = McpConnection(s, http,
+        onConfigChanged = { c -> update(c.id) { it.withTokensOf(c) } },
+        stored = { server(s.id) },
+        refreshLock = refreshLocks.getOrPut(s.id) { Mutex() })
+
+    private val refreshLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
 
     fun stateFile(id: String) = java.io.File(context.filesDir, "mcp/$id.json")
 
@@ -194,7 +203,7 @@ class Connections(private val context: Context) {
                 """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"${McpClient.PROTOCOL_VERSION}","capabilities":{},"clientInfo":{"name":"MiniiChat","version":"1"}}}""",
                 "application/json").header("WWW-Authenticate")
         }.getOrElse { if (it is McpGatewayLogin) throw it else null }
-        val p = try { McpOAuth.begin(http, s.url, www, s.oauthClientId) }
+        val p = try { McpOAuth.begin(http, s.url, www, s.oauthClientId, s.oauthClientSecret) }
             catch (e: McpProtocolError) { if (s.oauthClientId.isNotBlank()) McpOAuth.begin(http, s.url, www, null) else throw e }
         pending = id to p
         prefs.edit().putString("pending", json.encodeToString(PendingStore.serializer(), PendingStore(id, p.state, p.verifier, p.clientId,
@@ -264,7 +273,11 @@ class Connections(private val context: Context) {
             if (!s.enabled || !s.signedIn || s.api) continue
             if (s.chatScope == ChatScope.OFF || (s.chatScope == ChatScope.PROJECTS && !projectChat)) continue
             var tools = decodeTools(s.toolCache)
-            if (tools.isEmpty()) tools = withTimeoutOrNull(6_000) { test(s.id).getOrNull() }.orEmpty()
+            if (tools.isEmpty()) {
+                // wait at most 6 s; a slower answer still fills the cache for the next message
+                val answer = background.async { test(s.id).getOrNull() }
+                tools = withTimeoutOrNull(6_000) { answer.await() }.orEmpty()
+            }
             tools.forEach { t -> out += ChatTool(s, t, (s.toolPrefix + "__" + t.name).replace(Regex("[^A-Za-z0-9_-]"), "_").take(64)) }
         }
         return out

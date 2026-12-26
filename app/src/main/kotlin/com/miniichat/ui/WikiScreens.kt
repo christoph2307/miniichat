@@ -382,6 +382,7 @@ fun NoteScreen(
     index: WikiIndex,
     explicitFolders: Set<String>,
     assetResolver: (String) -> File?,
+    onOpenDocument: (java.io.File) -> Unit = {},
     aiLink: AiLinkState?,
     onBack: () -> Unit,
     onSave: (WikiNote) -> Unit,
@@ -435,6 +436,7 @@ fun NoteScreen(
         linkExists = { index.resolve(it) != null },
         onTag = onTag,
         resolveAsset = assetResolver,
+        onOpenDocument = onOpenDocument,
         onToggleTask = onToggleTask,
         onAppLink = onAppLink
     )

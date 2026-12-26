@@ -37,7 +37,7 @@ import com.miniichat.R
 import com.miniichat.data.ProviderConfig
 import kotlinx.coroutines.launch
 
-private enum class Screen { Chat, Settings, Providers, ProviderEdit, Assistants, Speech, Wiki, Note, Export, ExportTargets,
+private enum class Screen { Chat, Settings, Providers, ProviderEdit, Assistants, Speech, NpuTest, Wiki, Note, Export, ExportTargets,
     Templates, Vocabulary, LocalModels, Today, Connections, Mail, Plan, Project, KaneoSync, Home, MailAccounts, ErrorLog }
 
 /** The top-level tabs; everything else opens over them. */
@@ -69,6 +69,7 @@ fun AppRoot(vm: ChatViewModel) {
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Assistants) {
         screen = Screen.Settings
     }
+    androidx.activity.compose.BackHandler(enabled = screen == Screen.NpuTest) { screen = Screen.Speech }
     androidx.activity.compose.BackHandler(enabled = screen == Screen.Speech) {
         screen = Screen.Settings
     }
@@ -163,7 +164,9 @@ fun AppRoot(vm: ChatViewModel) {
     val transcription by vm.transcription.collectAsState()
     val draft by vm.draft.collectAsState()
     val installedModels by vm.modelManager.installed.collectAsState()
-    val hasSpeechModel = settings.whisperModel.isNotBlank() && settings.whisperModel in installedModels
+    val systemSpeech by com.miniichat.whisper.SystemSpeech.state.collectAsState()
+    val hasSpeechModel = (settings.whisperModel.isNotBlank() && settings.whisperModel in installedModels) ||
+        systemSpeech is com.miniichat.whisper.SystemSpeech.State.Ready
     val wikiIndex by vm.wikiIndex.collectAsState()
     val wikiFolders by vm.wikiFolders.collectAsState()
     val aiLink by vm.aiLink.collectAsState()
@@ -269,7 +272,8 @@ fun AppRoot(vm: ChatViewModel) {
         onWikiLink = { target, _ -> wikiIndex.resolve(target)?.let { openNote(it.id, Screen.Chat) } },
         linkExists = { wikiIndex.resolve(it) != null },
         onTag = { t -> wikiQuery = "#$t"; screen = Screen.Wiki },
-        resolveAsset = { vm.wikiStore.assetFile(it) }
+        resolveAsset = { vm.wikiStore.assetFile(it) },
+        onOpenDocument = { vm.openDocumentFile(it) }
     )
     fun openAppLink(url: String) {
         val chatId = url.removePrefix("miniichat://chat/").substringBefore('/').takeIf { url.startsWith("miniichat://chat/") }
@@ -451,6 +455,19 @@ fun AppRoot(vm: ChatViewModel) {
                         hasSpeechModel = hasSpeechModel,
                         onRecordingFinished = { rec, tr -> vm.onRecordingFinished(rec, tr) },
                         onImportAudio = { uri -> vm.importAudio(uri) },
+                        onAttachFile = { uri -> vm.attachFile(uri) },
+                        onOpenAttachment = { vm.openAttachment(it) },
+                        onOpenSource = { s ->
+                            val id = s.id.substringAfter(':')
+                            when (s.id.substringBefore(':')) {
+                                "note" -> if (wikiIndex.byId[id] != null) openNote(id, Screen.Chat) else vm.showToast(backCtx.getString(R.string.search_source_gone))
+                                "chat" -> if (conversations.any { it.id == id }) vm.openConversation(id) else vm.showToast(backCtx.getString(R.string.search_source_gone))
+                                "item", "project" -> id.substringBefore('/').let { pid ->
+                                    if (projects.any { it.id == pid }) openProject(pid) else vm.showToast(backCtx.getString(R.string.search_source_gone))
+                                }
+                                else -> vm.openSourceFile(s)
+                            }
+                        },
                         onTranscribe = { vm.transcribe(it) },
                         onCancelTranscription = { vm.cancelTranscription() },
                         onSaveToWiki = { vm.saveMessageToWiki(it) },
@@ -540,6 +557,11 @@ fun AppRoot(vm: ChatViewModel) {
                     localModels = localModels.sorted(),
                     connectionsSummary = mcpServers.joinToString(" · ") { it.name },
                     mailSummary = mailAccounts.joinToString(" · ") { it.label },
+                    searchSection = {
+                        val search by vm.searchState.collectAsState()
+                        SearchSection(settings.searchInChat, { on -> vm.updateSettings { it.copy(searchInChat = on) } }, search,
+                            vm.embeddingModels, onReadAll = { vm.readAllIntoSearchIndex() }, onRebuild = { vm.rebuildSearchIndex() })
+                    },
                     page = settingsPage,
                     onPage = { settingsPage = it }
                 )
@@ -619,6 +641,7 @@ fun AppRoot(vm: ChatViewModel) {
                         index = wikiIndex,
                         explicitFolders = wikiFolders,
                         assetResolver = { vm.wikiStore.assetFile(it) },
+                        onOpenDocument = { vm.openDocumentFile(it) },
                         aiLink = aiLink,
                         onBack = { closeNote() },
                         onSave = { vm.saveNote(it) },
@@ -761,8 +784,12 @@ fun AppRoot(vm: ChatViewModel) {
                     onBack = { screen = Screen.Settings },
                     onChange = { vm.updateSettings(it) },
                     recordingsUsage = { vm.recordingsUsage() },
-                    onDeleteUnusedRecordings = { vm.deleteUnusedRecordings() }
+                    onDeleteUnusedRecordings = { vm.deleteUnusedRecordings() },
+                    onNpuTest = { screen = Screen.NpuTest }
                 )
+            }
+            Screen.NpuTest -> {
+                NpuTestScreen(settings = settings, manager = vm.modelManager, onBack = { screen = Screen.Speech })
             }
             Screen.Assistants -> {
                 AssistantsScreen(
@@ -806,6 +833,15 @@ fun AppRoot(vm: ChatViewModel) {
                     }
                 )
             }
+        }
+
+        // the reader lies over the screen it was opened from
+        val openDocument by vm.openDocument.collectAsState()
+        openDocument?.let { doc ->
+            androidx.activity.compose.BackHandler { vm.closeDocument() }
+            DocumentScreen(doc, onClose = { vm.closeDocument() },
+                onAskAi = { vm.askAboutDocument { chatReturn = if (screen == Screen.Chat) null else screen; screen = Screen.Chat } },
+                onPassword = { vm.unlockDocument(it) })
         }
 
         // messages stay inside the app: above the system navigation bar, the tab bar and the keyboard
@@ -914,6 +950,22 @@ fun AppRoot(vm: ChatViewModel) {
 
     toolApproval?.let { a ->
         ToolApprovalDialog(a.server, a.tool, a.args, a.destructive) { vm.answerToolApproval(it) }
+    }
+
+    val openText by vm.openText.collectAsState()
+    openText?.let { (name, text) ->
+        AlertDialog(
+            onDismissRequest = { vm.closeText() },
+            confirmButton = { TextButton(onClick = { vm.closeText() }) { Text(stringResource(R.string.ok)) } },
+            title = { Text(name) },
+            text = {
+                // by lines: a long file as one text would take seconds to lay out
+                val lines = androidx.compose.runtime.remember(text) { text.lines() }
+                androidx.compose.foundation.lazy.LazyColumn {
+                    items(lines.size) { Text(lines[it], style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
+        )
     }
 
     pendingEmail?.let { email ->

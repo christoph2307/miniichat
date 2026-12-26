@@ -1,20 +1,16 @@
 package com.miniichat.audio
 
 import com.miniichat.util.tr
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
@@ -22,7 +18,6 @@ import java.io.RandomAccessFile
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.sqrt
 
 enum class RecorderStatus { Idle, Recording, Paused }
 
@@ -37,91 +32,81 @@ data class RecorderState(
 
 data class FinishedRecording(val file: File, val durationMs: Long, val sizeBytes: Long)
 
+/** A recording that ended without anybody pressing "Done": microphone error, or the app was killed. */
+data class InterruptedRecording(val recording: FinishedRecording?, val error: String?)
+
 /**
  * Process-wide dictaphone. Records 16 kHz mono PCM16 straight into a WAV file
  * (the exact format whisper.cpp consumes, so no re-encoding is needed later).
  * A foreground [RecordingService] keeps the process alive while recording.
  */
 object DictaphoneRecorder {
+    private const val PREFS = "dictaphone"
+    private const val KEY_ACTIVE = "active_file"
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(RecorderState())
     val state: StateFlow<RecorderState> = _state.asStateFlow()
 
-    private var job: Job? = null
-    @Volatile private var paused = false
-    @Volatile private var stopRequested = false
-    @Volatile private var discard = false
-    private var onFinished: ((FinishedRecording?) -> Unit)? = null
+    private val _interrupted = MutableStateFlow<InterruptedRecording?>(null)
+    /** Set until [claimInterrupted]: the recording still has to be attached to a chat. */
+    val interrupted: StateFlow<InterruptedRecording?> = _interrupted.asStateFlow()
+
+    /** One recording; its fields are guarded by [lock] unless volatile. */
+    private class Session {
+        @Volatile var paused = false
+        @Volatile var stopRequested = false
+        var discard = false
+        var onFinished: ((FinishedRecording?) -> Unit)? = null
+    }
+
+    private val lock = Any()
+    private var session: Session? = null
 
     fun recordingsDir(ctx: Context): File =
         File(ctx.filesDir, "recordings").apply { mkdirs() }
 
-    @SuppressLint("MissingPermission") // caller checks RECORD_AUDIO
+    /** The caller checks RECORD_AUDIO. On false, the reason is in [RecorderState.error]. */
     fun start(ctx: Context): Boolean {
-        if (_state.value.status != RecorderStatus.Idle) return false
         val app = ctx.applicationContext
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val file = File(recordingsDir(app), "rec_$stamp.wav")
-
-        val minBuf = AudioRecord.getMinBufferSize(
-            WavIO.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
-        )
-        if (minBuf <= 0) {
-            _state.value = RecorderState(error = tr("Audio recording not supported on this device", "Dieses Gerät unterstützt keine Tonaufnahme"))
-            return false
+        val s = Session()
+        val file: File
+        val mic: PcmCapture
+        synchronized(lock) {
+            if (session != null) return false
+            mic = try { PcmCapture.open() } catch (e: Exception) {
+                _state.value = RecorderState(error = e.message)
+                return false
+            }
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            file = generateSequence(0) { it + 1 }
+                .map { File(recordingsDir(app), if (it == 0) "rec_$stamp.wav" else "rec_${stamp}_$it.wav") }
+                .first { !it.exists() }
+            session = s
+            _state.value = RecorderState(status = RecorderStatus.Recording, file = file)
         }
-        val bufSize = maxOf(minBuf * 2, WavIO.SAMPLE_RATE / 5 * 2) // ≥200 ms
-        val recorder = runCatching {
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                WavIO.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT, bufSize
-            )
-        }.getOrNull()
-        if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
-            recorder?.release()
-            _state.value = RecorderState(error = tr("Microphone unavailable", "Mikrofon nicht verfügbar"))
-            return false
-        }
-
-        paused = false; stopRequested = false; discard = false
-        _state.value = RecorderState(status = RecorderStatus.Recording, file = file)
+        prefs(app).edit().putString(KEY_ACTIVE, file.absolutePath).apply()
         startService(app)
+        scope.launch { record(app, s, mic, file) }
+        return true
+    }
 
-        job = scope.launch {
-            var dataBytes = 0L
-            try {
-                RandomAccessFile(file, "rw").use { raf ->
-                    raf.setLength(0)
-                    WavIO.writeHeader(raf, 0)
-                    raf.seek(WavIO.HEADER_SIZE.toLong())
-                    val buf = ShortArray(bufSize / 2)
-                    val bytes = ByteArray(buf.size * 2)
-                    recorder.startRecording()
+    private fun record(app: Context, s: Session, mic: PcmCapture, file: File) {
+        var dataBytes = 0L
+        var error: String? = null
+        try {
+            RandomAccessFile(file, "rw").use { raf ->
+                raf.setLength(0)
+                WavIO.writeHeader(raf, 0)
+                raf.seek(WavIO.HEADER_SIZE.toLong())
+                try {
+                    mic.start()
                     var lastHeaderPatch = System.currentTimeMillis()
-                    while (isActive && !stopRequested) {
-                        val n = recorder.read(buf, 0, buf.size)
-                        if (n <= 0) continue
-                        if (paused) {
-                            _state.value = _state.value.copy(level = 0f)
-                            continue
-                        }
-                        var sum = 0.0
-                        for (i in 0 until n) {
-                            val s = buf[i].toInt()
-                            sum += (s * s).toDouble()
-                            bytes[i * 2] = (s and 0xff).toByte()
-                            bytes[i * 2 + 1] = ((s shr 8) and 0xff).toByte()
-                        }
-                        raf.write(bytes, 0, n * 2)
-                        dataBytes += n * 2
-                        val rms = sqrt(sum / n) / 32768.0
-                        // perceptual-ish scaling so normal speech fills ~half the meter
-                        val level = (rms * 6).coerceIn(0.0, 1.0).toFloat()
-                        _state.value = _state.value.copy(
-                            elapsedMs = dataBytes * 1000 / (WavIO.SAMPLE_RATE * 2),
-                            level = level
-                        )
+                    while (!s.stopRequested) {
+                        val n = mic.read()
+                        if (n == 0 || s.paused) continue
+                        dataBytes += mic.write(raf, n)
+                        _state.update { it.copy(elapsedMs = durationMs(dataBytes), level = if (s.paused) 0f else mic.level) }
                         // keep header valid every few seconds so a crash still leaves a playable file
                         val now = System.currentTimeMillis()
                         if (now - lastHeaderPatch > 5000) {
@@ -131,70 +116,94 @@ object DictaphoneRecorder {
                             lastHeaderPatch = now
                         }
                     }
+                } finally {
                     WavIO.writeHeader(raf, dataBytes)
                 }
-            } catch (e: Exception) {
-                _state.value = _state.value.copy(error = e.message ?: tr("Recording failed", "Aufnahme fehlgeschlagen"))
-            } finally {
-                runCatching { recorder.stop() }
-                recorder.release()
-                stopService(app)
-                val cb = onFinished
-                onFinished = null
-                val result = if (discard || dataBytes == 0L) {
-                    file.delete(); null
-                } else FinishedRecording(
-                    file = file,
-                    durationMs = dataBytes * 1000 / (WavIO.SAMPLE_RATE * 2),
-                    sizeBytes = file.length()
-                )
-                _state.value = RecorderState(error = _state.value.error)
-                cb?.invoke(result)
             }
+        } catch (e: Exception) {
+            error = e.message ?: tr("Recording failed", "Aufnahme fehlgeschlagen")
         }
-        return true
+        mic.release()
+        val callback: ((FinishedRecording?) -> Unit)?
+        val result: FinishedRecording?
+        synchronized(lock) {
+            result = if (s.discard || dataBytes == 0L) { file.delete(); null }
+                else FinishedRecording(file, durationMs(dataBytes), file.length())
+            callback = s.onFinished
+            // nobody asked for the end: keep it for the app to attach (see [interrupted])
+            if (callback == null && !s.discard) _interrupted.value = InterruptedRecording(result, error)
+            else prefs(app).edit().remove(KEY_ACTIVE).apply()
+            session = null
+            _state.value = RecorderState(error = error)   // the service stops itself when it sees Idle
+        }
+        callback?.invoke(result)
     }
 
-    fun pause() {
-        if (_state.value.status == RecorderStatus.Recording) {
-            paused = true
-            _state.value = _state.value.copy(status = RecorderStatus.Paused, level = 0f)
-        }
+    fun pause(): Unit = synchronized(lock) {
+        val s = session ?: return
+        s.paused = true
+        _state.update { it.copy(status = RecorderStatus.Paused, level = 0f) }
     }
 
-    fun resume() {
-        if (_state.value.status == RecorderStatus.Paused) {
-            paused = false
-            _state.value = _state.value.copy(status = RecorderStatus.Recording)
-        }
+    fun resume(): Unit = synchronized(lock) {
+        val s = session ?: return
+        s.paused = false
+        _state.update { it.copy(status = RecorderStatus.Recording) }
     }
 
     /** Stop and keep the file. [callback] runs on a background thread. */
     fun stop(callback: (FinishedRecording?) -> Unit) {
-        if (_state.value.status == RecorderStatus.Idle) { callback(null); return }
-        onFinished = callback
-        stopRequested = true
+        synchronized(lock) {
+            session?.let { it.onFinished = callback; it.stopRequested = true; return }
+        }
+        callback(null) // already ended; if that was not on request, it is in [interrupted]
     }
 
     /** Stop and delete the file. */
-    fun cancel() {
-        if (_state.value.status == RecorderStatus.Idle) return
-        discard = true
-        onFinished = null
-        stopRequested = true
+    fun cancel(): Unit = synchronized(lock) {
+        val s = session ?: return
+        s.discard = true
+        s.onFinished = null
+        s.stopRequested = true
     }
 
-    fun clearError() { _state.value = _state.value.copy(error = null) }
+    fun clearError() { _state.update { it.copy(error = null) } }
+
+    /** Find a recording that was running when the app was killed (call once at app start). */
+    fun recover(ctx: Context): Unit = synchronized(lock) {
+        if (session != null || _interrupted.value != null) return
+        val file = prefs(ctx).getString(KEY_ACTIVE, null)?.let { File(it) } ?: return
+        val dataBytes = (file.length() - WavIO.HEADER_SIZE) / 2 * 2
+        if (dataBytes <= 0) {
+            file.delete()
+            prefs(ctx).edit().remove(KEY_ACTIVE).apply()
+            return
+        }
+        // the header is only updated every few seconds: include the last ones
+        runCatching { RandomAccessFile(file, "rw").use { WavIO.writeHeader(it, dataBytes) } }
+        _interrupted.value = InterruptedRecording(FinishedRecording(file, durationMs(dataBytes), file.length()), null)
+    }
+
+    /** Take over the interrupted recording; null if there is none. */
+    fun claimInterrupted(ctx: Context): InterruptedRecording? = synchronized(lock) {
+        val r = _interrupted.value ?: return null
+        _interrupted.value = null
+        if (session == null) {
+            prefs(ctx).edit().remove(KEY_ACTIVE).apply()
+            clearError()
+        }
+        r
+    }
+
+    private fun durationMs(dataBytes: Long) = dataBytes * 1000 / (WavIO.SAMPLE_RATE * 2)
+
+    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun startService(ctx: Context) {
         val i = Intent(ctx, RecordingService::class.java)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
             else ctx.startService(i)
-        }
-    }
-
-    private fun stopService(ctx: Context) {
-        runCatching { ctx.stopService(Intent(ctx, RecordingService::class.java)) }
+        }.onFailure { com.miniichat.util.AppLog.e("Recording service not started", it) }
     }
 }

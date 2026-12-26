@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -40,29 +41,33 @@ class TranscriptionService : Service() {
                 NotificationChannel(CHANNEL, getString(R.string.tx_channel), NotificationManager.IMPORTANCE_LOW)
             )
         }
+        // restarted by the system after it had killed the app: this continues the saved queue
+        TranscriptionManager.init(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
             TranscriptionManager.cancelAll()
-            stopSelf()
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
         runCatching { ServiceCompat.startForeground(this, NOTIF_ID, build(null), type) }
+            .onFailure { com.miniichat.util.AppLog.e("Transcription cannot run in the background", it) }
         if (wakeLock == null) {
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "miniichat:transcription").apply {
                     setReferenceCounted(false)
-                    acquire(3 * 60 * 60 * 1000L) // safety cap: 3 h
                 }
         }
         scope.coroutineContext[kotlinx.coroutines.Job]?.children?.forEach { it.cancel() }
+        // the CPU stays awake as long as this service runs, however long the recording is
+        scope.launch { while (true) { wakeLock?.acquire(WAKE_MS); delay(WAKE_MS / 2) } }
         scope.launch {
             var last = 0L
             kotlinx.coroutines.flow.combine(TranscriptionManager.state, TranscriptionManager.busy) { st, busy -> st to busy }
                 .collectLatest { (st, busy) ->
-                if (!busy) { stopSelf(); return@collectLatest }
+                if (!busy) { stopSelf(startId); return@collectLatest }
                 val now = System.currentTimeMillis()
                 // notifications are rate limited by the system; ~2 updates/s is plenty
                 if (now - last > 500 || st == null || st.progress >= 1f) {
@@ -71,7 +76,7 @@ class TranscriptionService : Service() {
                 }
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun build(st: com.miniichat.TranscriptionUi?): Notification {
@@ -115,6 +120,7 @@ class TranscriptionService : Service() {
     companion object {
         private const val CHANNEL = "transcription"
         private const val NOTIF_ID = 4712
+        private const val WAKE_MS = 20 * 60 * 1000L
         const val ACTION_CANCEL = "com.miniichat.lab.CANCEL_TRANSCRIPTION"
     }
 }

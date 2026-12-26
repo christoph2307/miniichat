@@ -93,7 +93,8 @@ object WhisperLib {
     fun clearCrashLog() { crashLogFile?.delete(); crashLogFile = null; gpuCrashRecovered = false }
 
     /** Current engine log (this process). */
-    fun currentLog(): String = runCatching { logFile?.readText()?.takeLast(100_000) }.getOrNull().orEmpty()
+    fun currentLog(): String = runCatching { logFile?.readText()?.takeLast(60_000) }.getOrNull().orEmpty() +
+        NpuWhisper.log().let { if (it.isBlank()) "" else "\n=== NPU ===\n$it" }
 
     /** Flash attention on the GPU (off by default — a frequent cause of OpenCL crashes). */
     var gpuFlashAttention: Boolean
@@ -117,7 +118,12 @@ object WhisperLib {
 
     private fun tryLoad(name: String): Boolean = runCatching { System.loadLibrary(name) }.isSuccess
 
+    /** Only in the processes of [NpuWhisperService] and the NPU test: set before the library is first used. */
+    @Volatile var useNpu = false
+
     private fun load(): Throwable? {
+        if (useNpu) return runCatching { System.loadLibrary("whisper_jni_npu") }
+            .onSuccess { variant = "NPU (Hexagon)" }.exceptionOrNull()
         val v82 = cpuSupportsV82()
         if (GPU_FEATURE_ENABLED && v82 && gpuRequested && tryLoad("whisper_jni_gpu")) {
             variant = "GPU (OpenCL) + armv8.2"
@@ -128,7 +134,7 @@ object WhisperLib {
             return null
         }
         if (v82 && tryLoad("whisper_jni_v82")) {
-            variant = "armv8.2 dotprod+fp16"
+            variant = "armv8.2 dotprod+fp16, KleidiAI"
             startLog()
             return null
         }
@@ -190,6 +196,8 @@ object WhisperLib {
     external fun logLine(line: String)
     external fun freeContext(ptr: Long)
     external fun requestAbort()
+    /** Clear an earlier [requestAbort]; call it when a job starts, before checking for cancellation. */
+    external fun resetAbort()
     external fun transcribe(
         ptr: Long,
         samples: FloatArray,
@@ -198,7 +206,8 @@ object WhisperLib {
         translate: Boolean,
         initialPrompt: String?,
         listener: WhisperListener?,
-        audioCtx: Int,
+        /** Shorter encoder window when at most ~18 s of speech are left (much faster) */
+        fastShort: Boolean,
         /** > 1: beam search with this many beams; 1 = greedy */
         beamSize: Int,
         /** Path of a Silero VAD model, or null for no voice activity detection */

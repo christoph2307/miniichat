@@ -33,6 +33,28 @@
 - **Export** — sortable/filterable checkbox list → ZIP (Obsidian vault layout), Markdown share, or API targets
   (generic webhook today; pluggable [Export API](docs/EXPORT_API.md) for further tools).
 
+### New in 1.35.0
+
+- **More data to answer from** — tasks, appointments, to-dos and project descriptions, plain text files (.txt, .md, .csv, .json,
+  .html …) and the files of notes and downloaded mails are in the vector database as well. Mails are only read once downloaded.
+- **Text files for the AI** — the content of an attached text file goes to the model, not only its name.
+
+### New in 1.34.0
+
+- **Read in all data** — Settings → AI → *Answers from your own data* reads all notes, saved mails, chats and their documents
+  into the vector database, also those from before 1.33.0, with progress. Documents that gave no text before are tried again.
+  Transcripts of recordings are searched as well, and a single unreadable chat no longer stops the indexing.
+
+### New in 1.33.0
+
+- **Reader for Word, Excel, PowerPoint and PDF** — tap a document attached to a chat or a downloaded mail, or open one
+  from another app ("Open with" / "Share"). Works offline. PDF with its original pages, zoom and passwords; Office files as
+  text, tables and pictures (not their exact layout). The AI gets the text of attached documents.
+- **Answers from your own data (RAG)** — notes, mails, documents and chats are split into passages and stored in a vector
+  database on the phone (`search/`: SQLite, full-text index + EmbeddingGemma vectors via llama.cpp). Each message is searched
+  by meaning and by words; passages that fit go to the chat's model and are listed below the reply as sources. In a project
+  only that project is searched. Settings → AI: switch, model download (334 MB, once), rebuild.
+
 ### New in 1.9.0
 
 - **Document templates** — pick the target document per chat (chip in the top bar or step 1 of a new chat):
@@ -103,6 +125,15 @@ need a GitHub login. Bump `versionCode` for a new update to be offered.
 
 **Engine builds** (picked automatically at start, see Settings → Speech recognition → Engine):
 baseline (any CPU) · ARMv8.2 dot-product/FP16 (most phones since 2019, much faster) ·
+**NPU (Qualcomm Hexagon v73 and newer, Snapdragon 8 Gen 2 onwards):** q8_0 models run on the NPU, on a Galaxy S23
+about 6× as fast as on the CPU (turbo: 19.6× instead of 3.3× real time, same text). It works in a process of its own
+(`whisper/NpuWhisper.kt`); after a crash or hang the recording continues on the CPU. Engines: `npu/build.sh`.
+
+**Other phones:** Settings → *Speech recognition* → *Android's own speech recognition* (`whisper/SystemSpeech.kt`, ML Kit GenAI)
+uses Gemini Nano on the AI chip where Google offers it (Pixel 10/11, phones with Dimensity 9400 or Snapdragon 8 Elite class chips,
+Exynos 2600). Optional, because Google's library sends usage statistics; it only works while the app is open, otherwise Whisper
+takes over. The *NPU test* at the end of that page measures every engine a phone has and makes a report to share.
+
 **GPU: currently disabled.** An OpenCL build (Qualcomm Adreno kernels) exists in `:whisper-gpu`.
 On a Galaxy S23 it first crashed while loading the model, because ggml-opencl's backend context
 didn't exist yet (fixed by initialising the backend first). After that fix the encoder hung the
@@ -111,13 +142,14 @@ GPU until the phone was rebooted. The module and code stay in place behind
 
 | Model | Size | Notes |
 | --- | --- | --- |
-| tiny-q5_1 | 31 MB | fastest, rough |
-| base-q5_1 | 57 MB | good quick default |
-| small-q5_1 | 181 MB | recommended for German / technical speech |
-| large-v3-turbo-q5_0 | 547 MB | best quality; needs a recent phone |
-| **large-v3-turbo-german-q5_0** | 547 MB | German fine-tune (primeline), CPU — built by `.github/workflows/german-model.yml` |
-| large-v3-turbo-german-q8_0 | 834 MB | German fine-tune, higher precision (slower on CPU) |
-| **medium-german-q5_0** | ~540 MB | German Medium fine-tune ([bofenghuang/whisper-medium-cv11-german](https://huggingface.co/bofenghuang/whisper-medium-cv11-german), Apache-2.0), ≈1.5× faster than turbo but less accurate (spells out numbers, misheard words on synthetic German test speech): turbo + fast mode is preferred. Built by `.github/workflows/german-medium-model.yml` |
+| **large-v3-turbo-german-q8_0** | 834 MB | recommended for German (primeline fine-tune), built by `.github/workflows/german-model.yml` |
+| large-v3-turbo-q8_0 | 834 MB | recommended for other languages |
+| medium-german-q8_0 | 785 MB | German Medium fine-tune ([bofenghuang/whisper-medium-cv11-german](https://huggingface.co/bofenghuang/whisper-medium-cv11-german), Apache-2.0), less accurate than turbo (spells out numbers, misheard words). Built by `.github/workflows/german-medium-model.yml` |
+| small-q8_0 / base-q8_0 / tiny-q8_0 | 252 / 78 / 42 MB | for phones with little memory, rougher |
+| *-q5_0, *-q5_1 | | smaller files, but slow on phones |
+
+Prefer **q8_0** over q5_0: ggml has fast ARM code (dot product, i8mm, Arm KleidiAI in `:whisper-opt`) for
+q8_0 and q4_0 only. Turbo on a 4-core Arm server, 43 s of speech: q5_0 55 s, q8_0 22 s, q8_0 with KleidiAI 17 s.
 
 Native code: `app/src/main/cpp/` (CMake fetches whisper.cpp `v1.9.5` at build time — the build needs internet and git).
 Kotlin: `audio/` (recorder, service, decoder, WAV I/O), `whisper/` (JNI, models, downloader, chunked transcriber),

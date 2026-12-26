@@ -109,6 +109,7 @@ fun SettingsScreen(
     vocabCount: Int = 0,
     localModels: List<String> = emptyList(),
     connectionsSummary: String = "",
+    searchSection: @Composable () -> Unit = {},
     mailSummary: String = "",
     page: SettingsPage? = null,
     onPage: (SettingsPage?) -> Unit = {}
@@ -153,8 +154,9 @@ fun SettingsScreen(
         ) {
             Spacer(Modifier.height(4.dp))
             when (page) {
-                SettingsPage.AI -> AiPage(settings, providers, assistants, localModels, onChange,
+                SettingsPage.AI -> { AiPage(settings, providers, assistants, localModels, onChange,
                     onOpenProviders, onOpenLocalModels, onOpenAssistants)
+                    searchSection() }
                 SettingsPage.SPEECH -> SpeechPage(settings, localModels, vocabCount, onChange, onOpenSpeech, onOpenVocabulary)
                 SettingsPage.PROJECTS -> ProjectsPage(settings, onChange)
                 SettingsPage.WIKI -> WikiPage(settings, templateCount, onChange, onOpenTemplates, onOpenExportTargets)
@@ -239,7 +241,7 @@ private fun SettingsHub(
     )
     // every setting by name, for the search box
     val index = listOf(
-        SettingsPage.AI to listOf(R.string.providers, R.string.local_models, R.string.assistants, R.string.setting_system,
+        SettingsPage.AI to listOf(R.string.search_section, R.string.search_in_chat, R.string.providers, R.string.local_models, R.string.assistants, R.string.setting_system,
             R.string.setting_send_temperature, R.string.setting_temperature, R.string.setting_stream),
         SettingsPage.SPEECH to listOf(R.string.speech_recognition, R.string.vocabulary, R.string.dictation_cleanup,
             R.string.dictation_organize, R.string.dictation_organize_engine, R.string.speech_delete_after_reply),
@@ -621,7 +623,7 @@ fun OutlinedFieldBox(content: @Composable () -> Unit) {
 fun SettingsTopBar(title: String, onBack: () -> Unit) = AppTopBar(title, onBack)
 
 @Composable
-private fun WikiToggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun WikiToggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     // the whole row toggles, and screen readers announce it as one switch
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp))

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -10,6 +11,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- asked for in Settings: long transcriptions with the phone in standby -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- in-app update from GitHub releases -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- project reminders -->
@@ -42,6 +45,9 @@
         <!-- GPU speech recognition: access to the vendor OpenCL driver (Android 12+ requirement) -->
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
 
+        <!-- NPU (Qualcomm Hexagon): the vendor's driver library -->
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -72,6 +78,16 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="message/rfc822" />
             </intent-filter>
+            <!-- read a Word, Excel, PowerPoint or PDF file, e.g. an attachment in the mail app -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
             <!-- share or open an Outline export (zip with TextBundles, .textpack) -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -97,6 +113,23 @@
             android:name=".whisper.TranscriptionService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Google's ML Kit: started by llm/SystemModel when the user sets the built-in model up, not with the app -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
+
+        <!-- own process: a crash or hang of the NPU driver must not take the app with it -->
+        <service
+            android:name=".npu.NpuTestService"
+            android:exported="false"
+            android:process=":npu" />
+
+        <service
+            android:name=".whisper.NpuWhisperService"
+            android:exported="false"
+            android:process=":speech" />
 
         <service
             android:name=".audio.RecordingService"

@@ -14,9 +14,18 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.miniichat.MainActivity
 import com.miniichat.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** Foreground service that keeps the dictaphone running with the screen off. */
 class RecordingService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun attachBaseContext(base: android.content.Context) = super.attachBaseContext(com.miniichat.util.AppLocale.wrap(base))
@@ -50,18 +59,27 @@ class RecordingService : Service() {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         runCatching { ServiceCompat.startForeground(this, NOTIF_ID, n, type) }
+            .onFailure { com.miniichat.util.AppLog.e("Recording cannot run in the background", it) }
 
         if (wakeLock == null) {
             val pm = getSystemService(PowerManager::class.java)
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "miniichat:dictaphone").apply {
                 setReferenceCounted(false)
-                acquire(6 * 60 * 60 * 1000L) // safety cap: 6 h
             }
+        }
+        scope.coroutineContext[Job]?.children?.forEach { it.cancel() }
+        scope.launch { while (true) { wakeLock?.acquire(WAKE_MS); delay(WAKE_MS / 2) } }
+        // Stops itself (never from outside): Android kills an app whose service is stopped before
+        // it could show its notification. startId: a recording started meanwhile keeps it running.
+        scope.launch {
+            DictaphoneRecorder.state.first { it.status == RecorderStatus.Idle }
+            stopSelf(startId)
         }
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        scope.cancel()
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         super.onDestroy()
@@ -70,5 +88,6 @@ class RecordingService : Service() {
     companion object {
         private const val CHANNEL = "dictaphone"
         private const val NOTIF_ID = 4711
+        private const val WAKE_MS = 20 * 60 * 1000L
     }
 }

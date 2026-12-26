@@ -13,3 +13,4 @@ captures/
 .kotlin/
 *.jks
 
+npu/build/

@@ -3,51 +3,27 @@ package com.miniichat.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
 
 private val Context.assistantsDataStore: DataStore<Preferences> by preferencesDataStore(name = "assistants")
 
-class AssistantStore(private val context: Context) {
-    private val key = stringPreferencesKey("assistants_json")
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+class AssistantStore(context: Context) {
+    private val list = JsonListStore(context.assistantsDataStore, "assistants_json", Assistant.serializer()) { AssistantPresets.defaults() }
 
+    /** Built-in assistants that were not edited follow the app language. */
     val assistantsFlow: Flow<List<Assistant>> =
-        combine(
-            context.assistantsDataStore.data,
-            SettingsRepository(context).settings.map { it.language }.distinctUntilChanged()
-        ) { prefs, language ->
-            val raw = prefs[key]
-            AssistantPresets.localized(if (raw.isNullOrBlank()) AssistantPresets.defaults()
-            else runCatching {
-                json.decodeFromString(ListSerializer(Assistant.serializer()), raw)
-            }.getOrDefault(AssistantPresets.defaults()), com.miniichat.util.AppLocale.isGerman(language))
+        combine(list.flow, SettingsRepository(context).settings.map { it.language }.distinctUntilChanged()) { all, language ->
+            AssistantPresets.localized(all, com.miniichat.util.AppLocale.isGerman(language))
         }
 
     suspend fun snapshot(): List<Assistant> = assistantsFlow.first()
 
-    suspend fun save(list: List<Assistant>) {
-        context.assistantsDataStore.edit { prefs ->
-            prefs[key] = json.encodeToString(ListSerializer(Assistant.serializer()), list)
-        }
-    }
+    suspend fun upsert(a: Assistant) = list.edit { cur -> cur.upserted(a) { it.id == a.id } }
 
-    suspend fun upsert(a: Assistant) {
-        val cur = snapshot().toMutableList()
-        val idx = cur.indexOfFirst { it.id == a.id }
-        if (idx >= 0) cur[idx] = a else cur.add(a)
-        save(cur)
-    }
-
-    suspend fun delete(id: String) {
-        save(snapshot().filterNot { it.id == id })
-    }
+    suspend fun delete(id: String) = list.edit { cur -> cur.filterNot { it.id == id } }
 }

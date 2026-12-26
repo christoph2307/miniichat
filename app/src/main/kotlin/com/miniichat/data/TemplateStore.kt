@@ -2,13 +2,12 @@ package com.miniichat.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -22,6 +21,7 @@ private val Context.templatesDataStore: DataStore<Preferences> by preferencesDat
  */
 class TemplateStore(private val context: Context) {
     private val key = stringPreferencesKey("templates_json")
+    private val unreadableKey = stringPreferencesKey("templates_json_unreadable")
     private val deletedKey = stringPreferencesKey("deleted_builtins")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -39,28 +39,31 @@ class TemplateStore(private val context: Context) {
             defaults + stored
         }
 
-    private fun decode(prefs: Preferences): List<DocTemplate> = prefs[key]?.let {
-        runCatching { json.decodeFromString(ListSerializer(DocTemplate.serializer()), it) }.getOrNull()
-    }.orEmpty()
+    private fun decode(prefs: Preferences): List<DocTemplate> =
+        prefs[key]?.let { json.decodeListLenient(DocTemplate.serializer(), it).items }.orEmpty()
+
+    /** Change the stored templates; unreadable data is kept in a second key before it is written over. */
+    private fun MutablePreferences.editStored(change: (List<DocTemplate>) -> List<DocTemplate>) {
+        val raw = this[key]
+        val cur = raw?.let { json.decodeListLenient(DocTemplate.serializer(), it) }
+        if (raw != null && cur?.complete == false && this[unreadableKey] == null) this[unreadableKey] = raw
+        this[key] = json.encodeToString(ListSerializer(DocTemplate.serializer()), change(cur?.items.orEmpty()))
+    }
 
     private fun deleted(prefs: Preferences): Set<String> = prefs[deletedKey]?.let {
         runCatching { json.decodeFromString(ListSerializer(String.serializer()), it) }.getOrNull()
     }.orEmpty().toSet()
 
-    private suspend fun storedList(): List<DocTemplate> = decode(context.templatesDataStore.data.first())
-
     suspend fun upsert(t: DocTemplate) {
-        val list = storedList().toMutableList()
-        val i = list.indexOfFirst { it.id == t.id && it.language == t.language }
         val v = t.copy(updatedAt = System.currentTimeMillis())
-        if (i >= 0) list[i] = v else list.add(v)
-        context.templatesDataStore.edit { it[key] = json.encodeToString(ListSerializer(DocTemplate.serializer()), list) }
+        context.templatesDataStore.edit { p ->
+            p.editStored { cur -> cur.upserted(v) { it.id == t.id && it.language == t.language } }
+        }
     }
 
     suspend fun delete(id: String) {
-        val list = storedList().filterNot { it.id == id }
         context.templatesDataStore.edit { p ->
-            p[key] = json.encodeToString(ListSerializer(DocTemplate.serializer()), list)
+            p.editStored { cur -> cur.filterNot { it.id == id } }
             if (DocTemplates.defaults().any { it.id == id }) {
                 p[deletedKey] = json.encodeToString(ListSerializer(String.serializer()), (deleted(p) + id).toList())
             }
@@ -69,9 +72,8 @@ class TemplateStore(private val context: Context) {
 
     /** Restore a built-in template to its shipped version in [language] (also un-deletes it). */
     suspend fun resetBuiltIn(id: String, language: String) {
-        val list = storedList().filterNot { it.id == id && (it.language == language || it.language.isBlank()) }
         context.templatesDataStore.edit { p ->
-            p[key] = json.encodeToString(ListSerializer(DocTemplate.serializer()), list)
+            p.editStored { cur -> cur.filterNot { it.id == id && (it.language == language || it.language.isBlank()) } }
             p[deletedKey] = json.encodeToString(ListSerializer(String.serializer()), (deleted(p) - id).toList())
         }
     }

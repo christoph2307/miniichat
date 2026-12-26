@@ -1,8 +1,10 @@
 package com.miniichat.whisper
 
 import com.miniichat.util.tr
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -14,10 +16,14 @@ import com.miniichat.data.Attachment
 import com.miniichat.data.DraftRepository
 import com.miniichat.data.SettingsRepository
 import com.miniichat.util.formatDuration
+import com.miniichat.util.newId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -40,7 +46,14 @@ import java.io.File
  */
 object TranscriptionManager {
     @Serializable
-    data class TxJob(val draftKey: String, val attachment: Attachment? = null, val importUri: String? = null)
+    data class TxJob(
+        val draftKey: String, val attachment: Attachment? = null, val importUri: String? = null,
+        val id: String = newId(),
+        /** Starts since the last progress; a recording that keeps crashing the app must not block it forever. */
+        val attempts: Int = 0,
+        /** Finished part of a long recording: after an interruption it continues there. */
+        val doneSamples: Long = 0, val doneText: String = "", val doneLanguage: String? = null
+    )
 
     sealed class Event {
         data class Toast(val text: String) : Event()
@@ -55,8 +68,14 @@ object TranscriptionManager {
     private lateinit var settings: SettingsRepository
     private val transcriber = Transcriber()
 
+    /** Guards [queue], [worker], and every change of [_state] and [_busy]. */
+    private val lock = Any()
     private val queue = ArrayDeque<TxJob>()
+    /** The coroutine that works through the queue; null as soon as it has found the queue empty. */
     private var worker: kotlinx.coroutines.Job? = null
+    private var idleJob: kotlinx.coroutines.Job? = null
+    /** File an import is being decoded into (not in any draft yet). */
+    @Volatile private var importTarget: File? = null
 
     private val _state = MutableStateFlow<TranscriptionUi?>(null)
     val state: StateFlow<TranscriptionUi?> = _state.asStateFlow()
@@ -75,28 +94,61 @@ object TranscriptionManager {
         settings = SettingsRepository(app)
         DraftRepository.init(app)
         WhisperLib.configure(app)
+        com.miniichat.llm.LocalLlm.init(app)   // also sets up the NPU detection; after a reboot nothing else has done it
+        NpuWhisper.init(app)
+        SystemSpeech.init(app)
         VadModel.init(app)
+        app.registerComponentCallbacks(object : ComponentCallbacks2 {
+            override fun onConfigurationChanged(newConfig: Configuration) {}
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() = freeMemory()
+            override fun onTrimMemory(level: Int) {
+                // UI_HIDDEN only means "app left": keep the models for a quick return
+                if (level != ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) freeMemory()
+            }
+        })
         // resume jobs that were pending when the process died
-        val saved = runCatching {
-            app.getSharedPreferences("transcription_queue", Context.MODE_PRIVATE).getString("jobs", null)
-                ?.let { json.decodeFromString(ListSerializer(TxJob.serializer()), it) }
-        }.getOrNull().orEmpty()
-        if (saved.isNotEmpty()) {
-            saved.forEach { queue.addLast(it) }
-            startWorker()
+        val saved = savedJobs(app)
+        if (saved.isNotEmpty()) synchronized(lock) {
+            queue.addAll(saved)
+            startWorkerLocked()
         }
     }
 
-    private fun persist() {
-        val list = synchronized(queue) { queue.toList() }
-        app.getSharedPreferences("transcription_queue", Context.MODE_PRIVATE).edit()
-            .putString("jobs", json.encodeToString(ListSerializer(TxJob.serializer()), list)).apply()
+    /** After a reboot or an app update: continue what was interrupted, if anything. */
+    fun resumePending(context: Context) {
+        if (savedJobs(context.applicationContext).isNotEmpty()) init(context)
     }
 
-    fun queuedCount(): Int = synchronized(queue) { queue.size }
+    private fun savedJobs(ctx: Context): List<TxJob> = runCatching {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("jobs", null)
+            ?.let { json.decodeFromString(ListSerializer(TxJob.serializer()), it) }
+    }.getOrNull().orEmpty()
+
+    private fun persistLocked() {
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("jobs", json.encodeToString(ListSerializer(TxJob.serializer()), queue.toList())).apply()
+    }
+
+    fun freeMemory() {
+        scope.launch { transcriber.unloadIfIdle(); com.miniichat.llm.LocalLlm.unloadIfIdle() }
+    }
+
+    /** The speech model takes up to 1.5 GB: give them back a few minutes after the last use. */
+    private fun unloadWhenIdle() = synchronized(lock) {
+        idleJob?.cancel()
+        idleJob = scope.launch { delay(IDLE_MS); transcriber.unloadIfIdle() }
+    }
+
+    fun queuedCount(): Int = synchronized(lock) { queue.size }
 
     fun isQueuedOrRunning(uri: String): Boolean =
-        synchronized(queue) { queue.any { it.attachment?.uri == uri } } || _state.value?.attachmentUri == uri
+        synchronized(lock) { queue.any { it.attachment?.uri == uri } } || _state.value?.attachmentUri == uri
+
+    /** Files the queue still needs (must not be cleaned up). */
+    fun filesInUse(): Set<String> = synchronized(lock) {
+        (queue.mapNotNull { it.attachment?.uri?.let { u -> Uri.parse(u).path } } + listOfNotNull(importTarget?.absolutePath)).toSet()
+    }
 
     fun enqueueTranscription(att: Attachment, draftKey: String) {
         if (isQueuedOrRunning(att.uri)) return
@@ -105,62 +157,92 @@ object TranscriptionManager {
 
     fun enqueueImport(uri: Uri, draftKey: String) = enqueue(TxJob(draftKey, null, uri.toString()))
 
-    private fun enqueue(job: TxJob) {
-        synchronized(queue) { queue.addLast(job) }
-        persist()
-        _state.value = _state.value?.copy(queued = queuedCount())
-        startWorker()
+    private fun enqueue(job: TxJob) = synchronized(lock) {
+        queue.addLast(job)
+        persistLocked()
+        _state.value = _state.value?.copy(queued = queue.size - 1)
+        startWorkerLocked()
     }
 
-    @Synchronized
-    private fun startWorker() {
-        if (worker?.isActive == true) return
+    private fun startWorkerLocked() {
+        if (worker != null) return
+        idleJob?.cancel()
         _busy.value = true
         startService()
-        worker = scope.launch {
-            try {
-                while (true) {
-                    val j = synchronized(queue) { queue.firstOrNull() } ?: break
-                    try {
-                        processJob(j)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        WhisperLib.log("[app] transcription failed: ${e.javaClass.simpleName}: ${e.message}")
-                        _events.tryEmit(Event.Error(tr("Transcription failed: ${e.message ?: e.javaClass.simpleName}", "Umwandlung in Text fehlgeschlagen: ${e.message ?: e.javaClass.simpleName}")))
-                    } finally {
-                        synchronized(queue) { if (queue.firstOrNull() == j) queue.removeFirst() }
-                        persist()
-                    }
+        worker = scope.launch { work(coroutineContext.job) }
+    }
+
+    private suspend fun work(self: kotlinx.coroutines.Job) {
+        try {
+            while (true) {
+                // "queue empty" and "worker gone" are decided together, so a job added now starts a new worker
+                val j = synchronized(lock) {
+                    if (worker !== self) return
+                    queue.firstOrNull() ?: run { finishLocked(); return }
                 }
-            } finally {
-                _state.value = null
-                _busy.value = false   // the service stops itself when it sees this
+                try {
+                    processJob(self, j)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    WhisperLib.log("[app] transcription failed: ${e.javaClass.simpleName}: ${e.message}")
+                    _events.tryEmit(Event.Error(tr("Transcription failed: ${e.message ?: e.javaClass.simpleName}", "Umwandlung in Text fehlgeschlagen: ${e.message ?: e.javaClass.simpleName}")))
+                }
+                synchronized(lock) {
+                    if (worker !== self) return
+                    queue.removeAll { it.id == j.id }
+                    persistLocked()
+                }
             }
+        } finally {
+            synchronized(lock) { if (worker === self) finishLocked() }
+            unloadWhenIdle()
         }
     }
 
-    fun cancelAll() {
-        synchronized(queue) { queue.clear() }
-        persist()
-        transcriber.abort()
-        worker?.cancel()
+    private fun finishLocked() {
         worker = null
         _state.value = null
-        _busy.value = false
+        _busy.value = false   // the service stops itself when it sees this
     }
 
-    private suspend fun processJob(job: TxJob) {
+    fun cancelAll() = synchronized(lock) {
+        queue.clear()
+        persistLocked()
+        worker?.cancel()      // also stops the native run
+        finishLocked()
+    }
+
+    /** Change the shown state, unless this worker has been cancelled and replaced meanwhile. */
+    private fun setState(self: kotlinx.coroutines.Job, change: (TranscriptionUi?) -> TranscriptionUi?) = synchronized(lock) {
+        if (worker === self) _state.value = change(_state.value)?.copy(queued = (queue.size - 1).coerceAtLeast(0))
+    }
+
+    private fun updateJob(id: String, change: (TxJob) -> TxJob) = synchronized(lock) {
+        val i = queue.indexOfFirst { it.id == id }
+        if (i >= 0) { queue[i] = change(queue[i]); persistLocked() }
+    }
+
+    private suspend fun processJob(self: kotlinx.coroutines.Job, job: TxJob) {
+        if (job.attempts >= MAX_ATTEMPTS) {
+            throw IllegalStateException((job.attachment?.name ?: "Import") + tr(": the app was stopped $MAX_ATTEMPTS times during " +
+                "this step. The recording is kept; try again with a smaller speech model.",
+                ": Die App wurde bei diesem Schritt $MAX_ATTEMPTS-mal beendet. Die Aufnahme bleibt erhalten; versuche es mit einem kleineren Sprachmodell."))
+        }
+        updateJob(job.id) { it.copy(attempts = it.attempts + 1) }
         var att = job.attachment
         // 1) imported file → decode to 16 kHz WAV first
         if (job.importUri != null) {
             val uri = Uri.parse(job.importUri)
             val (name, _) = com.miniichat.util.AttachmentLoader.queryNameSize(app.contentResolver, uri)
-            _state.value = TranscriptionUi(job.importUri, name, phase = "decoding", queued = queuedCount() - 1)
+            setState(self) { TranscriptionUi(job.importUri, name, phase = "decoding") }
             val stem = name.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9._-]"), "_").take(40)
             val out = File(DictaphoneRecorder.recordingsDir(app), "import_${System.currentTimeMillis()}_$stem.wav")
+            importTarget = out
             val durationMs = withContext(Dispatchers.IO) {
-                AudioDecoder.decodeToWav(app, uri, out) { p -> _state.value = _state.value?.copy(progress = p) }
+                AudioDecoder.decodeToWav(app, uri, out, checkActive = { ensureActive() }) { p ->
+                    setState(self) { it?.copy(progress = p) }
+                }
             }
             val a = Attachment(
                 type = "audio", uri = Uri.fromFile(out).toString(), mimeType = "audio/wav",
@@ -168,19 +250,22 @@ object TranscriptionManager {
             )
             att = a
             DraftRepository.update(job.draftKey) { it.copy(attachments = it.attachments + a) }
+            DraftRepository.flush()
+            // decoded: after a restart only the transcription is left to do
+            updateJob(job.id) { it.copy(attachment = a, importUri = null, attempts = 1) }
+            importTarget = null
             val s = settings.settings.first()
-            if (!s.autoTranscribe || modelFile(s.whisperModel) == null) return
+            if (!s.autoTranscribe || !hasModel(s.whisperModel)) return
         }
         val a = att ?: return
         val s = settings.settings.first()
-        val model = modelFile(s.whisperModel)
-            ?: throw IllegalStateException(tr("No speech model installed (Settings → Speech recognition)", "Kein Sprachmodell installiert (Einstellungen → Spracherkennung)"))
+        val model = modelFile(s.whisperModel)   // may be missing: Android's own speech recognition needs none
         val wav = File(Uri.parse(a.uri).path ?: throw IllegalArgumentException(tr("Bad recording path", "Ungültiger Pfad der Aufnahme")))
         if (!wav.exists()) throw IllegalStateException(tr("Recording file not found: ${wav.name}", "Aufnahme nicht gefunden: ${wav.name}"))
 
-        _state.value = TranscriptionUi(a.uri, a.name, phase = "loading", queued = queuedCount() - 1)
+        setState(self) { TranscriptionUi(a.uri, a.name, phase = "loading") }
         WhisperLib.isAvailable // load the native library first so the log shows the real engine
-        WhisperLib.log("[app] transcribe ${a.name} (${a.durationMs} ms) model=${model.name} threads=" +
+        WhisperLib.log("[app] transcribe ${a.name} (${a.durationMs} ms) model=${model?.name} threads=" +
             (if (s.whisperThreads > 0) "${s.whisperThreads}" else "auto(${Transcriber.defaultThreads()})") +
             " engine=${WhisperLib.variant} ${Transcriber.cpuLayout()}")
         val started = SystemClock.elapsedRealtime()
@@ -197,15 +282,18 @@ object TranscriptionManager {
                 beamSize = if (s.whisperBeamSearch) BEAM_SIZE else 1,
                 vadModel = vadModelFor(s)
             ),
-            onProgress = { p -> _state.value = _state.value?.copy(progress = p, phase = "transcribing", queued = queuedCount() - 1) },
-            onPartial = { t -> _state.value = _state.value?.copy(partial = t, phase = "transcribing", queued = queuedCount() - 1) }
+            onProgress = { p -> setState(self) { it?.copy(progress = p, phase = "transcribing") } },
+            onPartial = { t -> setState(self) { it?.copy(partial = t, phase = "transcribing") } },
+            resume = job.doneSamples.takeIf { it > 0 }?.let { Checkpoint(it, job.doneText, job.doneLanguage) },
+            onCheckpoint = { c -> updateJob(job.id) {
+                it.copy(attempts = 0, doneSamples = c.sample, doneText = c.text, doneLanguage = c.language) } }
         )
         val elapsed = SystemClock.elapsedRealtime() - started
         val audioMs = a.durationMs.takeIf { it > 0 } ?: WavIO.readInfo(wav)?.durationMs ?: 0L
-        val engine = if (WhisperLib.hasGpuDevice()) "GPU" else "CPU"
+        val engine = transcriber.engine
         val speed = if (elapsed > 0 && audioMs > 0) tr("%.1f× realtime", "%.1f× Echtzeit").format(audioMs.toDouble() / elapsed) else ""
         val summary = tr("${formatDuration(audioMs)} audio in ${formatDuration(elapsed)}", "${formatDuration(audioMs)} Audio in ${formatDuration(elapsed)}") +
-            (if (speed.isNotEmpty()) " · $speed" else "") + " · $engine · " + model.name.removePrefix("ggml-").removeSuffix(".bin")
+            (if (speed.isNotEmpty()) " · $speed" else "") + " · $engine" + (if (engine == "Android" || model == null) "" else " · " + model.name.removePrefix("ggml-").removeSuffix(".bin"))
         WhisperLib.lastRunSummary = summary
         WhisperLib.log("[app] done: $summary, ${text.length} chars")
         if (text.isBlank()) {
@@ -223,7 +311,7 @@ object TranscriptionManager {
             )
         }
         DraftRepository.flush()
-        val more = synchronized(queue) { queue.drop(1).any { it.draftKey == job.draftKey } }
+        val more = synchronized(lock) { queue.any { it.id != job.id && it.draftKey == job.draftKey } }
         _events.tryEmit(Event.Transcribed(job.draftKey, more))
     }
 
@@ -233,18 +321,20 @@ object TranscriptionManager {
      */
     suspend fun transcribeClip(wav: File, language: String): String {
         val s = settings.settings.first()
-        val model = modelFile(s.whisperModel)
-            ?: throw IllegalStateException(tr("No speech model installed (Settings → Speech recognition)", "Kein Sprachmodell installiert (Einstellungen → Spracherkennung)"))
+        val model = modelFile(s.whisperModel)   // may be missing: Android's own speech recognition needs none
         return transcriber.transcribeWav(
             modelFile = model, wav = wav,
             opts = TranscribeOptions(language = language.ifBlank { "auto" }, threads = s.whisperThreads,
                 translate = false, initialPrompt = "", fastShortAudio = s.whisperFastShort,
                 beamSize = if (s.whisperBeamSearch) BEAM_SIZE else 1),
             onProgress = {}, onPartial = {}
-        ).trim()
+        ).trim().also { unloadWhenIdle() }
     }
 
     private const val BEAM_SIZE = 5
+    private const val PREFS = "transcription_queue"
+    private const val MAX_ATTEMPTS = 4
+    private const val IDLE_MS = 5 * 60_000L
 
     /** VAD model path when voice detection is on; starts the one-time download if it is missing. */
     private fun vadModelFor(s: com.miniichat.data.AppSettings): String? {
@@ -260,7 +350,8 @@ object TranscriptionManager {
     private fun modelFile(name: String): File? =
         name.takeIf { it.isNotBlank() }?.let { File(File(app.filesDir, "whisper"), it) }?.takeIf { it.exists() }
 
-    fun hasModel(modelName: String): Boolean = modelFile(modelName) != null
+    /** Can transcribe: with this model or Android's own speech recognition. */
+    fun hasModel(modelName: String): Boolean = modelFile(modelName) != null || SystemSpeech.ready
 
     // ── speed test ──
     data class BenchState(val running: Boolean, val results: List<Pair<Int, Double>>, val best: Int? = null, val error: String? = null)
@@ -293,6 +384,8 @@ object TranscriptionManager {
                 throw e
             } catch (e: Throwable) {
                 _bench.value = BenchState(false, _bench.value?.results.orEmpty(), error = e.message ?: tr("Benchmark failed", "Geschwindigkeitstest fehlgeschlagen"))
+            } finally {
+                unloadWhenIdle()
             }
         }
     }

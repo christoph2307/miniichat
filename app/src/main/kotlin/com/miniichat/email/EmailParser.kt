@@ -32,8 +32,7 @@ data class Email(
 /** One decoded attachment. */
 class EmailAttachment(val name: String, val mimeType: String, val bytes: ByteArray) {
     /** Text-like attachments whose content can go to the model directly. */
-    val isText: Boolean get() = mimeType.startsWith("text/") || mimeType in TEXT_TYPES ||
-        name.substringAfterLast('.', "").lowercase() in TEXT_EXT
+    val isText: Boolean get() = isText(name, mimeType)
 
     fun text(max: Int = 20_000): String? = if (!isText) null else
         String(bytes, Charsets.UTF_8).let { if (mimeType == "text/html") EmailParser.htmlToText(it) else it }
@@ -42,6 +41,9 @@ class EmailAttachment(val name: String, val mimeType: String, val bytes: ByteArr
     companion object {
         private val TEXT_TYPES = setOf("application/json", "application/xml", "application/csv", "text/csv", "application/x-yaml")
         private val TEXT_EXT = setOf("txt", "md", "csv", "json", "xml", "yaml", "yml", "log", "ics", "vcf", "html", "htm")
+
+        fun isText(name: String, mimeType: String): Boolean = mimeType.startsWith("text/") || mimeType in TEXT_TYPES ||
+            name.substringAfterLast('.', "").lowercase() in TEXT_EXT
     }
 }
 
